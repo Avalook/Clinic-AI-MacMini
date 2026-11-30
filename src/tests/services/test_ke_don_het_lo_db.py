@@ -222,3 +222,29 @@ async def test_10_don_vi_cu_hop_60_vien_lo_hop_van_con_hang(q: Quay) -> None:
             )
         )
     ) == Decimal(2)
+
+
+async def test_7f_dong_cu_khong_ma_sua_so_va_cach_dung_van_luu(q: Quay) -> None:
+    """Dòng kê từ trước 30/11, gõ tay không mã: giữ nguyên thuốc mà sửa số / cách
+    dùng thì vẫn lưu được — và vẫn không đẻ dòng danh mục."""
+    ten = f"Thuốc cũ gõ tay {uuid.uuid4().hex[:8]}"
+    await q.pool.execute(
+        "INSERT INTO prescription (clinic_id, source_ref, visit_id, clinic_patient_id,"
+        " drug_name_raw, quantity, quantity_num, unit)"
+        " SELECT $1::uuid, $2, v.visit_id, v.clinic_patient_id, $3, '2 viên', 2,"
+        " 'viên' FROM visit v WHERE v.visit_id = $4::uuid",
+        CLINIC,
+        f"test-rx-{uuid.uuid4().hex}",
+        ten,
+        q.visit_id,
+    )
+    (cu,) = await _dong_don(q)
+    await _luu(q, [_gui(cu, quantity="3 viên")])
+    (cu,) = await _dong_don(q)
+    await _luu(q, [_gui(cu, dosage="Ngày 1 lần")])
+    (sau,) = await _dong_don(q)
+    assert (sau["quantity"], sau["dosage_instructions"]) == ("3 viên", "Ngày 1 lần")
+    assert sau["drug_catalog_id"] is None
+    assert not await q.pool.fetchval(
+        "SELECT count(*) FROM drug_catalog WHERE name_raw = $1", ten
+    )

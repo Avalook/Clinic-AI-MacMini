@@ -98,6 +98,50 @@ async def chan_ke_het_hang(
         )
 
 
+def _chu_dong(v: Any) -> str | None:
+    s = str(v or "").strip()
+    return s or None
+
+
+def _cung_ten(cu: Any, moi: dict[str, Any]) -> bool:
+    def t(x: Any) -> str:
+        return " ".join(str(x or "").split()).casefold()
+
+    return t(cu.get("drug_name_raw")) == t(moi.get("drug_name"))
+
+
+async def ma_thuoc_dong(
+    conn: asyncpg.Connection,
+    *,
+    clinic_id: str | None,
+    item: dict[str, Any],
+    visit_id: Any,
+    cu: Any = None,
+) -> str | None:
+    """Mã thuốc KHO của một dòng đơn bác sĩ lưu (`dinh_chinh_don`). Màn gửi mã thì
+    dùng mã; không thì tìm theo TÊN; không có → 422. Dòng mới / ĐỔI thuốc (khác dòng
+    `cu`) mà thuốc đang hết → 422. Dòng cũ GIỮ thuốc (cùng mã, hoặc không gửi mã mà
+    cùng tên đã kê — kể cả dòng gõ tay trước 30/11, mã rỗng) thì không xét."""
+    if clinic_id is None:  # bài kiểm SQL trên bảng tạm, không có danh mục thật
+        return _chu_dong(item.get("drug_catalog_id"))
+    thuoc_cu = _chu_dong(cu.get("drug_catalog_id")) if cu else None
+    if cu and not _chu_dong(item.get("drug_catalog_id")) and _cung_ten(cu, item):
+        return thuoc_cu
+    ma = _chu_dong(item.get("drug_catalog_id")) or await tim_thuoc_danh_muc(
+        conn, clinic_id, _chu_dong(item.get("drug_name"))
+    )
+    if ma != thuoc_cu:
+        await chan_ke_het_hang(
+            conn,
+            clinic_id,
+            visit_id=visit_id,
+            thuoc=ma,
+            quantity=_chu_dong(item.get("quantity")),
+            ten=_chu_dong(item.get("drug_name")),
+        )
+    return ma
+
+
 async def chan_ke_dong_quay(
     conn: asyncpg.Connection,
     clinic_id: str,
@@ -129,5 +173,6 @@ __all__ = [
     "HET_KHI_KE",
     "chan_ke_dong_quay",
     "chan_ke_het_hang",
+    "ma_thuoc_dong",
     "tim_thuoc_danh_muc",
 ]

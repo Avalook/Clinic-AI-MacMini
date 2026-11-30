@@ -50,7 +50,7 @@ from clinicai.services.clinical_prescription_service import (
 from clinicai.services.thu_ky_bac_si import bac_si_cua_thu_ky, kiem_thu_ky_duoc_lam
 from clinicai.services.thuoc.cach_dung import doc_ct
 from clinicai.services.thuoc.cach_dung_db import ct_json
-from clinicai.services.thuoc.ke_con_hang import chan_ke_het_hang, tim_thuoc_danh_muc
+from clinicai.services.thuoc.ke_con_hang import ma_thuoc_dong
 
 LY_DO_NHA_PHAN_LO = "Bác sĩ đính chính đơn"
 LY_DO_TOI_THIEU = 5
@@ -484,7 +484,7 @@ async def ap_dung_don_da_ky(
     for old, item in kh.sua_thuoc:
         catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=item,
                                    visit_id=visit_id,
-                                   thuoc_cu=old["drug_catalog_id"])  # fmt: skip
+                                   cu=old)  # fmt: skip
         catalog_name = await _ten_thuoc_catalog(
             conn,
             clinic_id=clinic_id,
@@ -526,7 +526,6 @@ async def ap_dung_don_da_ky(
             created_by=created_by,
             lan=lan,
             row_id=new_id,
-            thuoc_cu=old["drug_catalog_id"],
         )
         await conn.execute(
             "UPDATE prescription SET removed_in_correction_id = $3::uuid,"
@@ -724,7 +723,7 @@ async def luu_don_chua_ky(
         # Mức A: chưa ai làm gì ngoài xác định thuốc kho — đổi thuốc thì làm lại.
         catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=m,
                                    visit_id=visit_id,
-                                   thuoc_cu=r["drug_catalog_id"])  # fmt: skip
+                                   cu=r)  # fmt: skip
         catalog_name = await _ten_thuoc_catalog(
             conn,
             clinic_id=clinic_id,
@@ -779,7 +778,6 @@ async def luu_don_chua_ky(
             item=m,
             created_by=created_by,
             lan=lan,
-            thuoc_cu=r["drug_catalog_id"],
         )
         await conn.execute(
             "UPDATE prescription SET removed_in_correction_id = $3::uuid,"
@@ -845,33 +843,9 @@ async def luu_don_chua_ky(
     }
 
 
-async def _ma_kho(
-    conn: asyncpg.Connection,
-    *,
-    clinic_id: str | None,
-    item: dict[str, Any],
-    visit_id: Any,
-    thuoc_cu: Any = None,
-) -> str | None:
-    """Mã thuốc KHO của một dòng đơn — chỉ thuốc CÓ trong danh mục (Tuyền 30/11:
-    luật 24/09 tự thêm danh mục là sai). Màn gửi mã thì dùng mã; không thì tìm theo
-    TÊN; không có → 422. Dòng mới / ĐỔI thuốc (khác `thuoc_cu`) mà thuốc đang hết ở
-    quầy + kho → 422 (`thuoc.ke_con_hang`). Dòng giữ thuốc cũ thì không xét."""
-    if clinic_id is None:  # bài kiểm SQL trên bảng tạm, không có danh mục thật
-        return _chu(item.get("drug_catalog_id"))
-    ma = _chu(item.get("drug_catalog_id")) or await tim_thuoc_danh_muc(
-        conn, clinic_id, _chu(item.get("drug_name"))
-    )
-    if ma != _chu(thuoc_cu):
-        await chan_ke_het_hang(
-            conn,
-            clinic_id,
-            visit_id=visit_id,
-            thuoc=ma,
-            quantity=_chu(item.get("quantity")),
-            ten=_chu(item.get("drug_name")),
-        )
-    return ma
+#: Mã thuốc kho của một dòng đơn (luật 30/11) — ở `thuoc.ke_con_hang`; giữ tên cũ
+#: để mọi lối gọi (và bài kiểm giả nó) không đổi.
+_ma_kho = ma_thuoc_dong
 
 
 async def _ten_thuoc_catalog(
@@ -910,15 +884,16 @@ async def _chen(
     created_by: str | None,
     lan: str | None,
     row_id: str | None = None,
-    thuoc_cu: Any = None,
 ) -> Any:
     # Dòng THAY THẾ của lần đính chính bắt đầu không thuốc kho (trigger
     # prescription_dinh_chinh_guard) — KHÔNG chép `drug_catalog_id` của form (từng
-    # nổ 500 khi sửa số lượng thuốc đã thu). Chỉ tự gắn thuốc kho cho dòng thường.
-    ma = await _ma_kho(
-        conn, clinic_id=clinic_id, item=item, visit_id=visit_id, thuoc_cu=thuoc_cu
+    # nổ 500 khi sửa số lượng thuốc đã thu). Chỉ tự gắn thuốc kho cho dòng thường;
+    # dòng thay thế chưa có mã thì chưa vào hoá đơn — xác định thuốc ở nhà thuốc.
+    catalog_id = (
+        await _ma_kho(conn, clinic_id=clinic_id, item=item, visit_id=visit_id)
+        if lan is None
+        else None
     )
-    catalog_id = ma if lan is None else None
     catalog_name = await _ten_thuoc_catalog(
         conn,
         clinic_id=clinic_id,
