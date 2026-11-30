@@ -158,9 +158,9 @@ def thao_tac_dong(
         and co_so_ke
         and da_chon < can_lo,
         "giao_luong_cu": gd == DA_THU_CU and mo,
-        # 28/09/2026 — GIAO KHÔNG CẦN LÔ ("chưa cần quan tâm lô nào … gán sau"):
-        # đã thu, dòng không có lô nào, còn phần bán chưa giao. Kho trừ khi gán
-        # lô ở Kho thuốc (`pharmacy_service.gan_lo_da_giao`).
+        # Nút "Giao" không chọn lô: đã thu, dòng chưa bán theo lô, còn phần chưa
+        # giao. Máy tự chọn lô quầy rồi kho; thiếu thì từ chối (30/11 — không còn
+        # giao không lô; tên khoá giữ cho màn đang dùng).
         "giao_khong_lo": gd == DA_THU
         and mo
         and not lo_da_ban

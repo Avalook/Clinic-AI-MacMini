@@ -77,6 +77,12 @@ from clinicai.services.thuoc import don_vi_ke
 from clinicai.services.thuoc.don_vi_nhap import xet_quy_doi
 from clinicai.services.thuoc.gia_dong import don_vi_ke_mac_dinh, don_vi_me
 from clinicai.services.thuoc.giao_da_thu import lan_thu_cua_dong
+from clinicai.services.thuoc.het_hang import (
+    TonThuoc,
+    chon_lo_giao,
+    doc_hang_ban_duoc,
+    khoa_lo_de_giao,
+)
 from clinicai.services.vat_tu_trung_ma import thuoc_la_vat_tu
 
 logger = structlog.get_logger()
@@ -143,16 +149,10 @@ def _kiem_khong_giao_qua_so_mua(don: Any, luong: Decimal) -> None:
         )
 
 
-def _tom_tat_giao(
-    lo_da_tru: list[dict[str, Any]],
-    chua_tru: Decimal,
-    don_vi: str | None,
-    can_lam: str | None = None,
-    chu_chua_tru: str | None = None,
-) -> str | None:
-    """Câu cho màn nhà thuốc sau khi giao tự chọn lô: lô nào đã trừ, phần nào
-    chưa trừ được. Rỗng khi giao có chỉ định lô (màn đã tự nói)."""
-    if not lo_da_tru and chua_tru <= 0:
+def _tom_tat_giao(lo_da_tru: list[dict[str, Any]], don_vi: str | None) -> str | None:
+    """Câu cho màn nhà thuốc sau khi giao tự chọn lô: lô nào đã trừ. Rỗng khi
+    giao có chỉ định lô (màn đã tự nói)."""
+    if not lo_da_tru:
         return None
     dv = f" {don_vi}" if don_vi else ""
     phan = [
@@ -164,14 +164,7 @@ def _tom_tat_giao(
         + (f" (hạn {x['expiry_date']:%d/%m/%Y})" if x["expiry_date"] else "")
         for x in lo_da_tru
     ]
-    if chua_tru > 0:
-        phan.append(
-            f"{chu_chua_tru or so(chua_tru) + dv} quầy và kho không đủ để trừ — đã "
-            "ghi vào "
-            "danh sách "
-            "“Đã giao, chưa trừ kho”, gán lô ở kho hoặc quầy sau"
-        )
-    return "Đã giao: " + "; ".join(phan) + "." + (f" {can_lam}" if can_lam else "")
+    return "Đã giao: " + "; ".join(phan) + "."
 
 
 def _kiem_don_vi_cung_lo(hang: list[Any], *, batch_code: str, unit: str) -> None:
@@ -847,9 +840,8 @@ class PharmacyService:
         `so_luong` tính theo đơn vị đã bán của dòng; `don_vi_giao` (31/10/2026) cho
         gõ theo đơn vị khác: khách mua 1 hộp, giao trước 15 gói.
 
-        `drug_batch_id` rỗng = GIAO KHÔNG CẦN LÔ (Tuyền 28/09/2026: "chưa cần quan
-        tâm lô nào … lô nhập và gán sau"): chỉ cho lần thu không gắn lô; ghi sổ
-        `thuoc_giao_chua_gan_lo`, kho trừ khi gán lô sau (`gan_lo_da_giao`).
+        `drug_batch_id` rỗng = máy TỰ CHỌN lô quầy rồi kho (`_giao_tu_chon_lo`);
+        thiếu thì từ chối (30/11 — sổ chờ gán lô chỉ còn cho nợ cũ, `gan_lo_da_giao`).
 
         Contract tiền–thuốc CP3: thuốc đã BÁN lúc thu tiền thành công. Giao chỉ
         là thuốc thật rời quầy — ghi DISPENSE (tồn vật lý giảm) gắn đúng phân lô
@@ -930,9 +922,6 @@ class PharmacyService:
         ):
             raise ValidationError("Dòng này đã bán theo lô — giao từ đúng lô đã bán.")
         lo_da_tru: list[dict[str, Any]] = []
-        chua_tru = Decimal(0)
-        can_lam: str | None = None
-        chu_chua_tru: str | None = None
         la_vat_tu = bool(
             await thuoc_la_vat_tu(
                 conn, identity.clinic_id, [don.get("drug_catalog_id")]
@@ -952,25 +941,13 @@ class PharmacyService:
             )
         elif drug_batch_id is None:
             tu_chon_lo = True
-            moi, lo_da_tru, chua_tru = await self._giao_tu_chon_lo(
+            moi, lo_da_tru = await self._giao_tu_chon_lo(
                 conn,
                 identity=identity,
                 don=don,
                 prescription_id=prescription_id,
                 luong=luong,
             )
-            if chua_tru > 0:
-                can_lam = await _viec_de_tru_duoc(conn, identity, don, prescription_id)
-                doi = await quy_doi_cua_dong(
-                    conn,
-                    identity.clinic_id,
-                    thuoc=don.get("drug_catalog_id"),
-                    don_vi=don.get("unit"),
-                    prescription_id=prescription_id,
-                )
-                chu_chua_tru = so_de_doc(
-                    chua_tru, doi.he_so_dong, doi.bang.goc, don.get("unit")
-                )
         elif giao_thang:
             moi = await self._cap_phat_cu(
                 conn,
@@ -1015,12 +992,10 @@ class PharmacyService:
             ket_qua["tom_tat"] = GIAO_VAT_TU_XONG
         if tu_chon_lo:
             # Giao không chỉ định lô: máy tự chọn — màn đọc các khoá này để nói
-            # lô nào đã trừ và phần nào còn chờ gán lô (không tự suy ở TSX).
+            # lô nào đã trừ (không tự suy ở TSX). Từ 30/11 không còn phần chưa trừ.
             ket_qua["lo_da_tru"] = lo_da_tru
-            ket_qua["chua_tru_kho"] = chua_tru
-            ket_qua["tom_tat"] = _tom_tat_giao(
-                lo_da_tru, chua_tru, don.get("unit"), can_lam, chu_chua_tru
-            )
+            ket_qua["chua_tru_kho"] = Decimal(0)
+            ket_qua["tom_tat"] = _tom_tat_giao(lo_da_tru, don.get("unit"))
         return ket_qua
 
     async def _giao_vat_tu(
@@ -1212,221 +1187,74 @@ class PharmacyService:
         don: asyncpg.Record,
         prescription_id: str,
         luong: Decimal,
-    ) -> tuple[asyncpg.Record, list[dict[str, Any]], Decimal]:
+    ) -> tuple[asyncpg.Record, list[dict[str, Any]]]:
         """Giao không chỉ định lô: máy TỰ CHỌN lô hết hạn sớm nhất và trừ kho ngay
-        (Tuyền 27/10/2026 — "trừ kho lúc giao, máy tự gợi ý lô, không bắt gõ tay").
+        (Tuyền 27/10/2026). Trả (dòng đơn sau khi cập nhật, các lô đã trừ).
 
-        Trả (dòng đơn sau khi cập nhật, các lô đã trừ, số CHƯA trừ được).
-
-        Lô được xét: đúng thuốc, đúng cơ sở của lượt, còn tồn, còn hạn (lô không
-        hạn xếp cuối), CÙNG ĐƠN VỊ với dòng đơn hoặc đổi được qua hệ số đã khai
-        (`don_vi_thuoc.QuyDoiDong`: bán 1 hộp thì lô trừ 30 gói, lô đổi không chẵn
-        thì bỏ qua). QUẦY trước; quầy không đủ thì phần còn lại trừ ở KHO, lô hạn
-        gần nhất (Tuyền 16/11/2026) — dòng sổ mang `LY_DO_LAY_TU_KHO`. Chưa tách
-        kho thì mọi lô ở QUẦY, hành vi như cũ. Số lượng lấy tối đa theo
-        `drug_batch_kha_dung` (đã trừ phần giữ cho chuyển khoản chờ) và trừ thêm
-        các lần giao CHƯA gán lô của cùng thuốc, cơ sở: thuốc ấy đã rời kệ mà sổ
-        chưa biết.
-
-        Cả quầy lẫn kho thiếu / dòng đơn chưa rõ thuốc hoặc đơn vị thì phần còn
-        lại VẪN GIAO, ghi vào sổ chờ gán lô (`_giao_khong_lo`) — thu tiền và
-        giao không bao giờ kẹt vì kho.
+        Lô nào, bao nhiêu: `thuoc.het_hang.chon_lo_giao` — QUẦY trước, quầy không đủ
+        thì KHO (Tuyền 16/11, dòng sổ mang `LY_DO_LAY_TU_KHO`), cùng một phép tính
+        "còn bán được" với kê đơn và hoá đơn quầy. Quầy + kho vẫn thiếu, hay dòng
+        chưa rõ thuốc / đơn vị → TỪ CHỐI (Tuyền 30/11: chỉ bán thuốc có lô thật;
+        không còn sổ chờ gán lô cho lần giao mới).
         """
         _kiem_khong_giao_qua_so_mua(don, luong)
         thuoc = don.get("drug_catalog_id")
         don_vi = _don_vi(don.get("unit"))
         if thuoc and not don_vi:  # trống = đơn vị mẹ (chưa khai mẹ thì gốc)
             don_vi = _don_vi(await don_vi_ke_mac_dinh(conn, identity.clinic_id, thuoc))
+        if not (thuoc and don_vi):
+            raise ConflictError(
+                "Dòng này chưa rõ thuốc trong danh mục hoặc chưa có đơn vị — không "
+                "giao được. Sửa dòng đơn theo thuốc có lô ở quầy / kho."
+            )
+        co_so = (
+            await conn.fetchval(
+                "SELECT public.co_so_cua_luot($1::uuid, $2::uuid)::text",
+                identity.clinic_id,
+                don["visit_id"],
+            )
+            or identity.location_id
+        )
+        # Khoá TRƯỚC khi đọc tồn (id tăng dần): hai lần giao cùng lúc xếp hàng ở
+        # đây. Lần thu nhiều thuốc đã khoá sẵn mọi lô — khoá lại là no-op. Câu đọc
+        # MỚI sau khoá thấy số tồn người giao trước vừa ghi.
+        await khoa_lo_de_giao(
+            conn, clinic_id=identity.clinic_id, co_so=co_so, thuoc_ids=[thuoc]
+        )
+        doi = await quy_doi_cua_dong(
+            conn,
+            identity.clinic_id,
+            thuoc=thuoc,
+            don_vi=don_vi,
+            prescription_id=prescription_id,
+        )
+        ton = (await doc_hang_ban_duoc(conn, identity.clinic_id, [(co_so, thuoc)])).get(
+            (str(co_so), str(thuoc)), TonThuoc()
+        )
         lo_da_tru: list[dict[str, Any]] = []
-        con = luong
-        if thuoc and don_vi:
-            co_so = (
-                await conn.fetchval(
-                    "SELECT public.co_so_cua_luot($1::uuid, $2::uuid)",
-                    identity.clinic_id,
-                    don["visit_id"],
-                )
-                or identity.location_id
-            )
-            # Khoá TRƯỚC khi đọc tồn (theo id tăng dần, như `khoa_lo` và phiếu chuyển
-            # kho): hai lần giao cùng lúc xếp hàng ở đây thay vì cùng thấy một số tồn.
-            # Lô KHO chỉ khi cơ sở đã tách kho: quầy thiếu thì lấy tiếp ở kho (Tuyền
-            # 16/11/2026). Lần thu nhiều thuốc đã khoá sẵn mọi lô — khoá lại là no-op.
-            ung_vien = await khoa_lo_de_giao(
-                conn, clinic_id=identity.clinic_id, co_so=co_so, thuoc_ids=[thuoc]
-            )
-            # Câu lệnh MỚI sau khoá: thấy số tồn người giao trước vừa ghi.
-            # QUẦY trước, rồi KHO; trong mỗi nơi lô hạn gần nhất (FEFO).
-            lo = await conn.fetch(
-                "SELECT id::text AS id, batch_code, expiry_date, unit, noi_chua,"
-                " public.drug_batch_kha_dung(clinic_id, id) AS kha_dung"
-                " FROM public.drug_batch"
-                " WHERE clinic_id = $1::uuid AND id = ANY($2::uuid[])"
-                " AND quantity_on_hand > 0"
-                " AND (expiry_date IS NULL OR expiry_date >= $3::date)"
-                " ORDER BY noi_chua = 'KHO', expiry_date NULLS LAST, batch_code, id",
-                identity.clinic_id,
-                ung_vien,
-                now_vn().date(),
-            )
-            doi = await quy_doi_cua_dong(
-                conn,
-                identity.clinic_id,
-                thuoc=thuoc,
-                don_vi=don_vi,
-                prescription_id=prescription_id,
-            )
-            # Tính theo đơn vị của DÒNG; chỉ dòng ghi sổ mới đổi ra đơn vị lô.
-            lo = [
-                {**b, "san": Decimal(str(b["kha_dung"] or 0)) / ty_le}
-                for b in lo
-                if (ty_le := doi.ty_le(b["unit"]))
-            ]
-            cho_gan = sum(
-                (
-                    doi.so_dong(Decimal(str(r["so"])), doi.bang.don_vi_dong(r["unit"]))
-                    or Decimal(0)
-                    for r in await conn.fetch(
-                        "SELECT p.unit, sum(g.so_luong) AS so"
-                        "  FROM public.thuoc_giao_chua_gan_lo g"
-                        "  JOIN public.prescription p ON p.id = g.prescription_id"
-                        " /* rx:gom-ca-lich-su: thuốc đã rời kệ vẫn trừ khỏi số có"
-                        " thể trừ dù dòng đơn sau đó bị bác sĩ đính chính */"
-                        " WHERE g.clinic_id = $1::uuid"
-                        "   AND g.drug_catalog_id = $2::uuid"
-                        "   AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL"
-                        "   AND coalesce(public.co_so_cua_luot(g.clinic_id,"
-                        "                p.visit_id), $3::uuid) = $3::uuid"
-                        " GROUP BY p.unit",
-                        identity.clinic_id,
-                        thuoc,
-                        co_so,
-                    )
-                ),
-                Decimal(0),
-            )
-            # Thuốc chờ gán lô đã rời KỆ QUẦY mà sổ chưa biết: trừ vào số quầy trước;
-            # phần vượt quầy (quầy đã âm thật) trừ tiếp vào kho để lúc gán lô sau
-            # không thiếu.
-            san_quay = sum(
-                (b["san"] for b in lo if b["noi_chua"] == "QUAY"), Decimal(0)
-            )
-            san_kho = sum((b["san"] for b in lo if b["noi_chua"] == "KHO"), Decimal(0))
-            san = {
-                "QUAY": max(san_quay - cho_gan, Decimal(0)),
-                "KHO": max(san_kho - max(cho_gan - san_quay, Decimal(0)), Decimal(0)),
-            }
-            for b in lo:
-                noi = b["noi_chua"]
-                if con <= 0:
-                    break
-                if san.get(noi, Decimal(0)) <= 0:
-                    continue
-                lay = min(con, san[noi], b["san"])
-                tru_lo = doi.so_lo(lay, b["unit"]) if lay > 0 else None
-                if not tru_lo:
-                    continue
-                await self._ghi_so(
-                    conn,
-                    identity=identity,
-                    drug_batch_id=b["id"],
-                    txn_type=CAP,
-                    quantity=-tru_lo,
-                    # Dấu cho chốt `lo_o_kho` (migration 20261116150000) và lời
-                    # hiện ở "Theo dõi thuốc": lần giao này lấy ở KHO.
-                    reason=LY_DO_LAY_TU_KHO if noi == "KHO" else None,
-                    ref_type="prescription",
-                    ref_id=prescription_id,
-                )
-                lo_da_tru.append(
-                    {
-                        "drug_batch_id": b["id"],
-                        "batch_code": b["batch_code"],
-                        "expiry_date": b["expiry_date"],
-                        "so_luong": tru_lo,
-                        "don_vi": b["unit"],
-                        "noi_chua": noi,
-                    }
-                )
-                con -= lay
-                san[noi] -= lay
-            if lo_da_tru:
-                # 5/30 hộp còn lại = 0,166667: đủ đổi lại đúng 5 gói lúc gán lô.
-                con = con.quantize(SAU_SO_LE)
-        tru = luong - con
-        moi: asyncpg.Record | None = None
-        if tru > 0:
-            moi = await conn.fetchrow(
-                """
-                UPDATE public.prescription
-                   SET dispensed_qty = dispensed_qty + $3,
-                       dispensed_at = now(),
-                       dispensed_by_staff_id = $4::uuid,
-                       updated_at = now()
-                 WHERE id = $1::uuid AND clinic_id = $2::uuid
-                RETURNING dispensed_qty, dispense_status
-                """,
-                prescription_id,
-                identity.clinic_id,
-                tru,
-                identity.staff_id,
-            )
-            for x in lo_da_tru:
-                await _log(
-                    conn,
-                    identity=identity,
-                    event_type="pharmacy.dispensed",
-                    aggregate_type="prescription",
-                    aggregate_id=prescription_id,
-                    payload={
-                        "drug_batch_id": x["drug_batch_id"],
-                        "noi_chua": x["noi_chua"],
-                        "tu_chon_lo": True,
-                        "quantity": str(x["so_luong"]),
-                        "dispensed_qty": str(moi["dispensed_qty"]),
-                        "dispense_status": moi["dispense_status"],
-                    },
-                )
-        if con > 0:
-            moi = await self._giao_khong_lo(
+        for b, tru_lo in chon_lo_giao(ton, doi, luong):
+            await self._ghi_so(
                 conn,
                 identity=identity,
-                don=don,
-                prescription_id=prescription_id,
-                luong=con,
+                drug_batch_id=b.id,
+                txn_type=CAP,
+                quantity=-tru_lo,
+                # Dấu cho chốt `lo_o_kho` (migration 20261116150000) và lời hiện ở
+                # "Theo dõi thuốc": lần giao này lấy ở KHO.
+                reason=LY_DO_LAY_TU_KHO if b.noi_chua == "KHO" else None,
+                ref_type="prescription",
+                ref_id=prescription_id,
             )
-        assert moi is not None
-        return moi, lo_da_tru, con
-
-    async def _giao_khong_lo(
-        self,
-        conn: asyncpg.Connection,
-        *,
-        identity: StaffIdentity,
-        don: asyncpg.Record,
-        prescription_id: str,
-        luong: Decimal,
-    ) -> asyncpg.Record:
-        """Giao KHÔNG chọn lô (28/09/2026): tăng số đã giao + ghi sổ chờ gán lô.
-
-        Không ghi `inventory_txn` (bắt lô NOT NULL, tồn lô ≥ 0) — kho trừ lúc
-        gán lô. Không giao quá số khách mua; số kê chỉ dùng làm mức dự phòng
-        cho đơn cũ chưa ghi riêng số mua.
-
-        Từ 27/10/2026 đây chỉ còn là ĐƯỜNG DỰ PHÒNG của `_giao_tu_chon_lo`
-        (kho chưa đủ lô để trừ).
-        """
-        _kiem_khong_giao_qua_so_mua(don, luong)
-        await conn.execute(
-            "INSERT INTO thuoc_giao_chua_gan_lo"
-            " (clinic_id, prescription_id, drug_catalog_id, so_luong, giao_boi)"
-            " VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid)",
-            identity.clinic_id,
-            prescription_id,
-            don.get("drug_catalog_id"),
-            luong,
-            identity.staff_id,
-        )
+            lo_da_tru.append(
+                {
+                    "drug_batch_id": b.id,
+                    "batch_code": b.batch_code,
+                    "expiry_date": b.expiry_date,
+                    "so_luong": tru_lo,
+                    "don_vi": b.unit,
+                    "noi_chua": b.noi_chua,
+                }
+            )
         moi = await conn.fetchrow(
             """
             UPDATE public.prescription
@@ -1442,21 +1270,23 @@ class PharmacyService:
             luong,
             identity.staff_id,
         )
-        await _log(
-            conn,
-            identity=identity,
-            event_type="pharmacy.dispensed",
-            aggregate_type="prescription",
-            aggregate_id=prescription_id,
-            payload={
-                "drug_batch_id": None,
-                "chua_gan_lo": True,
-                "quantity": str(luong),
-                "dispensed_qty": str(moi["dispensed_qty"]),
-                "dispense_status": moi["dispense_status"],
-            },
-        )
-        return moi
+        for x in lo_da_tru:
+            await _log(
+                conn,
+                identity=identity,
+                event_type="pharmacy.dispensed",
+                aggregate_type="prescription",
+                aggregate_id=prescription_id,
+                payload={
+                    "drug_batch_id": x["drug_batch_id"],
+                    "noi_chua": x["noi_chua"],
+                    "tu_chon_lo": True,
+                    "quantity": str(x["so_luong"]),
+                    "dispensed_qty": str(moi["dispensed_qty"]),
+                    "dispense_status": moi["dispense_status"],
+                },
+            )
+        return moi, lo_da_tru
 
     async def cho_gan_lo(self, *, identity: StaffIdentity) -> dict[str, Any]:
         """Thuốc ĐÃ GIAO mà chưa gán lô + lô gán được cho từng dòng (28/09/2026).
@@ -3702,41 +3532,6 @@ async def tach_kho_quay_bat(conn: Any, identity: StaffIdentity) -> bool:
     )
 
 
-async def khoa_lo_de_giao(
-    conn: Any, *, clinic_id: str, co_so: str | None, thuoc_ids: list[str]
-) -> list[str]:
-    """Khoá (FOR UPDATE, id tăng dần, MỘT câu) mọi lô có thể giao tự chọn của các
-    thuốc này ở cơ sở `co_so`: còn tồn, còn hạn, ở QUẦY — và ở KHO chỉ khi cơ sở
-    ĐÃ BẬT tách kho/quầy (chưa tách thì như cũ: chỉ lô QUẦY). Trả id các lô.
-
-    Một lần thu nhiều thuốc gọi hàm này cho MỌI thuốc trước khi giao từng dòng
-    (`tu_giao_khi_thu`): khoá theo từng thuốc một thì kiểm ca / hoàn tác kiểm kho /
-    lần thu khác (cũng khoá nhiều thuốc theo id) có thể khoá chéo → deadlock."""
-    if not thuoc_ids or not co_so:
-        return []
-    rows = await conn.fetch(
-        """
-        SELECT b.id::text AS id
-          FROM public.drug_batch b
-          JOIN public.clinic_location l
-            ON l.id = b.location_id AND l.clinic_id = b.clinic_id
-         WHERE b.clinic_id = $1::uuid AND b.location_id = $2::uuid
-           AND b.drug_catalog_id = ANY($3::uuid[])
-           AND (b.noi_chua = 'QUAY'
-                OR (b.noi_chua = 'KHO' AND coalesce(l.tach_kho_quay, false)))
-           AND b.quantity_on_hand > 0
-           AND (b.expiry_date IS NULL OR b.expiry_date >= $4::date)
-         ORDER BY b.id
-           FOR UPDATE OF b
-        """,
-        clinic_id,
-        co_so,
-        sorted(set(thuoc_ids)),
-        now_vn().date(),
-    )
-    return [r["id"] for r in rows]
-
-
 def kiem_dong_nhap(
     *, so_luong: Any, batch_code: str | None, expiry_date: date | None, unit: str | None
 ) -> tuple[Decimal, str, str, date | None]:
@@ -4001,33 +3796,6 @@ def _tien_viet(v: Any) -> str:
 def _so_gon(x: Decimal) -> str:
     """Số lẻ cho người đọc: 0,166666667 hộp đọc là 0,167."""
     return so(x.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)).replace(".", ",")
-
-
-async def _viec_de_tru_duoc(
-    conn: asyncpg.Connection,
-    identity: StaffIdentity,
-    don: Any,
-    prescription_id: str,
-) -> str | None:
-    """Giao xong còn phần chưa trừ kho: có phải vì đơn vị không, phải làm gì."""
-    thuoc = don.get("drug_catalog_id")
-    if not thuoc:
-        return None
-    doi = await quy_doi_cua_dong(
-        conn,
-        identity.clinic_id,
-        thuoc=str(thuoc),
-        don_vi=don.get("unit"),
-        prescription_id=prescription_id,
-    )
-    don_vi_lo = await conn.fetch(
-        "SELECT DISTINCT unit FROM public.drug_batch"
-        " WHERE clinic_id = $1::uuid AND drug_catalog_id = $2::uuid"
-        "   AND quantity_on_hand > 0",
-        identity.clinic_id,
-        str(thuoc),
-    )
-    return cau_thieu_quy_doi(doi, [r["unit"] for r in don_vi_lo])
 
 
 async def _so_giao_theo_don_vi_ban(

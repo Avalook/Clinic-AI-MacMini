@@ -8,8 +8,9 @@ khách đã mua, trong CÙNG giao dịch với lần thu, qua đúng thân hàm 
 thứ hai.
 
 * Trừ QUẦY trước (FEFO); quầy không đủ → phần còn lại trừ ở KHO (FEFO, chỉ cơ sở
-  đã tách kho), dòng sổ ghi "lấy từ kho"; cả hai thiếu → phần thiếu vào sổ "đã
-  giao, chưa gắn lô". Thu tiền KHÔNG bao giờ bị chặn vì kho.
+  đã tách kho), dòng sổ ghi "lấy từ kho". Cả hai thiếu: dòng ấy đã bị KHOÁ khỏi hoá
+  đơn trước khi thu (`thuoc.hoa_don_thuoc`, Tuyền 30/11) — ở đây chỉ còn lưới an
+  toàn: giao từ chối, dòng vào `bo_qua`, không còn sổ chờ gán lô cho lần giao mới.
 * Khoá MỌI lô có thể giao của MỌI thuốc trong lần thu một lần, id tăng dần, trước
   khi giao từng dòng — khoá theo từng thuốc thì kiểm ca / hoàn tác kiểm kho / lần
   thu khác (khoá nhiều thuốc theo id) khoá chéo được → deadlock.
@@ -70,7 +71,8 @@ async def tu_giao_khi_thu(
     """Giao phần đã mua mà chưa giao của mọi dòng thuốc trong lần thu `cycle_id`.
 
     Người gọi đang giữ giao dịch của lần thu (lượt đã khoá) và lần thu đã PAID."""
-    from clinicai.services.pharmacy_service import PharmacyService, khoa_lo_de_giao
+    from clinicai.services.pharmacy_service import PharmacyService
+    from clinicai.services.thuoc.het_hang import khoa_lo_de_giao
 
     kq = KetQuaTuGiao()
     # Công tắc tắt khẩn (đổi biến môi trường, không cần deploy). Mặc định BẬT.

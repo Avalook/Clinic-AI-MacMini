@@ -449,9 +449,9 @@ async def da_thu_chua_giao(
 async def giao_chua_gan_lo_theo_thuoc(
     conn: asyncpg.Connection, *, clinic_id: str, location_id: str | None
 ) -> dict[str, Decimal]:
-    """Thuốc đã GIAO mà chưa gắn lô (giao không lô, 28/09): sổ kho chưa trừ nên tồn
-    máy cao hơn kệ thật. Báo riêng — KHÔNG tính là lệch đếm. Quy về đơn vị gốc:
-    0,5 hộp + 3 gói = 18 gói; đơn vị chưa khai giữ nguyên số."""
+    """Thuốc đã GIAO mà chưa gắn lô (NỢ CŨ 28/09–30/11, nay không phát sinh mới):
+    sổ kho chưa trừ nên tồn máy cao hơn kệ thật. Báo riêng — KHÔNG tính là lệch
+    đếm. Quy về gốc: 0,5 hộp + 3 gói = 18 gói; đơn vị chưa khai giữ nguyên số."""
     rows = await conn.fetch(
         """
         SELECT g.drug_catalog_id::text AS drug_catalog_id,
