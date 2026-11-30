@@ -43,7 +43,6 @@ from clinicai.core.clock import now_vn
 from clinicai.core.exceptions import SafetyGateError
 from clinicai.events.catalogue import (
     LanThuDaHoanTac,
-    ThuocBiBo,
     TienDichVuDaThu,
     TienThuocDaThu,
 )
@@ -97,6 +96,7 @@ from clinicai.services.service_selection_service import (
 )
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu
 from clinicai.services.thuoc.het_hang import khoa_lo_cua_luot
+from clinicai.services.thuoc.thuoc_bi_bo import phat_thuoc_bi_bo
 from clinicai.services.tu_giao_khi_thu import (
     KetQuaTuGiao,
     ghi_loi_tu_giao,
@@ -460,7 +460,8 @@ class PaymentService:
                 authoritative_patient_id = _kiem_luot_thu(
                     status_row, clinic_patient_id, can_kham_xong=False, kind=kind
                 )
-                # CP3: khoá visit → dòng đơn → phân lô → lô, trước payment_cycle.
+                # CP3: khoá theo đúng thứ tự visit → dòng đơn → phân lô → lô,
+                # TRƯỚC khi chạm payment_cycle / payment.
                 phan_lo: list[PhanLo] = []
                 if kind == "thuoc" and dung_kho_thuoc_khi_thanh_toan():
                     phan_lo = await khoa_ban_thuoc(
@@ -547,15 +548,16 @@ class PaymentService:
                             "Khoản này đã thu theo một hoá đơn khác — cần xử lý "
                             "tài chính: hãy hoàn tác phiếu thu trước khi thu lại"
                         )
-                    # Lần gửi lại y hệt đã ghi rồi — ghi lại = thu hai lần.
+                    # An identical retry is already durable and its POS invoice
+                    # is already queued. Rewriting paid_at/actor would create a
+                    # false second collection while the outbox correctly dedups.
                     return {
                         "payment_cycle_id": str(existing_payment["payment_cycle_id"]),
                         "status": "PAID",
                     }
                 # Hai quầy giành lô cuối: khoá lô TRƯỚC khi dựng hoá đơn (30/11).
                 await khoa_lo_cua_luot(conn, clinic_id=identity.clinic_id,
-                                       visit_id=visit_id,
-                                       co_so_du_phong=identity.location_id)  # fmt: skip
+                                       visit_id=visit_id)  # fmt: skip
                 hoa_don = await tinh_hoa_don(
                     conn, clinic_id=identity.clinic_id, visit_id=visit_id, kind=kind
                 )
@@ -607,8 +609,9 @@ class PaymentService:
                             "Chưa thu được tiền thuốc — " + "; ".join(van_de)
                         )
 
-                # Giảm hết (0đ): PAID ngay, không chia hình thức (bảng chia ép
-                # so_tien > 0), không chờ xác minh.
+                # Giảm hết (0đ): ghi PAID ngay, không có tiền thật đi qua nên
+                # KHÔNG chia hình thức (bảng chia ép so_tien > 0) và không chờ
+                # xác minh chuyển khoản.
                 mien_phi = normalized == 0
                 if mien_phi:
                     method = "CASH"
@@ -677,8 +680,13 @@ class PaymentService:
                 if kind == "thuoc" and payment_id is not None:
                     # Tiền mặt: đã nhận VÀ ảnh chụp hoá đơn đã ghi → so bản
                     # thanh toán cuối với đơn (Tuyền 24/09/2026).
-                    await _phat_thuoc_bi_bo(
-                        conn, identity=identity, visit_id=visit_id, cycle_id=cycle_id
+                    # Dòng khoá vì hết hàng không phải khách bỏ (30/11).
+                    await phat_thuoc_bi_bo(
+                        conn,
+                        identity=identity,
+                        visit_id=visit_id,
+                        cycle_id=cycle_id,
+                        dong_khoa=[d.source_id for d in hoa_don.dong_khoa],
                     )
                 if kind == "thuoc" and payment_id is not None and not phan_lo:
                     # Thu xong là giao luôn: trừ kho quầy ngay (Tuyền 16/11/2026).
@@ -1273,11 +1281,12 @@ class PaymentService:
                 if kind == "thuoc":
                     # Chuyển khoản / QR vừa xác minh: ảnh chụp hoá đơn đã ghi từ
                     # lúc tạo lần chờ — giờ tiền mới thật sự nhận.
-                    await _phat_thuoc_bi_bo(
+                    await phat_thuoc_bi_bo(
                         conn,
                         identity=identity,
                         visit_id=visit_id,
                         cycle_id=payment_cycle_id,
+                        dong_khoa=[d.source_id for d in hoa_don.dong_khoa],
                     )
                     if not phan_lo:
                         # Tiền vừa nhận → giao luôn, trừ kho quầy (16/11/2026).
@@ -2031,67 +2040,6 @@ def _kiem_luot_thu(
                 " — chưa thể thu tiền"
             )
     return authoritative_patient_id
-
-
-async def _phat_thuoc_bi_bo(
-    conn: asyncpg.Connection,
-    *,
-    identity: StaffIdentity,
-    visit_id: str,
-    cycle_id: str,
-) -> None:
-    """``medicine.declined`` cho từng dòng thuốc khách BỎ / LẤY BỚT ở BẢN CUỐI CÙNG
-    THANH TOÁN (Tuyền 24/09/2026). So đơn hiện hành với ảnh chụp hoá đơn của
-    chính lần thu này (``payment_bill_line``) — không suy từ trạng thái nào khác.
-    Cùng giao dịch với lần thu: tiền nhận ⇔ sự kiện có.
-    """
-    rows = await conn.fetch(
-        """
-        -- C19: quầy đặt số khác thì mốc so là SỐ BÁC SĨ KÊ GỐC (so_luong_ke_goc),
-        -- không phải số quầy vừa đặt — giảm dưới số kê vẫn là "lấy bớt".
-        SELECT r.id::text AS id, r.nguon,
-               coalesce(public.so_luong_tu_van_ban(r.so_luong_ke_goc),
-                        r.quantity_num) AS quantity_num,
-               coalesce(sum(bl.quantity), 0) AS da_thu
-          FROM public.prescription r
-          LEFT JOIN public.payment_bill_line bl
-            ON bl.clinic_id = r.clinic_id AND bl.payment_cycle_id = $3::uuid
-           AND bl.source_type = 'prescription' AND bl.source_id = r.id::text
-         WHERE r.clinic_id = $1::uuid AND r.visit_id = $2::uuid
-           AND r.removed_at IS NULL
-         GROUP BY r.id, r.nguon, r.quantity_num, r.so_luong_ke_goc
-        """,
-        identity.clinic_id,
-        visit_id,
-        cycle_id,
-    )
-    for r in rows:
-        ke = r["quantity_num"]
-        da_thu = Decimal(str(r["da_thu"]))
-        # Bỏ hẳn (0) hoặc lấy bớt so với số kê. Số kê không rõ mà vẫn thu thì
-        # không có gì để so — bỏ qua.
-        if (ke is None and da_thu > 0) or (
-            ke is not None and da_thu >= Decimal(str(ke))
-        ):
-            continue
-        await emit_event(
-            conn,
-            ten="medicine.declined",
-            clinic_id=identity.clinic_id,
-            aggregate_id=visit_id,
-            payload=ThuocBiBo(
-                visit_id=visit_id,
-                prescription_id=r["id"],
-                payment_cycle_id=cycle_id,
-                nguon=r["nguon"],
-                so_ke=format(Decimal(str(ke)).normalize(), "f")
-                if ke is not None
-                else None,
-                so_mua=format(da_thu.normalize(), "f"),
-            ),
-            boi=nguoi(identity),
-            correlation_id=visit_id,
-        )
 
 
 async def _huy_hinh_chieu_dich_vu(

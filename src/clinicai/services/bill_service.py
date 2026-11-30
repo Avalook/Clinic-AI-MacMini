@@ -137,7 +137,7 @@ class HoaDon:
                 d.ben_thu,
             ]
             for d in sorted(self.dong, key=lambda x: (x.source_type, x.source_id))
-        ] + [["khoa", d.source_id, d.ly_do_khoa] for d in self.dong_khoa]
+        ] + [["khoa", d.source_id] for d in self.dong_khoa]  # chỉ trạng thái, không số
         return hashlib.sha256(json.dumps([self.kind, noi_dung]).encode()).hexdigest()[
             :16
         ]
