@@ -23,6 +23,7 @@ import { INPUT } from "../form-ui";
 import ODonVi from "../ODonVi";
 
 import DongQuaySua from "./DongQuaySua";
+import { khoaOSo, LyDoKhoaDong } from "./DongThuocKhoa";
 import GoDongLech from "./GoDongLech";
 import { useSoLuongTuLuu } from "./useSoLuongTuLuu";
 
@@ -87,8 +88,10 @@ export default function ChinhDonQuay({
   theoDon,
   nhacChung,
   goiYThuoc,
+  khoa = {},
 }: {
   visitId: string;
+  khoa?: Record<string, string>; // {id dòng: lý do} — `lyDoKhoaTheoDong` của hoá đơn thuốc
   /** Đơn bán vừa đổi — màn cha nạp lại hoá đơn thuốc. */
   onDoi: (cau: string | null, loi: string | null) => Promise<void>;
   /** Vừa bấm tick / số lượng / thêm thuốc — màn cha che tổng cũ cho tới `onDoi`. */
@@ -290,13 +293,10 @@ export default function ChinhDonQuay({
       <ul className="space-y-2">
         {dong.map((d) => {
           const td = d.drug_catalog_id ? theoDon?.[d.drug_catalog_id] : undefined;
+          const hetHan = khoaOSo(khoa[d.id], mauThuoc, d.drug_catalog_id);
+          const nen = khoa[d.id] ? "border-line bg-surface-muted" : d.thieu_so_luong ? "border-warning bg-warning-bg" : "border-line";
           return (
-            <li
-              key={d.id}
-              className={`space-y-1 rounded-control border p-2 ${
-                d.thieu_so_luong ? "border-warning bg-warning-bg" : "border-line"
-              } ${d.mua ? "" : "opacity-60"}`}
-            >
+            <li key={d.id} className={`space-y-1 rounded-control border p-2 ${nen} ${d.mua && !khoa[d.id] ? "" : "opacity-60"}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="checkbox"
@@ -315,13 +315,14 @@ export default function ChinhDonQuay({
                   {d.gia !== null ? tienVn(d.gia) : "chưa có giá"}
                 </span>
               </div>
+              <LyDoKhoaDong lyDo={khoa[d.id]} />
               <div className="flex flex-wrap items-center gap-2 pl-6">
                 <label className="flex items-center gap-2 text-meta text-ink-muted">
                   Số lượng
                   <input
                     inputMode="decimal"
                     value={soNhap[d.id] ?? d.so_mua ?? d.so_ke ?? ""}
-                    disabled={!d.mua || d.da_chot}
+                    disabled={!d.mua || d.da_chot || hetHan}
                     onChange={(e) => go(d.id, e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") void doiSo(d.id, true);
@@ -396,8 +397,6 @@ export default function ChinhDonQuay({
         <p className="text-meta font-semibold uppercase tracking-wide text-ink-muted">
           Lấy thêm thuốc / vật tư / TPCN
         </p>
-        {/* Đơn bán chỉ nhận thuốc KHO (lệnh `them` gửi `drug_catalog_id`) —
-            tắt dòng gõ tự do của phiếu khám. */}
         {goiYThuoc ? (
           <p role="status" className="text-meta text-ink-muted">
             Đang chọn thuốc kho thay cho “{goiYThuoc.ten}” (đơn cũ nhập từ hồ sơ giấy) — bấm đúng
@@ -409,7 +408,6 @@ export default function ChinhDonQuay({
           dong={them}
           mauThuoc={mauThuoc}
           onDoi={(moi) => khoNhapLayThem.ghi(visitId, { dong: moi, loi: null })}
-          ngoaiDanhMuc={false}
           tuKhoaDau={goiYThuoc?.ten}
         />
         {loiTaiCho ? (

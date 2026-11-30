@@ -20,7 +20,6 @@ import {
   soODaDien,
   dongKetQua,
   tongPhongKham,
-  dongNgoaiDanhMuc,
   dongTuDon,
   nguoiKeDon,
   dongTuMau,
@@ -193,9 +192,6 @@ test("chọn thuốc kho: mang đơn giá + ĐVT kho; thuốc chưa gắn kho th
   const chuaGan = dongTuMau(mau({ drug_catalog_id: null, gia: null }));
   assert.equal(chuaGan.don_gia, null);
   assert.equal(chuaGan.dvt_kho, null, "ĐVT chỉ là chữ khi KHO có");
-  const tuDo = dongNgoaiDanhMuc();
-  assert.equal(tuDo.drug_catalog_id, null);
-  assert.equal(tuDo.ten_thuoc, "");
 });
 
 test("số lượng đọc như máy chủ: số / thập phân phẩy; phân số và 0 thì không đoán", () => {

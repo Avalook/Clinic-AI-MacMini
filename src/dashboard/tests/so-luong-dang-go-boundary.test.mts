@@ -147,7 +147,10 @@ test("ô Số lượng không bị khoá trong lúc lưu (tự lưu không giậ
   const o = chinh.match(/aria-label=\{`Số lượng \$\{d\.ten\}`\}/);
   assert.ok(o, "còn ô Số lượng");
   const khoi = chinh.slice(chinh.lastIndexOf("<input", o.index), o.index);
-  assert.match(khoi, /disabled=\{!d\.mua \|\| d\.da_chot\}/);
+  // `hetHan` (30/11): dòng hết hẳn ở quầy + kho — sửa số không mở khoá được. Không phải
+  // cờ "đang lưu": ô không được khoá vì `dang`.
+  assert.match(khoi, /disabled=\{!d\.mua \|\| d\.da_chot \|\| hetHan\}/);
+  assert.doesNotMatch(khoi, /disabled=\{[^}]*\bdang\b/);
 });
 
 test("nạp lại đứt mạng vẫn báo cha (không kẹt 'đang tính lại…')", () => {

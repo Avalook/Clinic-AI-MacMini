@@ -1,0 +1,56 @@
+// Chỉ bán thuốc có lô thật ở quầy / kho (Tuyền chốt 30/11/2026, kế hoạch
+// `docs/KE-HOACH-CHAN-BAN-THUOC-HET-LO.md`, PR 2 — màn hình).
+//
+// 1. Bàn khám không còn nút "+ Thuốc ngoài danh mục": bác sĩ chỉ chọn thuốc đang có
+//    lô (ô chọn lọc `con_hang`), máy chủ từ chối thuốc hết hàng / tên lạ bằng 422.
+// 2. Quầy thu thuốc (mọi lối: `/thu-ngan/thuoc`, `/thu-ngan/dich-vu` ca_hai, bán lẻ
+//    `/pharmacy`) hiện dòng `khoa` của hoá đơn máy chủ: xám, lý do `ly_do_khoa` dưới
+//    tên, không tiền dòng. Màn không tự viết lý do, không tự cộng tiền.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const GOC = new URL("../", import.meta.url);
+const boChuThich = (ma: string) =>
+  ma.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+const doc = (p: string) => boChuThich(readFileSync(new URL(p, GOC), "utf8"));
+
+const donThuoc = doc("app/(dashboard)/_lam-viec/phieu-kham/DonThuocPhieu.tsx");
+const khoa = doc("app/(dashboard)/thu-ngan/DongThuocKhoa.tsx");
+const quay = doc("app/(dashboard)/thu-ngan/QuayThuNgan.tsx");
+const chinh = doc("app/(dashboard)/thu-ngan/ChinhDonQuay.tsx");
+const banLe = doc("app/(dashboard)/pharmacy/BanLeThu.tsx");
+
+test("bàn khám: không còn nút / dòng thuốc ngoài danh mục, ô chọn chỉ thuốc còn hàng", () => {
+  assert.doesNotMatch(donThuoc, /Thuốc ngoài danh mục/);
+  assert.doesNotMatch(donThuoc, /ngoaiDanhMuc|dongNgoaiDanhMuc|OTenTuDo/);
+  assert.match(donThuoc, /mauThuoc\.filter\(\(m\) => m\.con_hang\)/);
+  // Cả kho hàm dựng dòng trống cũng đã gỡ — không màn nào thêm lại được.
+  assert.doesNotMatch(doc("lib/phieu-kham.ts"), /dongNgoaiDanhMuc/);
+  assert.doesNotMatch(chinh, /ngoaiDanhMuc/);
+});
+
+test("khối thu: dòng khoá hiện ly_do_khoa, không có tiền dòng", () => {
+  assert.match(quay, /<DongHoaDonThu key=\{d\.source_id\} d=\{d\} tien=\{tien\} \/>/);
+  const nhanh = khoa.slice(khoa.indexOf("if (d.khoa) {"), khoa.indexOf("return (", khoa.indexOf("if (d.khoa) {") + 30));
+  assert.match(nhanh, /\{d\.ly_do_khoa\}/, "dòng khoá phải hiện lý do của máy chủ");
+  assert.doesNotMatch(nhanh, /thanh_tien|don_gia/, "dòng khoá không có tiền dòng");
+  assert.match(nhanh, /bg-surface-muted/, "dòng khoá xám");
+});
+
+test("mọi dòng khoá: nút thu vô hiệu (máy chủ thu_duoc) kèm câu rõ", () => {
+  assert.match(quay, /<CauMoiDongKhoa dong=\{hd\.dong\} \/>/);
+  assert.match(khoa, /không có khoản nào để thu/);
+  assert.match(quay, /!hd\.thu_duoc \|\|/, "nút Tạo bill vẫn theo cờ thu_duoc của máy chủ");
+});
+
+test("ô 'Khách lấy thuốc nào?' ở MỌI lối nhận lý do khoá từ hoá đơn máy chủ", () => {
+  assert.match(quay, /khoa=\{lyDoKhoaTheoDong\(l\.hoa_don\?\.thuoc\?\.dong\)\}/);
+  assert.match(banLe, /khoa=\{lyDoKhoaTheoDong\(doc\.hoa_don\?\.dong\)\}/);
+  assert.match(chinh, /<LyDoKhoaDong lyDo=\{khoa\[d\.id\]\} \/>/);
+  // "Chỉ còn N": sửa số là cách mở khoá — ô số chỉ khoá khi cơ sở hết hẳn (`con_hang`).
+  assert.match(khoa, /con_hang === false/);
+  assert.match(chinh, /disabled=\{!d\.mua \|\| d\.da_chot \|\| hetHan\}/);
+  // Màn không tự viết lại / so chữ lý do của máy chủ.
+  assert.doesNotMatch(khoa + chinh, /Hết ở quầy và kho|Chỉ còn/);
+});

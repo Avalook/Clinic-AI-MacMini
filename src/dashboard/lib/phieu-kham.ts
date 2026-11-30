@@ -663,22 +663,6 @@ export function dongTuMau(m: MauThuoc): DongThuoc {
   };
 }
 
-/** "+ Thuốc ngoài danh mục": dòng trống, bác sĩ gõ tên / ĐVT tự do. Chưa có tên
- *  thì chưa lưu (`luuDon` bỏ dòng không tên). */
-export function dongNgoaiDanhMuc(): DongThuoc {
-  return {
-    drug_catalog_id: null,
-    ten_thuoc: "",
-    duong_dung: "",
-    so_luong: "",
-    don_vi: "",
-    cach_dung: "",
-    luu_y: "",
-    mau_ma: null,
-    don_gia: null,
-    dvt_kho: null,
-  };
-}
 
 /** Số lượng đọc từ chữ — CÙNG luật máy chủ (`public.so_luong_tu_van_ban`): "30",
  *  "1,5", "2 viên" → số; "1/2", "uống đến hết", "0" → null (không đoán). */
