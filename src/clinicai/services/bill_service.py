@@ -30,14 +30,13 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import asyncpg
 
 from clinicai.services.cashier_board_service import clean_name, norm_name
-from clinicai.services.thuoc.gia_dong import gia_cac_dong
 
 CLINIC = "CLINIC"
 EXTERNAL = "EXTERNAL_PARTNER"
@@ -71,6 +70,8 @@ class DongHoaDon:
     # giữ lại để giao / khách trả không đọc nhầm hệ số đã sửa ở danh mục. Không vào
     # `revision`: đơn vị + đơn giá đã có ở đó, hệ số không đổi tiền.
     he_so: Decimal | None = None
+    # Thuốc CHƯA thu mà quầy + kho không đủ (30/11): dòng khoá, không thu được.
+    ly_do_khoa: str | None = None
 
 
 @dataclass
@@ -90,6 +91,9 @@ class HoaDon:
     dong_doi_tac: list[DongHoaDon] = field(default_factory=list)
     # Đối tác đã ghi nhận thu tiền cho chỉ định nào (source_id → ghi nhận).
     doi_tac_da_thu: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Dòng thuốc KHOÁ vì hết hàng (`thuoc.hoa_don_thuoc`): hiện, không cộng, không
+    # chụp vào lần thu, KHÔNG khoá cả hoá đơn — nhưng vào `revision`.
+    dong_khoa: list[DongHoaDon] = field(default_factory=list)
 
     @property
     def dong_thu(self) -> list[DongHoaDon]:
@@ -133,7 +137,7 @@ class HoaDon:
                 d.ben_thu,
             ]
             for d in sorted(self.dong, key=lambda x: (x.source_type, x.source_id))
-        ]
+        ] + [["khoa", d.source_id, d.ly_do_khoa] for d in self.dong_khoa]
         return hashlib.sha256(json.dumps([self.kind, noi_dung]).encode()).hexdigest()[
             :16
         ]
@@ -150,7 +154,7 @@ class HoaDon:
             "thu_duoc": self.thu_duoc,
             "van_de": self.van_de,
             "canh_bao": self.canh_bao,
-            "dong": [_dong_api(d) for d in self.dong],
+            "dong": [_dong_api(d) for d in [*self.dong, *self.dong_khoa]],
             "chi_doi_tac_thu": self.chi_doi_tac_thu,
             "dong_doi_tac": [
                 {
@@ -169,6 +173,7 @@ def _dong_api(d: DongHoaDon) -> dict[str, Any]:
         "don_gia": float(d.don_gia) if d.don_gia is not None else None,
         "thanh_tien": (float(d.thanh_tien) if d.thanh_tien is not None else None),
         "he_so": float(d.he_so) if d.he_so is not None else None,
+        "khoa": d.ly_do_khoa is not None,
     }
 
 
@@ -563,53 +568,6 @@ def _nguon_con_duoc_legacy_phu(
         if ung_vien and tong == Decimal(str(cu["line_total"])):
             da_phu.update(str(d["source_id"]) for d in ung_vien)
     return da_phu
-
-
-def ghep_thuoc(visit_id: str, don: list[dict[str, Any]]) -> HoaDon:
-    """Hoá đơn thuốc. Dòng từ chối / mua 0 không vào hoá đơn."""
-    hd = HoaDon(visit_id=visit_id, kind="thuoc")
-    for d in don:
-        if d.get("refusal_reason"):
-            continue
-        mua = d.get("purchased_qty")
-        so = mua if mua is not None else d.get("quantity_num")
-        van_de: str | None = None
-        if so is None:
-            # Bác sĩ / điều dưỡng vội quên số lượng (C14): KHÔNG phải khoá — quầy
-            # nhập tại chỗ (ô "Khách lấy thuốc nào?"). Chưa có số thì chưa có tiền:
-            # dòng không cộng vào tổng cho tới khi có số.
-            van_de = THIEU_SO_LUONG
-            so_luong = Decimal(1)
-        else:
-            so_luong = Decimal(str(so))
-            if so_luong == 0:
-                continue
-        if d.get("drug_catalog_id") is None:
-            van_de = "thuốc chưa có trong danh mục giá"
-        elif d.get("van_de_don_vi"):
-            van_de = d["van_de_don_vi"]
-        if d.get("canh_bao_don_vi"):
-            hd.canh_bao.append(
-                f"{(d.get('ten') or '').strip()}: {d['canh_bao_don_vi']}"
-            )
-        dong = _dong_gia(
-            source_type="prescription",
-            source_id=str(d["id"]),
-            ten=(d.get("ten") or "").strip(),
-            so_luong=so_luong,
-            don_vi=d.get("unit"),
-            gia=[Decimal(str(g)) for g in d.get("gia") or []],
-            ben_thu=CLINIC,
-            drug_catalog_id=(
-                str(d["drug_catalog_id"]) if d.get("drug_catalog_id") else None
-            ),
-            van_de=van_de,
-            he_so=d.get("he_so"),
-        )
-        if so is None:
-            dong = replace(dong, thanh_tien=None)
-        hd.dong.append(dong)
-    return hd
 
 
 #: Một nguồn (tiền khám / chỉ định) đang được PHÒNG KHÁM giữ phủ: dòng phòng
@@ -1294,57 +1252,12 @@ async def tinh_hoa_don(
         raise ValueError(f"kind không hợp lệ: {kind!r}")
     if kind == "dich_vu":
         return await hoa_don_con_no(conn, clinic_id=clinic_id, visit_id=visit_id)
+    # Hoá đơn thuốc (kèm dòng khoá vì hết hàng) ở `thuoc.hoa_don_thuoc` (30/11).
+    from clinicai.services.thuoc.hoa_don_thuoc import hoa_don_thuoc_lo
+
     return (await hoa_don_thuoc_lo(conn, clinic_id=clinic_id, visit_ids=[visit_id]))[
         visit_id
     ]
-
-
-async def hoa_don_thuoc_lo(
-    conn: asyncpg.Connection, *, clinic_id: str, visit_ids: Sequence[str]
-) -> dict[str, HoaDon]:
-    """Hoá đơn THUỐC của nhiều lượt — hai câu SQL cho cả danh sách (bảng quầy
-    thuốc, 29/10/2026). Một lượt (lần thu) gọi lại đúng hàm này."""
-    vids = list(dict.fromkeys(str(v) for v in visit_ids))
-    if not vids:
-        return {}
-    don = await conn.fetch(
-        """
-        SELECT r.visit_id::text AS visit_id,
-               r.id::text AS id, r.drug_name_raw, r.quantity_num, r.purchased_qty,
-               r.unit, r.refusal_reason, r.drug_catalog_id::text AS drug_catalog_id,
-               c.name_base, c.name_raw, c.unit_price AS gia_danh_muc
-          FROM public.prescription r
-          LEFT JOIN public.drug_catalog c
-            ON c.id = r.drug_catalog_id AND c.clinic_id = r.clinic_id
-         WHERE r.clinic_id = $1::uuid AND r.visit_id = ANY($2::uuid[])
-           -- CP6: hoá đơn MỚI chỉ gồm đơn hiện hành. Ảnh chụp của lần thu cũ
-           -- (payment_bill_line) vẫn trỏ dòng lịch sử — không mất.
-           AND r.removed_at IS NULL
-         ORDER BY r.created_at, r.id
-        """,
-        clinic_id,
-        vids,
-    )
-    dong: dict[str, list[dict[str, Any]]] = {v: [] for v in vids}
-    # Giá + đơn vị của dòng: MỘT hàm chung với màn quầy và màn kê (`thuoc.gia_dong`).
-    for d, gd in zip(don, await gia_cac_dong(conn, clinic_id, don), strict=True):
-        dong[d["visit_id"]].append(
-            {
-                "id": d["id"],
-                "ten": d["drug_name_raw"],
-                "quantity_num": d["quantity_num"],
-                "purchased_qty": d["purchased_qty"],
-                # Trống = đơn vị mẹ (chưa khai mẹ thì vẫn trống như cũ).
-                "unit": d["unit"] or gd.don_vi or d["unit"],
-                "refusal_reason": d["refusal_reason"],
-                "drug_catalog_id": d["drug_catalog_id"],
-                "gia": list(gd.gia),
-                "he_so": gd.he_so,
-                "van_de_don_vi": gd.van_de,
-                "canh_bao_don_vi": gd.canh_bao,
-            }
-        )
-    return {v: ghep_thuoc(v, dong[v]) for v in vids}
 
 
 # ── Giảm giá theo TỔNG hoá đơn (Tuyền chốt 09/10 + 13/10/2026) ──────────────

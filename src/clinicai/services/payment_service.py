@@ -96,6 +96,7 @@ from clinicai.services.service_selection_service import (
     validate_input,
 )
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu
+from clinicai.services.thuoc.het_hang import khoa_lo_cua_luot
 from clinicai.services.tu_giao_khi_thu import (
     KetQuaTuGiao,
     ghi_loi_tu_giao,
@@ -459,8 +460,7 @@ class PaymentService:
                 authoritative_patient_id = _kiem_luot_thu(
                     status_row, clinic_patient_id, can_kham_xong=False, kind=kind
                 )
-                # CP3: khoá theo đúng thứ tự visit → dòng đơn → phân lô → lô,
-                # TRƯỚC khi chạm payment_cycle / payment.
+                # CP3: khoá visit → dòng đơn → phân lô → lô, trước payment_cycle.
                 phan_lo: list[PhanLo] = []
                 if kind == "thuoc" and dung_kho_thuoc_khi_thanh_toan():
                     phan_lo = await khoa_ban_thuoc(
@@ -547,14 +547,15 @@ class PaymentService:
                             "Khoản này đã thu theo một hoá đơn khác — cần xử lý "
                             "tài chính: hãy hoàn tác phiếu thu trước khi thu lại"
                         )
-                    # An identical retry is already durable and its POS invoice
-                    # is already queued. Rewriting paid_at/actor would create a
-                    # false second collection while the outbox correctly dedups.
+                    # Lần gửi lại y hệt đã ghi rồi — ghi lại = thu hai lần.
                     return {
                         "payment_cycle_id": str(existing_payment["payment_cycle_id"]),
                         "status": "PAID",
                     }
-
+                # Hai quầy giành lô cuối: khoá lô TRƯỚC khi dựng hoá đơn (30/11).
+                await khoa_lo_cua_luot(conn, clinic_id=identity.clinic_id,
+                                       visit_id=visit_id,
+                                       co_so_du_phong=identity.location_id)  # fmt: skip
                 hoa_don = await tinh_hoa_don(
                     conn, clinic_id=identity.clinic_id, visit_id=visit_id, kind=kind
                 )
@@ -606,9 +607,8 @@ class PaymentService:
                             "Chưa thu được tiền thuốc — " + "; ".join(van_de)
                         )
 
-                # Giảm hết (0đ): ghi PAID ngay, không có tiền thật đi qua nên
-                # KHÔNG chia hình thức (bảng chia ép so_tien > 0) và không chờ
-                # xác minh chuyển khoản.
+                # Giảm hết (0đ): PAID ngay, không chia hình thức (bảng chia ép
+                # so_tien > 0), không chờ xác minh.
                 mien_phi = normalized == 0
                 if mien_phi:
                     method = "CASH"
