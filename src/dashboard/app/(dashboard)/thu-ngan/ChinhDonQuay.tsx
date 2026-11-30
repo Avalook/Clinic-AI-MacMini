@@ -350,7 +350,7 @@ export default function ChinhDonQuay({
                   </Chip>
                 ) : null}
               </div>
-              {(d.don_vi_chon ?? []).length > 1 ? (
+              {(d.don_vi_chon ?? []).length > 1 && !khoa[d.id] ? (
                 <p className="pl-6 text-meta text-ink-muted">
                   {(d.don_vi_chon ?? [])
                     .map((x) => `${x.don_vi}${x.goc ? "" : ` (${x.he_so})`} ${tienVn(x.gia)}`)

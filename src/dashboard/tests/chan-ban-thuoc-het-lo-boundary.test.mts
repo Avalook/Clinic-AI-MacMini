@@ -64,6 +64,7 @@ test("dòng khoá ở 'Khách lấy thuốc nào?': không đơn giá, không ng
   assert.match(chinh, /drug_catalog_id: d\.mua && !khoa\[d\.id\] \? d\.drug_catalog_id : null/);
   assert.match(chinh, /\{het\[d\.id\] && !khoa\[d\.id\] \? <Chip/);
   assert.match(chinh, /\{khoa\[d\.id\] \? null : <span[^>]*>\{d\.gia !== null \? tienVn\(d\.gia\)/);
+  assert.match(chinh, /\(d\.don_vi_chon \?\? \[\]\)\.length > 1 && !khoa\[d\.id\] \?/, "bảng giá từng đơn vị cũng ẩn");
 });
 
 test("quầy 'Lấy thêm' luôn CHỌN đơn vị của kho, không gõ ĐVT tự do", () => {
