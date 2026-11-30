@@ -178,6 +178,17 @@ def ly_do_khoa_dong(
     return None
 
 
+def sua_so_mo_khoa(
+    ton: TonThuoc, doi: QuyDoiDong, so: Decimal, them_giu: Giu = ()
+) -> bool:
+    """Dòng khoá có MỞ được bằng cách hạ số lượng không — đúng khi lý do là "Chỉ còn
+    N" (còn một phần). Hết hẳn, thiếu hệ số đơn vị, hay đủ số mà lô không tách lẻ:
+    hạ số không giúp gì → False. Màn quầy chỉ đọc cờ này để mở / khoá ô số lượng."""
+    if ly_do_khoa_dong(ton, doi, so, them_giu) is None:
+        return False
+    return Decimal(0) < con_ban_duoc(ton, doi, them_giu) < so
+
+
 def chon_lo_giao(
     ton: TonThuoc, doi: QuyDoiDong, luong: Decimal, them_giu: Giu = ()
 ) -> list[tuple[LoBan, Decimal]]:
@@ -326,4 +337,5 @@ __all__ = [
     "khoa_lo_de_giao",
     "ly_do_khoa_dong",
     "ly_do_thieu",
+    "sua_so_mo_khoa",
 ]

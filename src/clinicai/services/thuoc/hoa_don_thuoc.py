@@ -31,6 +31,7 @@ from clinicai.services.thuoc.het_hang import (
     TonThuoc,
     doc_hang_ban_duoc,
     ly_do_khoa_dong,
+    sua_so_mo_khoa,
 )
 from clinicai.services.vat_tu_trung_ma import thuoc_la_vat_tu
 
@@ -87,7 +88,12 @@ def ghep_thuoc(visit_id: str, don: list[dict[str, Any]]) -> HoaDon:
         if d.get("ly_do_khoa"):
             # Hết hàng thắng mọi vấn đề khác của dòng: không bán được thì không
             # khoá cả hoá đơn vì nó.
-            khoa = replace(dong, van_de=None, ly_do_khoa=d["ly_do_khoa"])
+            khoa = replace(
+                dong,
+                van_de=None,
+                ly_do_khoa=d["ly_do_khoa"],
+                sua_so_mo_khoa=bool(d.get("sua_so_mo_khoa")),
+            )
             hd.dong_khoa.append(replace(khoa, thanh_tien=None))
             continue
         if so is None:
@@ -145,7 +151,7 @@ async def hoa_don_thuoc_lo(
     tat_ca = [x for v in vids for x in dong[v]]
     khoa = await ly_do_khoa_cac_dong(conn, clinic_id, tat_ca)
     for x in tat_ca:
-        x["ly_do_khoa"] = khoa.get(x["id"])
+        x["ly_do_khoa"], x["sua_so_mo_khoa"] = khoa.get(x["id"], (None, False))
     return {v: ghep_thuoc(v, dong[v]) for v in vids}
 
 
@@ -157,8 +163,9 @@ def _so_ban(d: Mapping[str, Any]) -> Decimal | None:
 
 async def ly_do_khoa_cac_dong(
     conn: asyncpg.Connection, clinic_id: str, dong: Sequence[Mapping[str, Any]]
-) -> dict[str, str]:
-    """{id dòng: lý do khoá} — dòng CHƯA THU mà quầy + kho không đủ số khách lấy.
+) -> dict[str, tuple[str, bool]]:
+    """{id dòng: (lý do khoá, sửa số mở được)} — dòng CHƯA THU mà quầy + kho không đủ
+    số khách lấy. Cờ thứ hai: `het_hang.sua_so_mo_khoa` ("Chỉ còn N").
 
     Cả danh sách lượt dùng chung vài câu SQL (bảng quầy). Nhiều dòng cùng thuốc trong
     MỘT lượt: dòng trước giữ hàng trước, dòng sau chỉ thấy phần còn lại."""
@@ -192,7 +199,7 @@ async def ly_do_khoa_cac_dong(
         conn, clinic_id, [(co_so.get(d["visit_id"]), d["drug_catalog_id"]) for d in xet]
     )
     bang = await doc_bang(conn, clinic_id, [d["drug_catalog_id"] for d in xet])
-    ra: dict[str, str] = {}
+    ra: dict[str, tuple[str, bool]] = {}
     da_lay: dict[tuple[str, str], list[tuple[Decimal, str | None]]] = {}
     for d in xet:
         thuoc = d["drug_catalog_id"]
@@ -206,7 +213,7 @@ async def ly_do_khoa_cac_dong(
         so = _so_ban(d) or Decimal(0)
         ly_do = ly_do_khoa_dong(t, doi, so, truoc)
         if ly_do:
-            ra[d["id"]] = ly_do
+            ra[d["id"]] = (ly_do, sua_so_mo_khoa(t, doi, so, truoc))
         else:
             truoc.append((so, dv))
     return ra

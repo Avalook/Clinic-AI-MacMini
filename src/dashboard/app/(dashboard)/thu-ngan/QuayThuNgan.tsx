@@ -45,7 +45,8 @@ import ChiaHinhThuc, { type KetQuaChia } from "./ChiaHinhThuc";
 import CongTyKhiThu, { type CongTyThu } from "./CongTyKhiThu";
 import GiamGia, { type GiamGiaResult } from "./GiamGia";
 import NutHoanTac from "./NutHoanTac";
-import { CauMoiDongKhoa, DongHoaDonThu, lyDoKhoaTheoDong, type DongCoKhoa } from "./DongThuocKhoa";
+import { CauMoiDongKhoa, DongHoaDonThu } from "./DongThuocKhoa";
+import { lyDoKhoaTheoDong, type DongCoKhoa } from "@/lib/dong-thuoc-khoa";
 import { sdtDoc } from "@/lib/sdt";
 
 interface Dong {
@@ -56,8 +57,7 @@ interface Dong {
   dosage?: string | null;
 }
 
-/** Dòng hoá đơn máy chủ trả — kể cả cờ `khoa` / `ly_do_khoa` của thuốc hết hàng. */
-type DongHoaDon = DongCoKhoa;
+type DongHoaDon = DongCoKhoa; // dòng hoá đơn máy chủ, kể cả cờ khoá thuốc hết hàng
 
 interface DongDoiTac extends DongHoaDon {
   /** Đối tác đã ghi nhận thu tiền khách (bàn đối tác) — null = chưa. */

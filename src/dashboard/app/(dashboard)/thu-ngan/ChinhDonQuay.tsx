@@ -23,7 +23,8 @@ import { INPUT } from "../form-ui";
 import ODonVi from "../ODonVi";
 
 import DongQuaySua from "./DongQuaySua";
-import { khoaOSo, LyDoKhoaDong } from "./DongThuocKhoa";
+import { LyDoKhoaDong } from "./DongThuocKhoa";
+import { khoaOSo, type KhoaDong } from "@/lib/dong-thuoc-khoa";
 import GoDongLech from "./GoDongLech";
 import { useSoLuongTuLuu } from "./useSoLuongTuLuu";
 
@@ -91,7 +92,7 @@ export default function ChinhDonQuay({
   khoa = {},
 }: {
   visitId: string;
-  khoa?: Record<string, string>; // {id dòng: lý do} — `lyDoKhoaTheoDong` của hoá đơn thuốc
+  khoa?: Record<string, KhoaDong>; // `lyDoKhoaTheoDong` của hoá đơn thuốc máy chủ
   /** Đơn bán vừa đổi — màn cha nạp lại hoá đơn thuốc. */
   onDoi: (cau: string | null, loi: string | null) => Promise<void>;
   /** Vừa bấm tick / số lượng / thêm thuốc — màn cha che tổng cũ cho tới `onDoi`. */
@@ -124,7 +125,7 @@ export default function ChinhDonQuay({
     luu: (d, so) =>
       lenh({ thao_tac: "so-luong", du_lieu: { prescription_id: d.id, so_luong: so } }, `Đã đổi số lượng “${d.ten}”.`),
   });
-  const het = useNgayHetDong(visitId, (dong ?? []).map((d) => ({ id: d.id, drug_catalog_id: d.mua ? d.drug_catalog_id : null, so_luong: soNhap[d.id] ?? d.so_mua ?? d.so_ke ?? "", don_vi: d.don_vi ?? d.don_vi_goi_y ?? "", chu: d.cach_dung ?? "" }))); // ngày hết thuốc theo số đang bán (26/11)
+  const het = useNgayHetDong(visitId, (dong ?? []).map((d) => ({ id: d.id, drug_catalog_id: d.mua && !khoa[d.id] ? d.drug_catalog_id : null, so_luong: soNhap[d.id] ?? d.so_mua ?? d.so_ke ?? "", don_vi: d.don_vi ?? d.don_vi_goi_y ?? "", chu: d.cach_dung ?? "" }))); // ngày hết thuốc theo số đang bán (26/11)
   const chay = useDemDangChay(); // ô số tự lưu → hai lệnh có thể chen nhau
   const dang = chay.dang;
   const khungThem = useRef<HTMLDivElement>(null);
@@ -293,7 +294,7 @@ export default function ChinhDonQuay({
       <ul className="space-y-2">
         {dong.map((d) => {
           const td = d.drug_catalog_id ? theoDon?.[d.drug_catalog_id] : undefined;
-          const hetHan = khoaOSo(khoa[d.id], mauThuoc, d.drug_catalog_id);
+          const hetHan = khoaOSo(khoa[d.id]);
           const nen = khoa[d.id] ? "border-line bg-surface-muted" : d.thieu_so_luong ? "border-warning bg-warning-bg" : "border-line";
           return (
             <li key={d.id} className={`space-y-1 rounded-control border p-2 ${nen} ${d.mua && !khoa[d.id] ? "" : "opacity-60"}`}>
@@ -310,12 +311,11 @@ export default function ChinhDonQuay({
                 <Chip tone={d.nguon === "QUAY" ? "brand" : "neutral"}>
                   {d.nguon === "QUAY" ? "Quầy thêm" : "Bác sĩ kê"}
                 </Chip>
-                {het[d.id] ? <Chip tone="success">Dự kiến hết thuốc: {het[d.id]}</Chip> : null}
-                <span className="text-meta text-ink-muted">
-                  {d.gia !== null ? tienVn(d.gia) : "chưa có giá"}
-                </span>
+                {/* Dòng khoá: không bán được → không đơn giá, không ngày hết thuốc. */}
+                {het[d.id] && !khoa[d.id] ? <Chip tone="success">Dự kiến hết thuốc: {het[d.id]}</Chip> : null}
+                {khoa[d.id] ? null : <span className="text-meta text-ink-muted">{d.gia !== null ? tienVn(d.gia) : "chưa có giá"}</span>}
               </div>
-              <LyDoKhoaDong lyDo={khoa[d.id]} />
+              <LyDoKhoaDong lyDo={khoa[d.id]?.lyDo} />
               <div className="flex flex-wrap items-center gap-2 pl-6">
                 <label className="flex items-center gap-2 text-meta text-ink-muted">
                   Số lượng
@@ -408,7 +408,7 @@ export default function ChinhDonQuay({
           dong={them}
           mauThuoc={mauThuoc}
           onDoi={(moi) => khoNhapLayThem.ghi(visitId, { dong: moi, loi: null })}
-          tuKhoaDau={goiYThuoc?.ten}
+          tuKhoaDau={goiYThuoc?.ten} chonDonViLuon
         />
         {loiTaiCho ? (
           <p ref={loiRef} role="alert" className="text-meta text-danger">

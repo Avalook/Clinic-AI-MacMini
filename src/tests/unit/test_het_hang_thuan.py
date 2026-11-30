@@ -20,6 +20,7 @@ from clinicai.services.thuoc.het_hang import (
     chon_lo_giao,
     con_ban_duoc,
     ly_do_khoa_dong,
+    sua_so_mo_khoa,
 )
 
 D = Decimal
@@ -66,6 +67,22 @@ def test_het_va_khong_tach_le_duoc() -> None:
     ton = TonThuoc(lo=[_lo("t", 5, unit="thùng")])
     assert con_ban_duoc(ton, ml) == 15000
     assert "không tách lẻ" in (ly_do_khoa_dong(ton, ml, D(1)) or "")
+
+
+def test_sua_so_mo_khoa_chi_khi_chi_con_mot_phan() -> None:
+    """Cờ cho ô số lượng ở quầy (30/11): chỉ "Chỉ còn N" mới mở được bằng hạ số."""
+    con_hai = TonThuoc(lo=[_lo("q", 2)])
+    assert sua_so_mo_khoa(con_hai, VIEN, D(4)) is True  # "Chỉ còn 2 viên"
+    assert sua_so_mo_khoa(con_hai, VIEN, D(2)) is False  # không khoá
+    assert sua_so_mo_khoa(TonThuoc(), VIEN, D(1)) is False  # Hết ở quầy và kho
+    # Thiếu hệ số đơn vị: lô "lọ" không đổi được về viên → hạ số không giúp gì.
+    lo_la = TonThuoc(lo=[_lo("x", 9, unit="lọ")])
+    assert ly_do_khoa_dong(lo_la, VIEN, D(1)) not in (None, HET)
+    assert sua_so_mo_khoa(lo_la, VIEN, D(1)) is False
+    # Đủ số mà lô không tách lẻ (thùng 3000 ml bán 1 ml).
+    bang = BangDonVi(goc="ml", dong={"thùng": DonViBan("thùng", D(3000), None, True)})
+    ml = QuyDoiDong(don_vi="ml", he_so_dong=D(1), bang=bang)
+    assert sua_so_mo_khoa(TonThuoc(lo=[_lo("t", 5, unit="thùng")]), ml, D(1)) is False
 
 
 def test_khong_con_duong_nao_ghi_no_chua_gan_lo_moi() -> None:

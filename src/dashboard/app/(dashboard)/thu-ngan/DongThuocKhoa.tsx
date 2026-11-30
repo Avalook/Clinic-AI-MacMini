@@ -5,43 +5,9 @@
 // khác thu bình thường. Màn chỉ vẽ: dòng xám, lý do ngay dưới tên, không có tiền.
 // Lý do có ba dạng — "Hết ở quầy và kho — không thu", "Chỉ còn N … — sửa số lượng còn
 // N để thu", hoặc câu thiếu hệ số đơn vị — chữ của máy chủ, màn không tự viết lại.
+// Hàm thuần (đọc cờ, test chạy được) ở `lib/dong-thuoc-khoa.ts`.
 
-/** Phần của một dòng hoá đơn mà khối này cần đọc. */
-export interface DongCoKhoa {
-  source_id: string;
-  ten: string;
-  so_luong: number;
-  don_vi: string | null;
-  don_gia: number | null;
-  thanh_tien: number | null;
-  ben_thu: "CLINIC" | "EXTERNAL_PARTNER";
-  van_de: string | null;
-  /** Máy chủ: dòng thuốc chưa thu mà quầy + kho không đủ — không thu được. */
-  khoa?: boolean;
-  ly_do_khoa?: string | null;
-}
-
-/** {id dòng đơn: lý do khoá} — cho ô "Khách lấy thuốc nào?" (`ChinhDonQuay`). */
-export function lyDoKhoaTheoDong(dong: DongCoKhoa[] | undefined): Record<string, string> {
-  const ra: Record<string, string> = {};
-  for (const d of dong ?? []) if (d.khoa && d.ly_do_khoa) ra[d.source_id] = d.ly_do_khoa;
-  return ra;
-}
-
-/**
- * Ô số lượng của dòng khoá có khoá theo không? Dòng "Chỉ còn N": sửa số còn N là cách
- * mở khoá → ô số MỞ. Kho của cơ sở hết hẳn thuốc này (`con_hang` máy chủ trả cho ô kê)
- * thì sửa số không mở được → khoá ô số. Không thấy thuốc trong danh mục: để mở (sửa số
- * vô hại, máy chủ vẫn khoá dòng).
- */
-export function khoaOSo(
-  lyDo: string | undefined,
-  mauThuoc: { drug_catalog_id: string | null; con_hang?: boolean }[],
-  thuoc: string | null,
-): boolean {
-  if (!lyDo || !thuoc) return false;
-  return mauThuoc.find((m) => m.drug_catalog_id === thuoc)?.con_hang === false;
-}
+import type { DongCoKhoa } from "@/lib/dong-thuoc-khoa";
 
 /** Một dòng trong khối thu (`NhomThu`): dòng khoá xám, lý do dưới tên, không có tiền. */
 export function DongHoaDonThu({ d, tien }: { d: DongCoKhoa; tien: (n: number) => string }) {

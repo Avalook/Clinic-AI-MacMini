@@ -631,7 +631,7 @@ export interface DongThuoc {
   luu_y: string;
   /** Mẫu cách dùng đã điền sẵn dòng này (nếu có) — để còn biết chữ từ đâu ra. */
   mau_ma: string | null;
-  /** Đơn giá KHO (máy chủ) — chỉ HIỂN THỊ; null = ngoài danh mục / chưa có giá. */
+  /** Đơn giá KHO (máy chủ) — chỉ HIỂN THỊ; null = dòng cũ chưa gắn thuốc kho / chưa có giá. */
   don_gia?: number | null;
   /** ĐVT kê mặc định, có thì chỉ hiển thị (đơn vị mẹ, nếu thiếu dùng `don_vi_ban`). */
   dvt_kho?: string | null;
@@ -662,7 +662,6 @@ export function dongTuMau(m: MauThuoc): DongThuoc {
     cach_dung_ct: null, // cách dùng cố định ở Danh mục; máy chủ tự đọc khi tính
   };
 }
-
 
 /** Số lượng đọc từ chữ — CÙNG luật máy chủ (`public.so_luong_tu_van_ban`): "30",
  *  "1,5", "2 viên" → số; "1/2", "uống đến hết", "0" → null (không đoán). */

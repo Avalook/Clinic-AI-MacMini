@@ -60,7 +60,11 @@ export default function DonThuocPhieu({
   onDoi,
   tuKhoaDau,
   visitId,
+  chonDonViLuon = false,
 }: {
+  /** Quầy thu: luôn CHỌN đơn vị của kho (kể cả thuốc một đơn vị / chưa khai), không
+   *  rơi xuống ô gõ ĐVT tự do. Bàn khám: chỉ hiện ô chọn khi thuốc có nhiều đơn vị. */
+  chonDonViLuon?: boolean;
   /** Có = màn bác sĩ: hiện cách dùng có cấu trúc + số ngày / ngày hết (PR E). */
   visitId?: string;
   dong: DongThuoc[];
@@ -190,7 +194,7 @@ export default function DonThuocPhieu({
             const cacDv = mauKho?.cac_don_vi ?? [];
             // "hộp (60 viên)": quy cách từ khối đơn vị con của Danh mục (Tuyền 26/11).
             const qc = mauKho?.quy_cach ? ` (${mauKho.quy_cach})` : "";
-            const chonDv = !chiDoc && coKho && cacDv.length > 1;
+            const chonDv = !chiDoc && coKho && (cacDv.length > 1 || chonDonViLuon);
             const dv = cacDv.find((x) => bo(x.don_vi) === bo(d.don_vi));
             const giaDv = d.thanh_tien != null ? d.don_gia : (dv?.gia ?? d.don_gia);
             const tien = d.thanh_tien ?? null;

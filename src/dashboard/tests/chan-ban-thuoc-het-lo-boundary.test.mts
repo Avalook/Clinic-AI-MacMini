@@ -20,6 +20,7 @@ const khoa = doc("app/(dashboard)/thu-ngan/DongThuocKhoa.tsx");
 const quay = doc("app/(dashboard)/thu-ngan/QuayThuNgan.tsx");
 const chinh = doc("app/(dashboard)/thu-ngan/ChinhDonQuay.tsx");
 const banLe = doc("app/(dashboard)/pharmacy/BanLeThu.tsx");
+const thuan = doc("lib/dong-thuoc-khoa.ts");
 
 test("bàn khám: không còn nút / dòng thuốc ngoài danh mục, ô chọn chỉ thuốc còn hàng", () => {
   assert.doesNotMatch(donThuoc, /Thuốc ngoài danh mục/);
@@ -50,10 +51,22 @@ test("mọi dòng khoá: nút thu vô hiệu (máy chủ thu_duoc) kèm câu rõ
 test("ô 'Khách lấy thuốc nào?' ở MỌI lối nhận lý do khoá từ hoá đơn máy chủ", () => {
   assert.match(quay, /khoa=\{lyDoKhoaTheoDong\(l\.hoa_don\?\.thuoc\?\.dong\)\}/);
   assert.match(banLe, /khoa=\{lyDoKhoaTheoDong\(doc\.hoa_don\?\.dong\)\}/);
-  assert.match(chinh, /<LyDoKhoaDong lyDo=\{khoa\[d\.id\]\} \/>/);
-  // "Chỉ còn N": sửa số là cách mở khoá — ô số chỉ khoá khi cơ sở hết hẳn (`con_hang`).
-  assert.match(khoa, /con_hang === false/);
+  assert.match(chinh, /<LyDoKhoaDong lyDo=\{khoa\[d\.id\]\?\.lyDo\} \/>/);
+  // Ô số chỉ đọc cờ máy chủ `sua_so_mo_khoa` (qua `khoaOSo`), không suy từ danh mục.
+  assert.match(chinh, /const hetHan = khoaOSo\(khoa\[d\.id\]\);/);
   assert.match(chinh, /disabled=\{!d\.mua \|\| d\.da_chot \|\| hetHan\}/);
+  assert.doesNotMatch(khoa + chinh + thuan, /con_hang/);
   // Màn không tự viết lại / so chữ lý do của máy chủ.
-  assert.doesNotMatch(khoa + chinh, /Hết ở quầy và kho|Chỉ còn/);
+  assert.doesNotMatch(khoa + chinh + thuan, /Hết ở quầy và kho|Chỉ còn/);
+});
+
+test("dòng khoá ở 'Khách lấy thuốc nào?': không đơn giá, không ngày hết thuốc", () => {
+  assert.match(chinh, /drug_catalog_id: d\.mua && !khoa\[d\.id\] \? d\.drug_catalog_id : null/);
+  assert.match(chinh, /\{het\[d\.id\] && !khoa\[d\.id\] \? <Chip/);
+  assert.match(chinh, /\{khoa\[d\.id\] \? null : <span[^>]*>\{d\.gia !== null \? tienVn\(d\.gia\)/);
+});
+
+test("quầy 'Lấy thêm' luôn CHỌN đơn vị của kho, không gõ ĐVT tự do", () => {
+  assert.match(chinh, /<DonThuocPhieu[\s\S]*?chonDonViLuon[\s\S]*?\/>/);
+  assert.match(donThuoc, /const chonDv = !chiDoc && coKho && \(cacDv\.length > 1 \|\| chonDonViLuon\);/);
 });
