@@ -1207,13 +1207,11 @@ class PharmacyService:
                 "Dòng này chưa rõ thuốc trong danh mục hoặc chưa có đơn vị — không "
                 "giao được. Sửa dòng đơn theo thuốc có lô ở quầy / kho."
             )
-        co_so = (
-            await conn.fetchval(
-                "SELECT public.co_so_cua_luot($1::uuid, $2::uuid)::text",
-                identity.clinic_id,
-                don["visit_id"],
-            )
-            or identity.location_id
+        # Cơ sở của LƯỢT, không lùi về cơ sở người bấm — cùng luật với hoá đơn.
+        co_so = await conn.fetchval(
+            "SELECT public.co_so_cua_luot($1::uuid, $2::uuid)::text",
+            identity.clinic_id,
+            don["visit_id"],
         )
         # Khoá TRƯỚC khi đọc tồn (id tăng dần): hai lần giao cùng lúc xếp hàng ở
         # đây. Lần thu nhiều thuốc đã khoá sẵn mọi lô — khoá lại là no-op. Câu đọc

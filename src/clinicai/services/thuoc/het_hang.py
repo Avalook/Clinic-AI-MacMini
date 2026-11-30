@@ -279,9 +279,13 @@ async def khoa_lo_de_giao(
 
 
 async def khoa_lo_cua_luot(
-    conn: asyncpg.Connection, *, clinic_id: str, visit_id: str, co_so_du_phong: Any
+    conn: asyncpg.Connection, *, clinic_id: str, visit_id: str
 ) -> None:
     """Lần thu tiền thuốc: khoá lô mọi thuốc của lượt TRƯỚC khi dựng hoá đơn.
+
+    Cơ sở = `co_so_cua_luot`, KHÔNG lùi về cơ sở người bấm — cùng một luật với hoá
+    đơn, kê đơn và giao: lượt không rõ cơ sở thì không có hàng (prod 30/11: 0/1031
+    lượt như vậy).
 
     Hai quầy thu cùng lúc giành lô cuối: quầy sau xếp hàng ở đây, dựng hoá đơn khi
     quầy trước đã giao xong — dòng ấy thành KHOÁ, dấu hoá đơn đổi → HOA_DON_DOI.
@@ -299,7 +303,7 @@ async def khoa_lo_cua_luot(
         await khoa_lo_de_giao(
             conn,
             clinic_id=clinic_id,
-            co_so=(r["co_so"] if r else None) or co_so_du_phong,
+            co_so=r["co_so"] if r else None,
             thuoc_ids=list((r["thuoc"] if r else None) or []),
         )
     except asyncpg.DeadlockDetectedError as exc:
