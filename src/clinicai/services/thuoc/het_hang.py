@@ -160,14 +160,32 @@ def ly_do_thieu(ton: TonThuoc, doi: QuyDoiDong, con: Decimal, het: str = HET) ->
     return f"Chỉ còn {c} — sửa số lượng còn {c} để thu"
 
 
+def ly_do_khoa_dong(
+    ton: TonThuoc, doi: QuyDoiDong, so: Decimal, them_giu: Giu = ()
+) -> str | None:
+    """Vì sao dòng `so` (đơn vị dòng) KHÔNG bán được lúc này; None = bán được.
+
+    Đủ số mà lô không tách lẻ đúng số ấy (thùng 3000 ml bán 1 ml) cũng là không bán
+    được: hoá đơn mở mà giao từ chối thì khách trả tiền không nhận thuốc."""
+    giu = list(them_giu)
+    con = con_ban_duoc(ton, doi, giu)
+    if con < so:
+        return ly_do_thieu(ton, doi, con)
+    try:
+        chon_lo_giao(ton, doi, so, giu)
+    except ConflictError:
+        return "Lô không tách lẻ đúng số này — sửa số lượng theo đơn vị của lô để thu"
+    return None
+
+
 def chon_lo_giao(
-    ton: TonThuoc, doi: QuyDoiDong, luong: Decimal
+    ton: TonThuoc, doi: QuyDoiDong, luong: Decimal, them_giu: Giu = ()
 ) -> list[tuple[LoBan, Decimal]]:
     """Giao `luong` (đơn vị dòng): QUẦY trước rồi KHO, lô hạn gần nhất.
 
     Trả [(lô, số trừ ở lô theo đơn vị LÔ)]. Không đủ → ConflictError, không giao
     phần nào (luật 30/11: không còn sổ chờ gán lô cho lần giao mới)."""
-    lo, san = chia_lo(ton, doi)
+    lo, san = chia_lo(ton, doi, them_giu)
     con = luong
     ra: list[tuple[LoBan, Decimal]] = []
     for b, s in lo:
@@ -302,5 +320,6 @@ __all__ = [
     "doc_hang_ban_duoc",
     "khoa_lo_cua_luot",
     "khoa_lo_de_giao",
+    "ly_do_khoa_dong",
     "ly_do_thieu",
 ]

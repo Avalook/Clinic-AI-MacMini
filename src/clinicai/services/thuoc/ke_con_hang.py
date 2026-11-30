@@ -81,8 +81,10 @@ async def chan_ke_het_hang(
         quantity,
         thuoc,
     )
+    if r["ten"] is None:  # mã của phòng khám khác / không tồn tại: nói đúng lỗi
+        raise ValidationError("Thuốc đã chọn không thuộc danh mục của phòng khám này.")
     b = (await doc_bang(conn, clinic_id, [thuoc])).get(thuoc, BangDonVi())
-    dv = b.don_vi_dong(r["dv"])
+    dv = b.don_vi_dong(r["dv"]) or b.goc  # trống = mẹ, chưa khai mẹ thì gốc
     doi = QuyDoiDong(don_vi=dv, he_so_dong=b.he_so(dv), bang=b)
     ton = (await doc_hang_ban_duoc(conn, clinic_id, [(r["co_so"], thuoc)])).get(
         (str(r["co_so"]), thuoc), TonThuoc()

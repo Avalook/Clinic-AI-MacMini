@@ -29,9 +29,8 @@ from clinicai.services.don_vi_thuoc import BangDonVi, QuyDoiDong, doc_bang
 from clinicai.services.thuoc.gia_dong import gia_cac_dong
 from clinicai.services.thuoc.het_hang import (
     TonThuoc,
-    con_ban_duoc,
     doc_hang_ban_duoc,
-    ly_do_thieu,
+    ly_do_khoa_dong,
 )
 from clinicai.services.vat_tu_trung_ma import thuoc_la_vat_tu
 
@@ -198,17 +197,18 @@ async def ly_do_khoa_cac_dong(
     for d in xet:
         thuoc = d["drug_catalog_id"]
         b = bang.get(thuoc, BangDonVi())
-        dv = b.don_vi_dong(d.get("unit"))
+        # Trống = mẹ, chưa khai mẹ thì gốc — y như lúc giao (`don_vi_ke_mac_dinh`).
+        dv = b.don_vi_dong(d.get("unit")) or b.goc
         doi = QuyDoiDong(don_vi=dv, he_so_dong=d.get("he_so") or b.he_so(dv), bang=b)
         # Lượt chưa rõ cơ sở: không biết lấy ở kho nào → coi như không có hàng.
         t = ton.get((str(co_so.get(d["visit_id"])), thuoc), TonThuoc())
         truoc = da_lay.setdefault((d["visit_id"], thuoc), [])
         so = _so_ban(d) or Decimal(0)
-        con = con_ban_duoc(t, doi, truoc)
-        if con < so:
-            ra[d["id"]] = ly_do_thieu(t, doi, con)
+        ly_do = ly_do_khoa_dong(t, doi, so, truoc)
+        if ly_do:
+            ra[d["id"]] = ly_do
         else:
-            truoc.append((so, d.get("unit")))
+            truoc.append((so, dv))
     return ra
 
 
