@@ -38,7 +38,7 @@ from clinicai.services.vat_tu_trung_ma import thuoc_la_vat_tu
 _KHONG_XET_SQL = f"""
 SELECT r.id::text AS id
   FROM public.prescription r
- WHERE r.clinic_id = $1::uuid AND r.id = ANY($2::uuid[])
+ WHERE r.clinic_id = $1::uuid AND r.id = ANY($2::uuid[]) AND r.removed_at IS NULL
    AND (coalesce(r.dispensed_qty, 0) > 0 OR r.closed_at IS NOT NULL
         OR {_DA_PHU.format(loai="'prescription'", nguon="r.id::text")})
 """

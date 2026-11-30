@@ -110,7 +110,7 @@ async def chan_ke_dong_quay(
     cu = (
         await conn.fetchval(
             "SELECT drug_catalog_id::text FROM public.prescription"
-            " WHERE id = $1::uuid AND clinic_id = $2::uuid",
+            " WHERE id = $1::uuid AND clinic_id = $2::uuid AND removed_at IS NULL",
             pid,
             clinic_id,
         )

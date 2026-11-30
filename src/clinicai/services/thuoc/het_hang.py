@@ -277,12 +277,19 @@ async def khoa_lo_cua_luot(
         clinic_id,
         visit_id,
     )
-    await khoa_lo_de_giao(
-        conn,
-        clinic_id=clinic_id,
-        co_so=(r["co_so"] if r else None) or co_so_du_phong,
-        thuoc_ids=list((r["thuoc"] if r else None) or []),
-    )
+    try:
+        await khoa_lo_de_giao(
+            conn,
+            clinic_id=clinic_id,
+            co_so=(r["co_so"] if r else None) or co_so_du_phong,
+            thuoc_ids=list((r["thuoc"] if r else None) or []),
+        )
+    except asyncpg.DeadlockDetectedError as exc:
+        # Bên khác (kiểm ca, chuyển kho) khoá ngược thứ tự: lần thu chưa ghi gì —
+        # từ chối sạch, bấm lại là được; không 500, không PAID mà không giao.
+        raise ConflictError(
+            "Kho đang có thao tác khác trên cùng thuốc — bấm Thu lại sau vài giây."
+        ) from exc
 
 
 __all__ = [
