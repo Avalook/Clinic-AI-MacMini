@@ -5,7 +5,8 @@ Bất biến (giả lập trước khi code — luật làm việc của repo):
   B2  bán 1 hộp (30 gói): lô trừ đúng 30 gói theo FEFO, tiền đúng giá hộp;
   B3  đã thu thì hệ số và giá theo ẢNH CHỤP — sửa danh mục sau đó không đổi gì;
   B4  tổng hoàn không vượt, không hụt số đã thu dù trả lẻ từng gói;
-  B5  đơn vị không rõ thì không đoán: vẫn giao, vào chờ gán lô, nói rõ cần làm gì.
+  B5  đơn vị không rõ thì không đoán: dòng khoá / kê bị từ chối, nói rõ cần làm gì
+      (30/11: chỉ bán thuốc có lô — trước đó "vẫn giao, vào chờ gán lô").
 """
 
 # ruff: noqa: F811 — fixture `q` được IMPORT từ CP1.
@@ -34,6 +35,7 @@ from clinicai.services.don_vi_thuoc import (
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.quay_thuoc_service import QuayThuocService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import Quay, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import _huy_phieu
@@ -101,7 +103,13 @@ async def _ton(q: Quay, lo: str) -> Decimal:
 
 
 async def _ban(q: Quay, drug: str, so: str) -> str:
-    """Quầy "lấy thêm": thêm dòng `so` ("1 hộp") vào đơn bán."""
+    """Quầy "lấy thêm": thêm dòng `so` ("1 hộp") vào đơn bán. Thuốc chưa có lô nào
+    thì nhập trước một lô nền xa hạn (luật 30/11: chỉ bán thuốc có lô)."""
+    if not await q.pool.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM drug_batch WHERE drug_catalog_id = $1::uuid)",
+        drug,
+    ):
+        await _lo(q, drug, 999, han=_han(3000))
     kq = await QuayThuocService(q.pool).luu_dong_them(
         visit_id=q.visit_id,
         dong=[{"drug_catalog_id": drug, "quantity": so}],
@@ -402,8 +410,9 @@ async def test_doi_don_vi_goc_khi_chua_co_gi_thi_duoc(q: Quay) -> None:
     assert ban == "viên"
 
 
-async def test_tat_don_vi_khong_lam_hong_dong_cho_thu_va_cho_gan(q: Quay) -> None:
+async def test_tat_don_vi_khong_lam_hong_dong_cho_thu_va_giao(q: Quay) -> None:
     drug = await _thuoc_goi(q)
+    lo = await _lo(q, drug, 40)
     rx = await _ban(q, drug, "1 hộp")
     await _sua_don_vi(
         q,
@@ -428,14 +437,8 @@ async def test_tat_don_vi_khong_lam_hong_dong_cho_thu_va_cho_gan(q: Quay) -> Non
             prescription_id=khac, don_vi="hộp", identity=q.thu_ngan
         )
     await _thu(q)
-    # Chưa có lô: vào chờ gán; nhập lô rồi gán vẫn được dù đơn vị đang tắt.
+    # Đơn vị đang tắt vẫn giao, trừ lô đúng hệ số lúc bán.
     await _giao(q, rx, 1)
-    lo = await _lo(q, drug, 40)
-    d = (await _cho(q, rx))[0]
-    assert d["lo_gan_duoc"][0]["so_tru"] == 30
-    await PharmacyService(q.pool).gan_lo_da_giao(
-        identity=q.duoc_si, dong_id=d["id"], drug_batch_id=lo
-    )
     assert await _ton(q, lo) == 10
 
 
@@ -576,30 +579,22 @@ async def _metronidazol(q: Quay, so_hop: Any = 10) -> tuple[str, str]:
     return drug, lo
 
 
-async def test_metronidazol_cho_gan_cu_tru_duoc_sau_khi_khai_he_so(q: Quay) -> None:
+async def test_metronidazol_lo_hop_chua_he_so_khong_ban_khai_xong_ban_duoc(
+    q: Quay,
+) -> None:
     drug, lo = await _metronidazol(q)
-    rx = await _ban(q, drug, "20 viên")
-    await _thu(q)
+    # Lô tính hộp chưa có hệ số về viên: không đổi được → không bán, nói rõ (30/11).
+    with pytest.raises(ValidationError, match="“hộp” chưa có hệ số về “viên”"):
+        await _ban(q, drug, "20 viên")
 
-    kq = await _giao(q, rx, 20)
-
-    assert kq["chua_tru_kho"] == 20 and await _ton(q, lo) == 10
-    assert "“hộp” chưa có hệ số về “viên”" in kq["tom_tat"]
-    d = (await _cho(q, rx))[0]
-    assert d["lo_gan_duoc"] == [] and d["lo_khac_don_vi"][0]["batch_code"]
-    assert "chưa có hệ số" in d["can_lam"]
-
-    # Tuyền thêm "1 hộp = 30 viên" → dòng chờ cũ trừ được, tồn hiện đúng.
+    # Tuyền thêm "1 hộp = 30 viên" → bán được, trừ ngay đúng số, tồn hiện đúng.
     await _sua_don_vi(
         q, drug, [{"don_vi": "hộp", "he_so": 30, "gia": 55_000, "dang_ban": True}]
     )
-    d = (await _cho(q, rx))[0]
-    assert d["lo_gan_duoc"][0]["so_tru"] == Decimal("0.667")
-    assert d["can_lam"] is None
-    await PharmacyService(q.pool).gan_lo_da_giao(
-        identity=q.duoc_si, dong_id=d["id"], drug_batch_id=lo
-    )
-    assert await _ton(q, lo) == Decimal("9.333")
+    rx = await _ban(q, drug, "20 viên")
+    await _thu(q)
+    kq = await _giao(q, rx, 20)
+    assert kq["chua_tru_kho"] == 0 and await _ton(q, lo) == Decimal("9.333")
     dm = await _dong_danh_muc(q, drug)
     assert dm["ton_quy_doi"] == "= 280 viên · 9 hộp + 10 viên"
     assert dm["lo_chua_quy_doi"] == []
@@ -629,31 +624,27 @@ async def test_lo_khac_goc_he_so_lon_doi_khong_chan_thi_giu_an_toan(q: Quay) -> 
         q, drug, [{"don_vi": "thùng", "he_so": 3000, "gia": 250_000, "dang_ban": True}]
     )
     rx = await _ban(q, drug, "1 ml")
-    await _thu(q)
+    # 1 ml của thùng 3000 ml không đổi chẵn được: dòng KHOÁ ngay ở hoá đơn — không
+    # để khách trả tiền rồi giao từ chối (30/11); không trộn số.
+    (d,) = (await _hd(q)).dong_khoa
+    assert d.source_id == rx and "không tách lẻ" in (d.ly_do_khoa or "")
+    with pytest.raises(ValidationError, match="không có khoản nào"):
+        await _thu(q)
+    assert (await _dong_rx(q, rx))["dispensed_qty"] == 0 and await _ton(q, lo) == 5
 
-    kq = await _giao(q, rx, 1)
 
-    assert kq["chua_tru_kho"] == 1 and await _ton(q, lo) == 5, "không trộn số"
-
-
-async def test_lo_khong_du_phan_con_lai_cho_gan_doi_lai_dung_so_goi(q: Quay) -> None:
+async def test_lo_khong_du_khoa_dong_nhap_them_thi_thu_va_tru_du(q: Quay) -> None:
     drug = await _thuoc_goi(q)
     lo = await _lo(q, drug, 25)
     rx = await _ban(q, drug, "1 hộp")
-    await _thu(q)
+    (d,) = (await _hd(q)).dong_khoa  # cách A: khoá, nói rõ, không tự hạ số
+    assert (d.ly_do_khoa or "").startswith("Chỉ còn 25 gói")
 
+    moi = await _lo(q, drug, 10, han=_han(500))
+    await _thu(q)
     kq = await _giao(q, rx, 1)
 
-    assert await _ton(q, lo) == 0
-    assert abs(kq["chua_tru_kho"] - Decimal(5) / 30) < Decimal("0.000001")
-    assert (await _dong_rx(q, rx))["dispensed_qty"] == 1
-    moi = await _lo(q, drug, 10)
-    d = (await _cho(q, rx))[0]
-    assert d["lo_gan_duoc"][0]["so_tru"] == 5
-    await PharmacyService(q.pool).gan_lo_da_giao(
-        identity=q.duoc_si, dong_id=d["id"], drug_batch_id=moi
-    )
-    assert await _ton(q, moi) == 5
+    assert [await _ton(q, lo), await _ton(q, moi), kq["chua_tru_kho"]] == [0, 5, 0]
 
 
 async def test_quet_lo_khac_don_vi_dong_quy_doi_dung(q: Quay) -> None:
@@ -671,11 +662,11 @@ async def test_quet_lo_khac_don_vi_dong_quy_doi_dung(q: Quay) -> None:
 
 async def test_cho_gan_cong_don_giua_cac_don_vi_khong_giao_lo_hai_lan(q: Quay) -> None:
     drug = await _thuoc_goi(q)
+    lo = await _lo(q, drug, 35)
     rx1 = await _ban(q, drug, "1 hộp")
     await _thu(q)
-    await _giao(q, rx1, 1)  # chưa có lô: 30 gói vào chờ gán
-
-    lo = await _lo(q, drug, 35)
+    # Nợ cũ (trước 30/11): 1 hộp = 30 gói đã rời kệ, chưa gắn lô.
+    await tao_no_cu(q.pool, prescription_id=rx1, so=1, staff_id=q.duoc_si.staff_id)
     khac = await _dong_danh_muc(q, drug)
     assert khac["ton_theo_don_vi"]
 
@@ -704,6 +695,7 @@ async def test_chu_bac_si_nhan_ra_thi_khop_khong_thi_khong_doan_so(
     q: Quay, chu: str, don_vi: str | None, co_so: int | None, gia: int | None
 ) -> None:
     drug = await _thuoc_goi(q)
+    await _lo(q, drug, 100)
     rx = await _ke(q, drug, chu)
     dong = await _dong_rx(q, rx)
     assert dong["quantity"] == chu, "giữ nguyên chữ bác sĩ"
@@ -890,28 +882,22 @@ async def test_don_vi_la_tinh_gia_goc_co_canh_bao_giao_cho_gan_noi_can_them(
 ) -> None:
     drug = await _thuoc_goi(q, hop=False)
     lo = await _lo(q, drug, 40)
-    rx = await _ban(q, drug, "1 tuýp")
+    rx = await _ke(q, drug, "1 tuýp")  # dòng kê trước 30/11, đơn vị lạ
 
+    # Không đoán hệ số: dòng KHOÁ (không thu), nói cần thêm gì; kê mới bị từ chối.
     hd = await _hd(q)
-    assert hd.dong[0].don_gia == 85_000 and hd.thu_duoc
     assert any("“tuýp” chưa khai" in c for c in hd.canh_bao)
-    await _thu(q)
-
-    kq = await _giao(q, rx, 1)
-
-    assert kq["chua_tru_kho"] == 1 and await _ton(q, lo) == 40
-    assert "Cần thêm đơn vị “tuýp”" in kq["tom_tat"]
-    assert "1 tuýp có bao nhiêu gói?" in kq["tom_tat"]
+    assert "1 tuýp có bao nhiêu gói?" in (hd.dong_khoa[0].ly_do_khoa or "")
+    with pytest.raises(ValidationError, match="Cần thêm đơn vị “tuýp”"):
+        await _ban(q, drug, "1 tuýp")
 
     await _sua_don_vi(
         q, drug, [{"don_vi": "tuýp", "he_so": 10, "gia": 800_000, "dang_ban": True}]
     )
-    d = (await _cho(q, rx))[0]
-    assert d["lo_gan_duoc"][0]["so_tru"] == 10
-    await PharmacyService(q.pool).gan_lo_da_giao(
-        identity=q.duoc_si, dong_id=d["id"], drug_batch_id=lo
-    )
-    assert await _ton(q, lo) == 30
+    assert (await _hd(q)).dong[0].don_gia == 800_000
+    await _thu(q)
+    kq = await _giao(q, rx, 1)
+    assert kq["chua_tru_kho"] == 0 and await _ton(q, lo) == 30
 
 
 # ── Mục 10: thuốc có tồn chưa khai đơn vị ─────────────────────────────────
@@ -920,26 +906,21 @@ async def test_don_vi_la_tinh_gia_goc_co_canh_bao_giao_cho_gan_noi_can_them(
 async def test_chua_khai_don_vi_giao_duoc_chi_cho_khai_roi_gan_duoc(q: Quay) -> None:
     drug = await _luu(q, f"Cetrotide {uuid.uuid4().hex[:8]}", gia=500_000)
     lo = await _lo(q, drug, 10, don_vi="lọ")
-    rx = await _ban(q, drug, "1")  # quầy không có đơn vị để ghi
+    rx = await _ke(q, drug, "1")  # dòng không có đơn vị để ghi
     assert (await _dong_rx(q, rx))["unit"] is None
     doc = await QuayThuocService(q.pool).doc(visit_id=q.visit_id, identity=q.thu_ngan)
     assert next(d for d in doc["dong"] if d["id"] == rx)["chua_khai_don_vi"] is True
     dm = await _dong_danh_muc(q, drug)
     assert dm["chua_khai_don_vi"] is True
-    await _thu(q)
-
-    kq = await _giao(q, rx, 1)
-
-    assert kq["chua_tru_kho"] == 1 and await _ton(q, lo) == 10, "không đoán đơn vị"
-    assert "chưa khai đơn vị" in kq["tom_tat"]
+    # Không đoán đơn vị: dòng khoá, kê mới bị từ chối, cả hai nói rõ (30/11).
+    assert "chưa khai đơn vị" in ((await _hd(q)).dong_khoa[0].ly_do_khoa or "")
+    with pytest.raises(ValidationError, match="chưa khai đơn vị"):
+        await _ban(q, drug, "1")
 
     await _sua_don_vi(q, drug, [], don_vi_ban="lọ")
-    d = (await _cho(q, rx))[0]
-    assert d["lo_gan_duoc"][0]["so_tru"] == 1
-    await PharmacyService(q.pool).gan_lo_da_giao(
-        identity=q.duoc_si, dong_id=d["id"], drug_batch_id=lo
-    )
-    assert await _ton(q, lo) == 9
+    await _thu(q)
+    kq = await _giao(q, rx, 1)
+    assert kq["chua_tru_kho"] == 0 and await _ton(q, lo) == 9
 
 
 # ── Mục 6: báo cáo ────────────────────────────────────────────────────────
@@ -1019,6 +1000,7 @@ def test_bao_cao_thuoc_ke_30_vien_mua_1_hop_khong_lech() -> None:
 
 async def test_ban_theo_don_ke_30_goi_mua_1_hop_la_du_khong_bao_vuot(q: Quay) -> None:
     drug = await _thuoc_goi(q)
+    await _lo(q, drug, 100)
     rx = await _ke(q, drug, "30 gói")
     await QuayThuocService(q.pool).doi_don_vi(
         prescription_id=rx, don_vi="hộp", identity=q.thu_ngan
@@ -1057,8 +1039,9 @@ async def test_kiem_ca_cho_gan_quy_ve_don_vi_goc(q: Quay) -> None:
     rx1 = await _ban(q, drug, "1 hộp")
     rx2 = await _ban(q, drug, "3 gói")
     await _thu(q)
-    await _giao(q, rx1, Decimal("0.5"))
-    await _giao(q, rx2, 3)
+    # Nợ cũ (trước 30/11): nửa hộp + 3 gói đã giao, chưa gắn lô.
+    for rx, so in ((rx1, Decimal("0.5")), (rx2, 3)):
+        await tao_no_cu(q.pool, prescription_id=rx, so=so, staff_id=q.duoc_si.staff_id)
     async with q.pool.acquire() as conn:
         kq = await giao_chua_gan_lo_theo_thuoc(conn, clinic_id=CLINIC, location_id=None)
     assert kq[drug] == 18

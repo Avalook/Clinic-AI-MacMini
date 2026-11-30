@@ -59,7 +59,7 @@ async def _mo(q: Quay, pid: str) -> str:
 
 
 async def _ke_va_hoa_don(q: Quay, vid: str, gia: int = 12_000) -> dict[str, Any]:
-    drug = await _thuoc(q, gia=gia)
+    drug = await _thuoc(q, gia=gia, ton=1000)  # 30/11: chỉ bán thuốc có lô
     await QuayThuocService(q.pool).luu_dong_them(
         visit_id=vid,
         dong=[{"drug_catalog_id": drug, "quantity": "3 viên", "dosage": "Sáng 1"}],
@@ -175,7 +175,7 @@ async def test_chuyen_khoan_chi_dong_luot_khi_xac_minh(q: Quay) -> None:
 
 async def test_luot_kham_thuong_thu_thuoc_khong_bi_dong(q: Quay) -> None:
     """Chốt ngược: lượt KHÁM thu tiền thuốc xong vẫn mở (đóng ở quầy check-out)."""
-    drug = await _thuoc(q, gia=5_000)
+    drug = await _thuoc(q, gia=5_000, ton=1000)
     await QuayThuocService(q.pool).luu_dong_them(
         visit_id=q.visit_id,
         dong=[{"drug_catalog_id": drug, "quantity": "2 viên"}],

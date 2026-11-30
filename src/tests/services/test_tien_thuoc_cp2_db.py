@@ -25,6 +25,7 @@ from clinicai.services.clinical_record_service import ClinicalRecordService
 from clinicai.services.dinh_chinh_don import CanLyDoDinhChinhError
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.lo_thu import thuoc_ten
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import (
     Quay,
@@ -75,8 +76,9 @@ async def _luu_don(
 
 async def _don_da_thu(q: Quay) -> tuple[str, str]:
     rx = await _don(q, 10, ten="Thuốc đã thu")
+    thuoc = await thuoc_ten(q.pool, "Thuốc đã thu")  # 30/11: có lô, đúng tên đơn
     await PharmacyService(q.pool).xac_dinh_thuoc(
-        identity=q.duoc_si, prescription_id=rx, drug_catalog_id=await _thuoc(q)
+        identity=q.duoc_si, prescription_id=rx, drug_catalog_id=thuoc
     )
     await _thu(q, "thuoc", bill_revision=(await _hd(q, "thuoc")).revision)
     return rx, "10 viên"
@@ -180,10 +182,9 @@ async def test_da_thu_tien_doi_so_luong_thuoc_kho_form_gui_ma_kho_khong_no_500(
     chép mã kho vào dòng mới → trigger từ chối → 500 dù đã ghi lý do."""
     rx, _ = await _don_da_thu(q)
     kho = await q.pool.fetchval(
-        "SELECT id::text FROM drug_catalog WHERE clinic_id = $1::uuid LIMIT 1",
-        CLINIC,
+        "SELECT drug_catalog_id::text FROM prescription WHERE id = $1::uuid", rx
     )
-    assert kho, "khuôn test phải có ít nhất một thuốc kho"
+    assert kho, "mã thuốc đang chọn của dòng (30/11: thuốc bất kỳ có thể hết hàng)"
     await _luu_don(
         q,
         [
@@ -211,6 +212,7 @@ async def test_da_thu_tien_them_thuoc_la_nghia_vu_moi(q: Quay) -> None:
     """Thêm thuốc sau khi đã thu: dòng mới (chưa thu); dòng cũ nguyên vẹn.
     Thu thêm lần hai là bước 5 (nhiều lần thu thuốc) — chưa mở ở đây."""
     rx, sl = await _don_da_thu(q)
+    await thuoc_ten(q.pool, "Thuốc thêm")
     await _luu_don(
         q,
         [
@@ -226,6 +228,7 @@ async def test_da_thu_tien_them_thuoc_la_nghia_vu_moi(q: Quay) -> None:
 
 async def test_chua_thu_tien_van_thay_don_nhu_cu(q: Quay) -> None:
     rx = await _don(q, 10, ten="Nháp")
+    await thuoc_ten(q.pool, "Thuốc khác")
     await _luu_don(q, [{"id": None, "drug_name": "Thuốc khác", "quantity": "3 viên"}])
     dong = await _cac_dong(q)
     assert [d["drug_name_raw"] for d in dong] == ["Thuốc khác"]
@@ -394,8 +397,7 @@ async def test_bang_gia_doi_trong_luc_cho_van_ghi_da_thu_va_can_doi_soat(
     """Review CP2 #3: tiền thật đã vào tài khoản theo ảnh chụp 150.000đ; bảng
     giá đổi sau đó không phủ nhận được khoản ấy."""
     a = (await _thu_pt(q, "TRANSFER"))["payment_cycle_id"]
-    # V2: tiền khám chưa chọn = giá mặc định của loại khám (không còn dòng giá
-    # trùng tên) — đổi giá ở đó.
+    # V2: tiền khám chưa chọn = giá mặc định của loại khám — đổi giá ở đó.
     await q.pool.execute(
         "UPDATE service_type SET gia_mac_dinh = 180000 WHERE id = ("
         " SELECT coalesce(v.service_type_id, a.service_type_id) FROM visit v"
@@ -439,9 +441,8 @@ async def test_huy_cho_roi_thu_lai_duoc(q: Quay) -> None:
     with pytest.raises(ConflictError, match="chờ xác minh"):
         await _thu_pt(q, "CASH")
     # Gửi lại đúng lần chờ (cùng hoá đơn ĐÃ THẤY, cùng phương thức) → idempotent.
-    # Đổi vì Lifecycle v1 Slice 3: hoá đơn còn nợ hiện tại đã rỗng (lần chờ đang
-    # phủ các dòng), nên "cùng hoá đơn" là dấu client đã thấy lúc bấm, không
-    # phải dấu tính lại bây giờ.
+    # Hoá đơn còn nợ đã rỗng (lần chờ phủ các dòng): "cùng hoá đơn" = dấu client
+    # đã thấy lúc bấm, không phải dấu tính lại bây giờ.
     lai = await PaymentService(q.pool).record_payment(
         visit_id=q.visit_id,
         kind="dich_vu",
@@ -476,8 +477,7 @@ async def test_lenh_cu_nham_a_den_muon_khong_dung_b_cho_xac_minh(q: Quay) -> Non
 async def test_huy_phieu_a_den_muon_khong_huy_b(q: Quay) -> None:
     a = (await _thu_pt(q, "CASH"))["payment_cycle_id"]
     await _huy_phieu(q, a)
-    # Đổi vì Lifecycle v1 Slice 3: sau huỷ phiếu không thu lại chính khoản ấy —
-    # lần thu B thu một chỉ định mới khách vừa chọn.
+    # Sau huỷ phiếu không thu lại chính khoản ấy — B thu chỉ định mới khách chọn.
     await _chi_dinh(q, f"KHAM-{q.duoi}", "Chỉ định mới")
     b = (await _thu_pt(q, "CASH"))["payment_cycle_id"]
     kq = await _huy_phieu(q, a)  # lệnh huỷ A cũ đến muộn

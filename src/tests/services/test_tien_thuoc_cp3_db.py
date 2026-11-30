@@ -185,7 +185,8 @@ async def test_hai_thu_ngan_cung_bam_chi_ban_mot_lan(q: Quay) -> None:
 
 
 async def test_chua_chon_lo_thi_khong_thu_duoc_tien_thuoc(q: Quay) -> None:
-    await _dong_da_xac_dinh(q, 10)
+    _, drug = await _dong_da_xac_dinh(q, 10)
+    await _nhap_lo(q, drug, 100)  # 30/11: có hàng (không lô thì dòng đã khoá)
     with pytest.raises(ValidationError, match="chọn lô cho 0/10"):
         await _thu(q)
     assert (
@@ -277,8 +278,7 @@ async def test_lo_cua_phong_kham_khac_bi_tu_choi_ca_o_db(q: Quay) -> None:
     )
     with pytest.raises(NotFoundError):
         await _chon(q, rx, lo_khac, 10)
-    # Lách service, ghi thẳng: DB chặn (trigger đúng-thuốc hoặc khoá ngoại ghép
-    # cùng phòng khám — lớp nào bắt trước cũng được, miễn không lọt).
+    # Lách service, ghi thẳng: DB chặn (trigger đúng-thuốc hoặc FK ghép phòng khám).
     with pytest.raises(asyncpg.IntegrityConstraintViolationError):
         await q.pool.execute(
             "INSERT INTO prescription_allocation (clinic_id, visit_id,"
@@ -305,7 +305,8 @@ async def test_chon_lo_khong_giu_cho_nguoi_thu_sau_bi_kiem_lai(q: Quay) -> None:
     # Chọn lô chưa giữ chỗ: khách thứ hai cũng chọn được lô ấy.
     await _chon(q2, rx2, lo, 6)
     await _thu(q)
-    with pytest.raises(ValidationError, match="chỉ còn 4 có thể phân lô"):
+    # 30/11: còn 4 → dòng khách hai KHOÁ ngay ở hoá đơn, trước chốt phân lô CP3.
+    with pytest.raises(ValidationError, match="không có khoản nào"):
         await _thu(q2)
     assert await _kd(q, lo) == 4
 
@@ -581,8 +582,7 @@ async def test_db_chan_ban_hai_lan_go_lo_da_ban_va_xoa_phan_lo(q: Quay) -> None:
             "DELETE FROM prescription_allocation WHERE id = $1::uuid",
             ban["allocation_id"],
         )
-    # Đảo bán khi lần thu chưa huỷ phiếu và chưa hoàn tiền: DB từ chối (CP5:
-    # đảo phần chưa giao phải có căn cứ tài chính).
+    # Đảo bán khi chưa huỷ phiếu / chưa hoàn tiền: DB từ chối (CP5: cần căn cứ).
     with pytest.raises(asyncpg.CheckViolationError, match="cần căn cứ"):
         await q.pool.execute(
             "INSERT INTO inventory_txn (clinic_id, drug_batch_id, txn_type, quantity,"

@@ -23,6 +23,7 @@ from clinicai.permissions.ca_truc import kiem_dung_ca
 from clinicai.services.bac_si_phu_trach import bac_si_cua_phien
 from clinicai.services.phieu_kham_service import PhieuKhamService, kiem_quyen_core
 from tests.goi_mau_cu import ve_goi_mau_cu
+from tests.lo_thu import cap_lo, thuoc_ten
 from tests.services.test_ca_truc_lam_sang_db import _noi_tai_khoan, _truc, _vi_tri
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_luot_kham_service_db import _nguoi as _nguoi_loc
@@ -109,6 +110,22 @@ async def _canh(pool: asyncpg.Pool) -> dict[str, Any]:  # noqa: F811
         )
         cache.quen(CLINIC, khong_lego.staff_id)
         luot = await _luot(conn, bs)
+        # 30/11: kê xét hàng ở quầy / kho của cơ sở lượt → lượt ở cơ sở `loc`,
+        # thuốc bài kê ("Duphaston", "Vitamin D3") có trong danh mục và có lô.
+        await conn.execute(
+            "UPDATE visit SET location_id = $2::uuid WHERE visit_id = $1::uuid",
+            luot["visit"],
+            loc,
+        )
+    for ten in ("Duphaston", "Vitamin D3"):
+        await thuoc_ten(pool, ten, ton=0)
+        for r in await pool.fetch(
+            "SELECT id::text FROM drug_catalog WHERE clinic_id = $1::uuid"
+            " AND (name_raw = $2 OR name_base = $2) AND is_active",
+            CLINIC,
+            ten,
+        ):
+            await cap_lo(pool, r["id"], don_vi="hộp")  # bài kê "1 hộp"
     return {
         "svc": PhieuKhamService(pool, kiem_quyen=kiem_quyen_core),
         "bs": bs,

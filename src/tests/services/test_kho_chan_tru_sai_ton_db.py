@@ -30,6 +30,7 @@ from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services import lo_thuoc_service as lo_svc
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_tien_thuoc_cp1_db import (  # noqa: F401
     Quay,
     _nhap_lo,
@@ -79,9 +80,9 @@ async def _cho_gan(q: Quay, rx: str) -> list[str]:
 
 
 async def _giao_khong_lo(q: Quay, rx: str, so: int) -> None:
-    await PharmacyService(q.pool).cap_phat(
-        identity=q.duoc_si, prescription_id=rx, drug_batch_id=None, so_luong=so
-    )
+    # NỢ CŨ: trước 30/11 giao từ hộp chưa nhập máy ghi chờ gán lô; nay không phát
+    # sinh mới (giao thiếu hàng bị từ chối) — dựng như dữ liệu cũ còn treo.
+    await tao_no_cu(q.pool, prescription_id=rx, so=so, staff_id=q.duoc_si.staff_id)
 
 
 async def _so_phieu_kiem(q: Quay) -> int:
@@ -109,10 +110,10 @@ async def test_kiem_kho_tach_phan_chua_gan_lo_roi_gan_xong_khong_tru_hai_lan(
 ) -> None:
     svc = PharmacyService(q.pool)
     rx, drug = await _dong_da_xac_dinh(q, 3)
-    await _thu(q)
     # Quầy giao 3 từ hộp chưa nhập máy, rồi mới nhập lô 10 (hộp ấy).
     await _giao_khong_lo(q, rx, 3)
     lo = await _nhap_lo(q, drug, 10)
+    await _thu(q)
     # Kệ thật còn 7, sổ còn 10 (chưa gắn lô): không lệch thật, không kẹt.
     kq = await _kiem(q, lo, 7)
     assert kq["dong"][0]["lech"] == 0
@@ -135,7 +136,6 @@ async def test_kiem_kho_tach_phan_chua_gan_lo_roi_gan_xong_khong_tru_hai_lan(
 async def test_kiem_kho_khong_chan_thuoc_khac(q: Quay) -> None:
     # Giao chưa gắn lô của thuốc A không khoá kiểm kho thuốc B.
     rx, drug_a = await _dong_da_xac_dinh(q, 2)
-    await _thu(q)
     await _giao_khong_lo(q, rx, 2)
     await _nhap_lo(q, drug_a, 10)
     drug_b = await _thuoc(q, ten=f"Thuốc B {uuid.uuid4().hex[:8]}")
@@ -158,11 +158,11 @@ async def test_gia_lap_kiem_kho_va_gan_lo_so_luon_khop_ke(q: Quay, seed: int) ->
     rng = random.Random(seed)
     svc = PharmacyService(q.pool)
     rx, drug = await _dong_da_xac_dinh(q, 10)
-    await _thu(q)
     da_giao = rng.randint(1, 4)
     for _ in range(da_giao):
         await _giao_khong_lo(q, rx, 1)
     lo = await _nhap_lo(q, drug, 20)
+    await _thu(q)
     ke = Decimal(20 - da_giao)
     trace: tuple[str, ...] = ()
     for buoc in range(12):
@@ -170,7 +170,7 @@ async def test_gia_lap_kiem_kho_va_gan_lo_so_luon_khop_ke(q: Quay, seed: int) ->
         trace = (*trace, f"seed={seed} buoc={buoc} {lenh}")
         cho = await _cho_gan(q, rx)
         try:
-            if lenh == "giao" and da_giao < 10:
+            if lenh == "giao" and da_giao < 10 and ke > 0:  # kệ hết: 30/11 từ chối
                 await svc.cap_phat(
                     identity=q.duoc_si,
                     prescription_id=rx,

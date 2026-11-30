@@ -60,7 +60,7 @@ async def _ba_dong(q: Quay) -> tuple[str, str, str, str]:
     rac = ""
     for ten, gia, so in (("A", 10_000, 2), ("B", 20_000, 3), ("C", None, 5)):
         rx = await _don(q, so, ten=f"{ten} {q.duoi}")
-        thuoc = await _thuoc(q, gia=gia, ten=f"Thuốc {ten} {q.duoi}")
+        thuoc = await _thuoc(q, gia=gia, ten=f"Thuốc {ten} {q.duoi}", ton=1000)
         await svc.xac_dinh_thuoc(
             identity=q.duoc_si, prescription_id=rx, drug_catalog_id=thuoc
         )
@@ -235,7 +235,7 @@ async def test_i4_khong_giao_dong_ke_them_sau_khi_thu(q: Quay) -> None:
     await _thu(q)
     # Dòng mới vào đơn SAU lần thu (đính chính, nhập lại…): chưa ai trả tiền.
     moi = await _don(q, 4, ten=f"Kê thêm {q.duoi}")
-    thuoc = await _thuoc(q, gia=3_000, ten=f"Thuốc kê thêm {q.duoi}")
+    thuoc = await _thuoc(q, gia=3_000, ten=f"Thuốc kê thêm {q.duoi}", ton=1000)
     await q.pool.execute(
         "UPDATE prescription SET drug_catalog_id = $2::uuid,"
         " drug_mapped_by = $3::uuid, drug_mapped_at = now() WHERE id = $1::uuid",

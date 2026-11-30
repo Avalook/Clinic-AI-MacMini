@@ -9,9 +9,10 @@ from datetime import timedelta
 import asyncpg
 import pytest
 
-from clinicai.api.exceptions import ConflictError
+from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_tien_thuoc_cp1_db import Quay, _nhap_lo, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import (
     _dong_da_xac_dinh,
@@ -37,16 +38,18 @@ async def test_het_han_409_giao_va_gan_sau(
     rx, drug = await _dong_da_xac_dinh(q, 3)
     lo = await _nhap_lo(q, drug, 20, han=hom_nay_vn() - timedelta(days=1))
     svc = PharmacyService(q.pool)
+    # 30/11: chỉ lô hết hạn = hết hàng → không thu được dòng ấy.
+    with pytest.raises(ValidationError, match="không có khoản nào"):
+        await _thu(q)
+    await _nhap_lo(q, drug, 5)  # lô còn hạn về → thu được
     await _thu(q)
     with pytest.raises(ConflictError, match="hết hạn"):
         await svc.cap_phat(
             identity=q.duoc_si, prescription_id=rx, drug_batch_id=lo, so_luong=1
         )
-    await svc.cap_phat(
-        identity=q.duoc_si, prescription_id=rx, drug_batch_id=None, so_luong=1
-    )
-    dong = await q.pool.fetchval(
-        "SELECT id::text FROM thuoc_giao_chua_gan_lo WHERE prescription_id=$1::uuid", rx
+    # NỢ CŨ chờ gán lô (trước 30/11): không gán được vào lô hết hạn.
+    dong = await tao_no_cu(
+        q.pool, prescription_id=rx, so=1, staff_id=q.duoc_si.staff_id
     )
     with pytest.raises(ConflictError, match="hết hạn"):
         await svc.gan_lo_da_giao(identity=q.duoc_si, dong_id=dong, drug_batch_id=lo)

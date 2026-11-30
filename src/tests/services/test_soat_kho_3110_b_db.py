@@ -16,6 +16,7 @@ from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services import lech_kiem_ke_service as lech
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.quay_thuoc_service import QuayThuocService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_check_in_lai_sau_hoan_tac_db import CLINIC, pool  # noqa: F401
 from tests.services.test_nhieu_don_vi_ban_db import (
     _ban,
@@ -232,11 +233,12 @@ async def test_f_kiem_kho_quay_giao_sau_dem(q: Quay) -> None:
 async def test_g_kho_ui_lech_khac_may_chu(q: Quay) -> None:
     """Hai lô, N = 5, lô A đếm 45/50, lô B đếm 25/30: màn thấy lệch 0 cả hai (ô lý do ẩn)."""
     drug = await _luu(q, f"Thuoc {uuid.uuid4().hex[:6]}", gia=1000, don_vi_ban="viên")
-    rx = await _ban(q, drug, "5 viên")
-    await _thu(q)
-    await _giao(q, rx, 5)  # chờ gán 5
     a = await _lo(q, drug, 50, don_vi="viên")
     b = await _lo(q, drug, 30, don_vi="viên")
+    rx = await _ban(q, drug, "5 viên")
+    await _thu(q)
+    # Nợ cũ chờ gán 5 (30/11: không tạo mới được nữa — dựng như dữ liệu cũ).
+    await tao_no_cu(q.pool, prescription_id=rx, so=5, staff_id=q.duoc_si.staff_id)
     await kho.kiem_kho(
         q.pool,
         identity=q.duoc_si,

@@ -23,8 +23,9 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.core.exceptions import SafetyGateError
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.thuoc import doi_ten_goc
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_luot_kham_service_db import CLINIC
-from tests.services.test_nhieu_don_vi_ban_db import _giao, _hd, _ke, _lo, _thu
+from tests.services.test_nhieu_don_vi_ban_db import _hd, _ke, _lo, _thu
 from tests.services.test_thuoc_danh_muc_nhap_db import _goc_co_so, _me
 from tests.services.test_tien_thuoc_cp1_db import Quay, q  # noqa: F401
 
@@ -141,6 +142,7 @@ async def test_dong_don_cu_ghi_chu_cu_van_la_mot_hop(q: Quay) -> None:
     """Dòng đơn mở ghi chữ cũ "Hộp/60v" (nhận không ra bằng chữ đầu): giữ chữ cũ làm
     tên gọi khác của hộp → vẫn 550.000đ, hệ số 60."""
     drug = await _goc_co_so(q, "Hộp/60v", 550_000)
+    await _lo(q, drug, 600, don_vi="Hộp/60v")  # 30/11: có hàng mới vào hoá đơn
     await _ke(q, drug, "1 Hộp/60v")
     kq = await _doi(q, drug)
     assert kq["bi_danh"] is True
@@ -150,9 +152,14 @@ async def test_dong_don_cu_ghi_chu_cu_van_la_mot_hop(q: Quay) -> None:
 
 async def test_doi_ten_bi_tu_choi_khi_con_cho_gan_lo(q: Quay) -> None:
     drug = await _goc_co_so(q, "hộp 60 viên", 550_000)
-    rx = await _ke(q, drug, "1")
+    rx = await _ke(q, drug, "1 hộp 60 viên")
+    lo = await _lo(q, drug, 1, don_vi="hộp 60 viên")
     await _thu(q)
-    await _giao(q, rx, 1)  # kho trống → chờ gán lô
+    # Nợ cũ (trước 30/11): kệ hết, 1 hộp đã giao chưa gắn lô.
+    await q.pool.execute(
+        "UPDATE drug_batch SET expiry_date = '2000-01-01' WHERE id = $1", lo
+    )
+    await tao_no_cu(q.pool, prescription_id=rx, so=1, staff_id=q.duoc_si.staff_id)
     with pytest.raises(ConflictError, match="chờ gán lô"):
         await _doi(q, drug)
     assert (
@@ -253,5 +260,6 @@ async def test_luu_danh_muc_chen_giua_doi_ten_khong_ghi_de_goc_gia(q: Quay) -> N
 async def test_doi_ten_kem_gia_vien_khai_tay(q: Quay) -> None:
     drug = await _goc_co_so(q, "hộp 60 viên", 550_000)
     await _doi(q, drug, gia_goc_moi="9.500")
+    await _lo(q, drug, 100, don_vi="viên")
     await _ke(q, drug, "10 viên")
     assert (await _hd(q)).dong[0].thanh_tien == 95_000

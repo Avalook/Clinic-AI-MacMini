@@ -18,12 +18,14 @@ from clinicai.core.exceptions import SafetyGateError, ValidationError
 from clinicai.phieu_kham.khung import cac_o, dinh_nghia
 from clinicai.services.phieu_kham_service import PhieuKhamService, kiem_quyen_core
 from tests.goi_mau_cu import ve_goi_mau_cu
+from tests.lo_thu import cap_lo, thuoc_ten
 from tests.services.test_phieu_kham_db import (
     _luot,
     _nguoi,
     _o,
     pool,  # noqa: F401
 )
+from tests.services.test_thuoc_cach_dung_db import _luot as _luot_co_so
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
@@ -233,8 +235,11 @@ async def test_don_thuoc_muc_e_ghi_va_sua_khong_tao_trung(
 ) -> None:
     async with pool.acquire() as conn:
         bs = await _nguoi(conn, "DOCTOR")
-        luot = await _luot(conn, bs)
+        luot = await _luot_co_so(conn, bs)
     svc = _svc(pool)
+    # 30/11: tên gõ phải khớp thuốc có sẵn, có lô (ngoài danh mục → 422, test_ke_don_
+    # het_lo_db) — thuốc này có trong danh mục, lô theo hộp.
+    await thuoc_ten(pool, "Duphaston (4v/2v)", clinic_id=bs.clinic_id, don_vi="hộp")
     dong: list[dict[str, Any]] = [
         {
             "id": None,
@@ -253,8 +258,6 @@ async def test_don_thuoc_muc_e_ghi_va_sua_khong_tao_trung(
     await svc.luu_don_thuoc(visit_id=luot["visit"], dong=dong, ly_do=None, identity=bs)
     doc2 = await svc.doc_don_thuoc(visit_id=luot["visit"], identity=bs)
     assert len(doc2) == 1 and doc2[0]["quantity"] == "3 hộp"
-    # Dòng ngoài danh mục kho: không đơn giá, không ĐVT kho.
-    assert doc2[0]["don_gia"] is None and doc2[0]["dvt_kho"] is None
 
 
 async def test_don_thuoc_doc_kem_don_gia_va_dvt_cua_kho(
@@ -263,15 +266,16 @@ async def test_don_thuoc_doc_kem_don_gia_va_dvt_cua_kho(
     """Cột "Đơn giá" + ĐVT chữ (27/09/2026, bản giao diện mẫu) đọc từ kho."""
     async with pool.acquire() as conn:
         bs = await _nguoi(conn, "DOCTOR")
-        luot = await _luot(conn, bs)
+        luot = await _luot_co_so(conn, bs)
+        # Mặt hàng của chính bài (không dựa vào seed): có giá + ĐVT kho.
         kho = await conn.fetchrow(
-            "SELECT id::text, name_raw, unit_price, don_vi_ban FROM drug_catalog"
-            " WHERE clinic_id = $1::uuid AND is_active AND unit_price IS NOT NULL"
-            " ORDER BY name_raw LIMIT 1",
+            "INSERT INTO drug_catalog (clinic_id, name_raw, name_base, unit_price,"
+            " don_vi_ban) VALUES ($1::uuid, $2, $2, 12000, 'hộp')"
+            " RETURNING id::text, name_raw, unit_price, don_vi_ban",
             bs.clinic_id,
+            f"Thuốc có giá {luot['visit'][:8]}",
         )
-    if kho is None:
-        pytest.skip("DB thử chưa có mặt hàng kho có giá")
+    await cap_lo(pool, kho["id"])  # 30/11: chỉ kê thuốc có lô (lô theo ĐVT kho)
     svc = _svc(pool)
     dong: list[dict[str, Any]] = [
         {

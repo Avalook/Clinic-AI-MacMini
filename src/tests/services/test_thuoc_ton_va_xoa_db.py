@@ -1,8 +1,8 @@
 """PR B (26/11/2026): ô chọn kê đơn có tồn; xoá thuốc = lưu bản chụp rồi xoá, khôi phục.
 
 Kế hoạch `docs/KE-HOACH-DON-VI-ME-CON-CACH-DUNG.md` mục 5, 13, 15. Tuyền đổi ý 26/11:
-kê đơn GIỮ như cũ (gõ tên tự do, tên lạ tự vào danh mục, thuốc chưa giá vẫn chọn
-được) — chỉ thêm tồn; xoá thuốc phải "lưu vào đâu đó trước đã rồi xoá".
+kê đơn chỉ thêm tồn; xoá thuốc phải "lưu vào đâu đó trước đã rồi xoá". 30/11 Tuyền
+bỏ "tên lạ tự vào danh mục": chỉ kê thuốc trong danh mục, đang có hàng.
 Bất biến ép ở Postgres: một bản lưu chưa khôi phục cho một thuốc (UNIQUE từng phần
 `uq_drug_catalog_da_xoa_chua_khoi_phuc`); xoá thuốc đã dùng bị khoá ngoại chặn.
 """
@@ -96,20 +96,24 @@ async def test_o_chon_co_ton_con_hang_truoc_khong_chan_gi(
     assert con_hang == sorted(con_hang, reverse=True), "còn hàng xếp trước"
 
 
-async def test_ten_la_van_tu_vao_danh_muc_nhu_cu(
+async def test_ten_la_bi_tu_choi_khong_tu_vao_danh_muc(
     pool: asyncpg.Pool,  # noqa: F811
 ) -> None:
-    """Tuyền 26/11: "kệ bác sĩ muốn gõ cứ cho gõ" — đường cũ giữ nguyên."""
+    """Tuyền 30/11: luật "tên lạ tự vào danh mục" (24/09, giữ 26/11) là SAI, bỏ hẳn —
+    kê tên không có trong danh mục → 422, không đẻ dòng drug_catalog."""
     ten = f"Thuốc gõ tay {_hau()}"
     async with pool.acquire() as conn:
         bs = await _nguoi(conn, "DOCTOR")
         luot = await _luot(conn, bs)
     svc = PhieuKhamService(pool, kiem_quyen=kiem_quyen_core)
-    await svc.luu_don_thuoc(
-        visit_id=luot["visit"], dong=[_dong(ten)], ly_do=None, identity=bs
+    with pytest.raises(ValidationError, match="không có trong danh mục"):
+        await svc.luu_don_thuoc(
+            visit_id=luot["visit"], dong=[_dong(ten)], ly_do=None, identity=bs
+        )
+    assert await svc.doc_don_thuoc(visit_id=luot["visit"], identity=bs) == []
+    assert not await pool.fetchval(
+        "SELECT count(*) FROM drug_catalog WHERE name_raw = $1", ten
     )
-    (d,) = await svc.doc_don_thuoc(visit_id=luot["visit"], identity=bs)
-    assert d["drug_catalog_id"] is not None and d["don_gia"] is None
 
 
 async def test_xoa_luu_ban_chup_roi_xoa_va_khoi_phuc_y_nguyen(
@@ -203,6 +207,13 @@ async def test_thuoc_da_co_don_thi_tu_choi_xoa_chi_tat(
         bs = await _nguoi(conn, "DOCTOR")
         luot = await _luot(conn, bs)
         cu = await _thuoc(conn, f"Thuốc có đơn {h}")
+        # 30/11: chỉ kê được thuốc đang có hàng ở cơ sở của lượt.
+        await _nhap_lo(conn, bs, cu, 3)
+        await conn.execute(
+            "UPDATE visit SET location_id = $2::uuid WHERE visit_id = $1::uuid",
+            luot["visit"],
+            bs.location_id,
+        )
     await PhieuKhamService(pool, kiem_quyen=kiem_quyen_core).luu_don_thuoc(
         visit_id=luot["visit"],
         dong=[_dong(f"Thuốc có đơn {h}", cu)],

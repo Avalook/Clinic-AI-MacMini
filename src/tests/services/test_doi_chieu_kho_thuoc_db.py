@@ -197,9 +197,9 @@ async def test_hai_don_vi_va_nhap_quy_doi_khong_cong_lan(co: Co) -> None:
     sổ độc lập, đồng thời phải bằng các số tính tay theo từng thuốc/đơn vị.
     """
     rx, drug = await _dong_da_xac_dinh(co.q, 10)
-    await _thu(co.q)
     lo_vien = await _nhap(co, drug, 30, "viên")
     await _nhap(co, drug, 5, "hộp", he_so=10)
+    await _thu(co.q)  # 30/11: chỉ thu được thuốc đang có lô — nhập trước rồi thu
     drug_hop = await _thuoc_ban_hop(co)
     lo_hop = await _nhap(co, drug_hop, 5, "hộp")
     svc = PharmacyService(co.q.pool)
@@ -222,8 +222,8 @@ async def test_hai_don_vi_va_nhap_quy_doi_khong_cong_lan(co: Co) -> None:
 async def test_khach_tra_thuoc_la_cot_tra_khong_phai_cot_nhap(co: Co) -> None:
     """Khách trả 1 viên đã giao: cột TRẢ +1, cột BÁN vẫn giữ 4 (bán = số giao)."""
     rx, drug = await _dong_da_xac_dinh(co.q, 10)
-    await _thu(co.q)
     lo = await _nhap_kho(co, drug, 20)
+    await _thu(co.q)
     svc = PharmacyService(co.q.pool)
     await svc.cap_phat(identity=co.ds, prescription_id=rx, drug_batch_id=lo, so_luong=4)
     txn = await co.q.pool.fetchval(
@@ -267,13 +267,13 @@ async def test_bam_ngau_nhien_bao_cao_luon_bang_so_goc(co: Co, seed: int) -> Non
     pool = co.q.pool
     svc = PharmacyService(pool)
     rx, drug0 = await _dong_da_xac_dinh(co.q, 10)
-    await _thu(co.q)
     thuoc_vien = [drug0, await _thuoc_moi(co.q)]
     drug_hop = await _thuoc_ban_hop(co)
     thuoc = [*thuoc_vien, drug_hop]
     await _nhap(co, drug_hop, 6, "hộp")
     for d in thuoc_vien:
         await _nhap(co, d, 12, "viên")
+    await _thu(co.q)  # thu sau khi có lô (30/11)
     moc: list[datetime] = []
     trace: tuple[str, ...] = ()
     tu, den = _cua_so()
@@ -352,7 +352,6 @@ async def test_bam_ngau_nhien_bao_cao_luon_bang_so_goc(co: Co, seed: int) -> Non
 async def test_giao_khi_lo_nhap_hop_da_doi_ve_vien_thi_kho_phan_anh(q: Quay) -> None:
     """Bất biến KHÔNG phụ thuộc cách quyết: thuốc đã giao thì tồn lô phải giảm."""
     rx, drug = await _dong_da_xac_dinh(q, 8)
-    await _thu(q)
     svc = PharmacyService(q.pool)
     await q.pool.execute(
         "INSERT INTO thuoc_quy_doi (clinic_id, drug_catalog_id, don_vi, he_so,"
@@ -371,6 +370,7 @@ async def test_giao_khi_lo_nhap_hop_da_doi_ve_vien_thi_kho_phan_anh(q: Quay) -> 
     )
     lo_hop = str(nhap["drug_batch_id"])
     assert await _ton(q, lo_hop) == 300
+    await _thu(q)  # thu sau khi có lô (30/11)
     # Lô nhập hộp đã về viên nên máy tự chọn được cho dòng bán theo viên.
     await svc.cap_phat(
         identity=q.duoc_si, prescription_id=rx, drug_batch_id=None, so_luong=8

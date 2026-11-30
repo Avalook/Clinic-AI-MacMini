@@ -21,6 +21,7 @@ from clinicai.services import clinical_sign_service
 from clinicai.services.clinical_sign_service import ClinicalSignService
 from clinicai.services.dinh_chinh_don import DonDaDoiError, prescription_fingerprint
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.lo_thu import thuoc_ke_co_hang  # 30/11: chỉ kê thuốc có sẵn, có hàng
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import (  # noqa: F401
     Quay,
@@ -40,6 +41,7 @@ def _bat_kho_thuoc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLINICAI_DRUG_PAYMENT_REQUIRES_INVENTORY", "1")
 
 
+_co_hang = thuoc_ke_co_hang("Thuốc thay", "thuoc go tay", "Thuốc sau khám lại")
 LY_DO = "Bác sĩ đính chính đơn sau khi ký"
 
 
@@ -676,10 +678,9 @@ async def test_ultrasound_only_va_doctor_khac_bi_chan(
 ) -> None:
     await _don(q)
     await _ky(q)
-    # Hệ quyền mới (CORE-A/B3): NHÃN VAI không cho/lấy quyền — hỏi quyền của
-    # CON NGƯỜI. "Bác sĩ siêu âm" = người không có `clinical.consult.finalize`
-    # (chặn ở cửa quyền); "bác sĩ khác" = có quyền nhưng không phải bác sĩ
-    # chính (chặn ở luật bác sĩ chính).
+    # NHÃN VAI không cho/lấy quyền — hỏi quyền của CON NGƯỜI. "Bác sĩ siêu âm" =
+    # không có `clinical.consult.finalize` (chặn ở cửa quyền); "bác sĩ khác" = có
+    # quyền nhưng không phải bác sĩ chính (chặn ở luật bác sĩ chính).
     if other_doctor:
         await _cap_quyen_hoan_tat(q, q.duoc_si.staff_id)
     identity = dataclasses.replace(
@@ -754,9 +755,8 @@ async def test_release_amendment_stale_khi_amendment_moi_commit_truoc(
         )
         await tx.commit()
 
-    # release PHẢI 409 vì expected_amendment_id (A1) khác latest (A2).
-    # release().status() đọc TRƯỚC lock: nó thấy state=AMENDED nên không
-    # early-return. Sau lock, latest_amendment_id = A2 ≠ A1 → 409.
+    # release PHẢI 409: status() đọc TRƯỚC lock thấy AMENDED nên không early-return;
+    # sau lock latest_amendment_id = A2 ≠ expected A1 → 409.
     with pytest.raises(ConflictError, match="đính chính"):
         await release_task
     assert not await q.pool.fetchval(

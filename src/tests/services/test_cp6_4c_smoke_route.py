@@ -25,6 +25,7 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.api.v1.routers.clinical_sign import AmendRequest
 from clinicai.services.clinical_sign_service import ClinicalSignService
 from clinicai.services.dinh_chinh_don import prescription_fingerprint
+from tests.lo_thu import thuoc_ten
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import (  # noqa: F401
     Quay,
@@ -138,6 +139,7 @@ async def test_smoke_stale_revision_tra_conflict_khong_500(q: Quay) -> None:
 async def test_smoke_rx_amendment_thanh_cong(q: Quay) -> None:
     """Rx amendment hợp lệ => thành công, có correction_id."""
     rx, _, _ = await _san_sang(q)
+    await thuoc_ten(q.pool, "Thuốc smoke")  # 30/11: đổi sang thuốc có sẵn, có hàng
     await _ky(q)
     rev = await _revision(q)
     fp = await _fp(q)

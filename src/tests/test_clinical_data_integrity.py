@@ -462,9 +462,8 @@ def _hoa_don_dich_vu(tong: int) -> Any:
 
 @pytest.mark.asyncio
 async def test_payment_derives_patient_from_locked_visit() -> None:
-    # Lifecycle v1 Slice 3: tiền dịch vụ không còn dựa vào hình chiếu `payment`
-    # (thu nhiều lần, biên nhận trong giao dịch — xem test_thu_dich_vu_nhieu_lan_db).
-    # Luật được canh ở đây vẫn nguyên ở nhánh thuốc, nên test chạy trên "thuoc".
+    # Tiền dịch vụ không còn dựa vào hình chiếu `payment` (test_thu_dich_vu_nhieu_
+    # lan_db); luật này vẫn ở nhánh thuốc. 30/11: khoá lô lúc thu được giả lập.
     pool, conn, _ = _pool_and_conn()
     payment_id = "a9000000-0000-4000-8000-000000000001"
     cycle_id = "aa000000-0000-4000-8000-000000000001"
@@ -490,6 +489,7 @@ async def test_payment_derives_patient_from_locked_visit() -> None:
             "clinicai.services.payment_service.tinh_hoa_don",
             new=AsyncMock(return_value=_hoa_don_dich_vu(100_000)),
         ),
+        patch("clinicai.services.payment_service.khoa_lo_cua_luot", new=AsyncMock()),
     ):
         await PaymentService(pool).record_payment(
             visit_id=VISIT_ID,

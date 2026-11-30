@@ -16,12 +16,13 @@ from decimal import Decimal
 
 import pytest
 
-from clinicai.api.exceptions import ConflictError
+from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_kho_kiotviet_db import _dong_nhap, _phieu_nhap
-from tests.services.test_tien_thuoc_cp1_db import Quay, _nhap_lo, q  # noqa: F401
+from tests.services.test_tien_thuoc_cp1_db import Quay, _hd, _nhap_lo, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import _dong_da_xac_dinh, _thu
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
@@ -179,26 +180,15 @@ async def test_lo_het_han_khong_giao_hoac_gan_lo(q: Quay) -> None:
     svc = PharmacyService(q.pool)
     rx, drug = await _dong_da_xac_dinh(q, 3)
     lo = await _nhap_lo(q, drug, 20, han=hom_nay_vn() - timedelta(days=1))
-    await _thu(q)
-    with pytest.raises(ConflictError, match="hết hạn"):
-        await svc.cap_phat(
-            identity=q.duoc_si, prescription_id=rx, drug_batch_id=lo, so_luong=1
-        )
-    assert await _ton(q, lo) == 20
-    assert (
-        await q.pool.fetchval(
-            "SELECT count(*) FROM inventory_txn WHERE ref_id = $1::uuid "
-            "AND txn_type = 'DISPENSE'",
-            rx,
-        )
-        == 0
-    )
-    await svc.cap_phat(
-        identity=q.duoc_si, prescription_id=rx, drug_batch_id=None, so_luong=1
-    )
-    dong = await q.pool.fetchval(
-        "SELECT id::text FROM thuoc_giao_chua_gan_lo WHERE prescription_id = $1::uuid",
-        rx,
+    # 30/11: lô hết hạn không bán được → dòng KHOÁ khỏi hoá đơn, không thu được
+    # (trước đây thu xong rồi giao từ chối; giờ chặn ngay từ hoá đơn).
+    hd = await _hd(q, "thuoc")
+    assert [d.source_id for d in hd.dong_khoa] == [rx]
+    with pytest.raises(ValidationError, match="không có khoản"):
+        await _thu(q)
+    # Nợ cũ chờ gán (dữ liệu trước 30/11) vẫn không gán được vào lô hết hạn.
+    dong = await tao_no_cu(
+        q.pool, prescription_id=rx, so=1, staff_id=q.duoc_si.staff_id
     )
     with pytest.raises(ConflictError, match="hết hạn"):
         await svc.gan_lo_da_giao(identity=q.duoc_si, dong_id=dong, drug_batch_id=lo)
@@ -221,12 +211,11 @@ async def test_lo_het_han_khong_giao_hoac_gan_lo(q: Quay) -> None:
 
 async def test_bat_bien_giao_chua_gan_lo_va_gan_sau(q: Quay) -> None:
     rx, drug = await _dong_da_xac_dinh(q, 3)
-    await _thu(q)
-    await PharmacyService(q.pool).cap_phat(
-        identity=q.duoc_si, prescription_id=rx, drug_batch_id=None, so_luong=3
-    )  # kho chưa có lô → chờ gán lô
     lo = await _nhap_lo(q, drug, 20)
     lo_khac = await _nhap_lo(q, drug, 10)
+    await _thu(q)
+    # Nợ cũ "giao không lô" (trước 30/11; nay không đường nào tạo mới).
+    await tao_no_cu(q.pool, prescription_id=rx, so=3, staff_id=q.duoc_si.staff_id)
     await _bat_bien(q, drug, rx, ("nhap20", "thu3", "giao3 khong lo"))
     dong = await q.pool.fetchrow(
         "SELECT id::text, so_luong FROM thuoc_giao_chua_gan_lo "

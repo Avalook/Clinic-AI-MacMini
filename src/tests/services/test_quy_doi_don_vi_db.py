@@ -253,8 +253,8 @@ async def test_giao_thuoc_sau_khi_quy_doi_tru_kho_dung(co: Co) -> None:
         "UPDATE drug_catalog SET don_vi_ban = 'viên' WHERE id = $1::uuid", drug
     )
     await _khai_hop(co, drug)
-    await _thu(co.q)
     kq = await _nhap(co, drug, 6, "hộp", cost_price=450000, he_so="10")
+    await _thu(co.q)  # 30/11: chỉ thu được khi đã có lô
     svc = PharmacyService(co.q.pool)
     await svc.cap_phat(
         identity=co.ds,

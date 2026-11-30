@@ -5,14 +5,14 @@ Chứng minh 7 yêu cầu (20/09/2026):
    quantity_num = 30, unit = "viên", canonical name.
 2. Catalog A có giá -> tinh_hoa_don(kind="thuoc") -> thu_duoc = True, đơn giá đúng,
    thành tiền = giá × 30.
-3. KHÔNG có prescription_allocation, KHÔNG có drug_batch -> payment CASH vẫn PAID
-   khi flag=0.
+3. KHÔNG có prescription_allocation -> payment CASH vẫn PAID khi flag=0 (từ 30/11
+   thuốc phải có lô ở quầy / kho — `_tao_thuoc_catalog` nhập sẵn một lô).
 4. Sau payment ở mode này: payment_cycle PAID, payment PAID, payment_bill_line tồn tại,
    KHÔNG cần inventory_txn.
 5. QR/TRANSFER: tạo PENDING_VERIFICATION không cần lô -> xác minh thành PAID
    không cần lô, không sinh CHUA_GHI_BAN.
-6. Free-text không có drug_catalog_id -> không thu được,
-   báo "thuốc chưa có trong danh mục giá".
+6. Free-text không khớp thuốc nào trong danh mục -> lưu đơn bị từ chối 422 (30/11;
+   trước đó tự thêm danh mục "cần soát" — luật 24/09 đã bỏ).
 7. RECEPTION: đọc được cashier board thuốc và được record payment thuốc.
 8. Catalog ID thuộc clinic khác -> ValidationError bị từ chối fail-closed.
 9. Prescription đã map -> bác sĩ chỉ sửa dosage/caution/SOAP
@@ -35,6 +35,7 @@ from clinicai.services.bill_service import tinh_hoa_don
 from clinicai.services.cashier_board_service import CashierBoardService
 from clinicai.services.clinical_record_service import ClinicalRecordService
 from clinicai.services.payment_service import PaymentService
+from tests.lo_thu import cap_lo_conn
 from tests.services.test_luot_kham_service_db import CLINIC, _nguoi
 from tests.services.test_tien_thuoc_cp1_db import Quay, _du_lo, tao_quay
 from tests.so_ck import so_ck
@@ -55,7 +56,8 @@ async def _tao_thuoc_catalog(
     ten: str = "Paracetamol 500mg",
     gia: int = 2_000,
 ) -> str:
-    return str(
+    """Thuốc trong danh mục + lô quầy (30/11: chỉ kê / bán thuốc có lô thật)."""
+    thuoc = str(
         await conn.fetchval(
             """
             INSERT INTO public.drug_catalog
@@ -68,6 +70,8 @@ async def _tao_thuoc_catalog(
             gia,
         )
     )
+    await cap_lo_conn(conn, thuoc)
+    return thuoc
 
 
 async def _set_exam_completed(conn: asyncpg.Connection, visit_id: str) -> None:
@@ -315,53 +319,41 @@ async def test_5_chuyen_khoan_qr_pending_roi_xac_minh_thanh_paid(q: Quay) -> Non
 
 
 async def test_6_thuoc_ngoai_danh_muc_chua_thu_duoc_khong_tinh_0d(q: Quay) -> None:
-    """6. Thuốc free-text ngoài danh mục (drug_catalog_id = NULL) không được tính 0đ,
-    hóa đơn báo 'thuốc chưa có trong danh mục giá', thu tiền báo lỗi.
-    """
+    """6. Thuốc free-text ngoài danh mục: lưu đơn bị từ chối 422, KHÔNG đẻ thêm
+    dòng danh mục, không có dòng đơn nào để thu (30/11 — luật 24/09 "tự thêm danh
+    mục cần soát" Tuyền chốt là sai)."""
     async with q.pool.acquire() as conn:
         appt_id = await _get_appointment_id(conn, q.visit_id)
         pat_id = await _get_patient_id(conn, q.visit_id)
 
-    # Bác sĩ kê thuốc ngoài danh mục
+    ten = f"Thuốc ngoại nhập xách tay {q.duoi}"
     service = ClinicalRecordService(q.pool)
-    await service.save(
-        identity=q.bac_si,
-        appointment_id=appt_id,
-        clinic_patient_id=pat_id,
-        expected_revision=0,
-        chief_complaint="Khám chung",
-        objective={"vitals": {"huyet_ap": "120/80"}},
-        prescriptions=[
-            {
-                "drug_catalog_id": None,
-                "drug_name": "Thuốc ngoại nhập xách tay",
-                "quantity": "10 viên",
-                "dosage": "Ngày 1 viên",
-            }
-        ],
-    )
+    with pytest.raises(ValidationError, match="không có trong danh mục"):
+        await service.save(
+            identity=q.bac_si,
+            appointment_id=appt_id,
+            clinic_patient_id=pat_id,
+            expected_revision=0,
+            chief_complaint="Khám chung",
+            objective={"vitals": {"huyet_ap": "120/80"}},
+            prescriptions=[
+                {
+                    "drug_catalog_id": None,
+                    "drug_name": ten,
+                    "quantity": "10 viên",
+                    "dosage": "Ngày 1 viên",
+                }
+            ],
+        )
 
     async with q.pool.acquire() as conn:
-        await _set_exam_completed(conn, q.visit_id)
+        assert not await conn.fetchval(
+            "SELECT count(*) FROM drug_catalog WHERE name_raw = $1", ten
+        )
         hd = await tinh_hoa_don(
             conn, clinic_id=CLINIC, visit_id=q.visit_id, kind="thuoc"
         )
-        assert hd.thu_duoc is False
-        # 24/09/2026: thuốc gõ tay được THÊM vào danh mục kho (cần soát, chưa
-        # giá) thay vì "chưa gắn kho" — vẫn KHÔNG thu được, không tính 0đ.
-        assert any("chưa có giá" in v for v in hd.van_de)
-
-    ps = PaymentService(q.pool)
-    with pytest.raises(ValidationError, match="chưa có giá"):
-        await ps.record_payment(
-            identity=q.thu_ngan,
-            visit_id=q.visit_id,
-            kind="thuoc",
-            idempotency_key=f"test-{uuid.uuid4().hex}",
-            amount=None,
-            clinic_patient_id=pat_id,
-            method="CASH",
-        )
+        assert hd.dong == [] and hd.tong == 0
 
 
 async def test_7_reception_doc_bang_thu_va_thu_tien_thuoc(q: Quay) -> None:
@@ -443,8 +435,11 @@ async def test_8_drug_catalog_id_khac_clinic_bi_tu_choi_fail_closed(q: Quay) -> 
         pat_id = await _get_patient_id(conn, q.visit_id)
 
     service = ClinicalRecordService(q.pool)
+    # 30/11: thuốc phòng khám khác cũng không có lô ở cơ sở này — kiểm hết hàng
+    # chạy trước kiểm danh mục, nên câu từ chối có thể là một trong hai; luật được
+    # canh (fail-closed, 422, không ghi dòng nào) không đổi.
     with pytest.raises(
-        ValidationError, match="không thuộc danh mục của phòng khám này"
+        ValidationError, match="không thuộc danh mục của phòng khám này|đang hết"
     ):
         await service.save(
             identity=q.bac_si,
@@ -468,10 +463,12 @@ async def test_9_bac_si_sua_dosage_soap_giu_nguyen_mapping_duoc_si(q: Quay) -> N
     """9. Dược sĩ đã map drug_catalog_id -> Bác sĩ sửa dosage/SOAP -> giữ mapping."""
     async with q.pool.acquire() as conn:
         drug_id = await _tao_thuoc_catalog(conn, ten=f"Men vi sinh {q.duoi}", gia=8_000)
+        await cap_lo_conn(conn, drug_id, don_vi="gói")  # kê theo gói
         appt_id = await _get_appointment_id(conn, q.visit_id)
         pat_id = await _get_patient_id(conn, q.visit_id)
 
-    # 1. Bác sĩ ban đầu kê tự do
+    # 1. Bác sĩ ban đầu kê (30/11: tên phải khớp thuốc có sẵn — không còn kê tự do)
+    ten = f"Men vi sinh {q.duoi}"
     service = ClinicalRecordService(q.pool)
     await service.save(
         identity=q.bac_si,
@@ -483,7 +480,7 @@ async def test_9_bac_si_sua_dosage_soap_giu_nguyen_mapping_duoc_si(q: Quay) -> N
         prescriptions=[
             {
                 "drug_catalog_id": None,
-                "drug_name": "Men vi sinh gói",
+                "drug_name": ten,
                 "quantity": "14 gói",
                 "dosage": "Ngày 2 gói",
                 "caution": "Pha nước nguội",
@@ -529,7 +526,7 @@ async def test_9_bac_si_sua_dosage_soap_giu_nguyen_mapping_duoc_si(q: Quay) -> N
             {
                 "id": rx_id,
                 "drug_catalog_id": None,  # giả định form gửi None do cache cũ
-                "drug_name": "Men vi sinh gói",
+                "drug_name": ten,
                 "quantity": "14 gói",
                 "dosage": "Ngày 3 gói chia 3 lần",  # Đổi liều
                 "caution": "Pha nước nguội",

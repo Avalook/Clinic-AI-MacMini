@@ -67,7 +67,7 @@ async def _thu(q: Quay, vid: str) -> None:
 
 async def _don_kho(q: Quay, so: int = 10) -> tuple[str, str]:
     """Đơn bác sĩ ở lượt gốc: một thuốc đã xác định thuốc kho, kê ``so`` viên."""
-    drug = await _thuoc(q, gia=5_000, ten=f"Thuốc kho {uuid.uuid4().hex[:6]}")
+    drug = await _thuoc(q, gia=5_000, ten=f"Thuốc kho {uuid.uuid4().hex[:6]}", ton=1000)
     rx = await _don(q, so=so, ten="thuoc bac si go")
     await PharmacyService(q.pool).xac_dinh_thuoc(
         identity=q.duoc_si, prescription_id=rx, drug_catalog_id=drug

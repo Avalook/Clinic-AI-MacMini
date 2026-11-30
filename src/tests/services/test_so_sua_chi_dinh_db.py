@@ -35,6 +35,7 @@ from clinicai.services.phi_kham_service import PhiKhamService
 from clinicai.services.so_sua_chi_dinh_service import SoSuaChiDinhService
 from clinicai.services.thong_bao_service import ThongBaoService
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
+from tests.lo_thu import thuoc_ten
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     _nguoi,
@@ -372,6 +373,7 @@ async def test_thuoc_so_don_truoc_sau(pool: asyncpg.Pool) -> None:  # noqa: F811
     visit = await _check_in(pool, ca, pid, ca.loai_kham)
     a = f"Thuoc A {uuid.uuid4().hex[:5]}"
     b = f"Thuoc B {uuid.uuid4().hex[:5]}"
+    [await thuoc_ten(pool, t, don_vi="hộp") for t in (a, b)]  # 30/11: có sẵn, có lô
     await _luu_don(
         pool,
         ca,
@@ -486,8 +488,7 @@ async def test_bat_bien_bat_duoc_dong_thu_lac(pool: asyncpg.Pool) -> None:  # no
     """Dòng thu trỏ vào chỉ định không tồn tại → bất biến báo LECH_TONG."""
     _ca, visit, order = await _da_thu_xep_phong(pool)
     assert await _bat_bien(pool, visit) == []
-    # Ảnh chụp hoá đơn khoá cứng bằng trigger — tắt trigger trong phiên thử
-    # để giả một dòng thu lạc (dữ liệu hỏng mà bất biến phải bắt được).
+    # Ảnh chụp hoá đơn khoá bằng trigger — tắt trong phiên để giả một dòng thu lạc.
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SET LOCAL session_replication_role = replica")
         await conn.execute(
@@ -603,8 +604,7 @@ async def test_hoan_tac_bo_chi_dinh_giu_tuoi_cho_cua_buoc(
     vẫn STT cũ nhưng "chờ" của bước về 0′ và rơi khỏi "Khách chờ quá lâu".
     Hoàn tác + xếp phòng lại phải giữ mốc bắt đầu chờ của bước."""
     ca, visit, order = await _da_thu_xep_phong(pool)
-    # Khám xong, khách ĐANG CHỜ ở phòng dịch vụ đã 60 phút (như ca bấm thử):
-    # đóng chỗ khám, chỗ phòng chuyển waiting với mốc 60′ trước.
+    # Khám xong, khách ĐANG CHỜ phòng dịch vụ 60′: chỗ phòng waiting giữ mốc 60′.
     await pool.execute(
         "UPDATE queue_entry SET status = 'done', done_at = now()"
         " WHERE visit_id = $1::uuid AND reason <> 'SERVICE'"

@@ -1311,17 +1311,17 @@ async def test_ma_khong_ro_giu_nhu_thuoc_thuong(
     thuoc, rx = await _hang_quay_thuoc(q, ma=ma_thuoc)
     async with pool.acquire() as conn:
         assert not await thuoc_la_vat_tu(conn, CLINIC, [thuoc])
+    svc = PharmacyService(pool)  # thuốc thường: 30/11 phải có lô mới thu, giao trừ lô
+    lo = await svc.nhap_lo(identity=q.duoc_si, drug_catalog_id=thuoc, so_luong=5,
+                           batch_code=ma, expiry_date=None, unit="cái")  # fmt: skip
     await _thu_thuoc(q)
     assert not await pool.fetchval(
         "SELECT count(*) FROM vat_tu_ban WHERE prescription_id = $1::uuid", rx
     )
-    await PharmacyService(pool).cap_phat(
-        identity=q.duoc_si, prescription_id=rx, drug_batch_id=None, so_luong=1
-    )
-    assert await pool.fetchval(
-        "SELECT count(*) FROM thuoc_giao_chua_gan_lo WHERE prescription_id = $1::uuid",
-        rx,
-    )
+    await svc.cap_phat(identity=q.duoc_si, prescription_id=rx, drug_batch_id=None,
+                       so_luong=1)  # fmt: skip
+    t = "SELECT quantity_on_hand FROM drug_batch WHERE id = $1::uuid"
+    assert await pool.fetchval(t, lo["drug_batch_id"]) == 4
 
 
 async def test_moi_co_so_mot_so(

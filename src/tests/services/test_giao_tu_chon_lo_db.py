@@ -1,12 +1,12 @@
 """Giao thuốc TỰ CHỌN LÔ theo hạn sớm nhất, trừ kho ngay lúc giao (Tuyền 27/10/2026).
 
 "Trừ kho ở bước giao — thuốc thật rời kệ. Bước chọn lô để máy tự gợi ý lô hết
-hạn sớm nhất, không bắt gõ tay. Kho không đủ lô thì VẪN CHO GIAO, ghi vào danh
-sách chờ gán lô và hiện cảnh báo (an toàn trong giai đoạn chưa nạp tồn thật)."
+hạn sớm nhất, không bắt gõ tay." Câu 27/10 "kho không đủ lô thì VẪN CHO GIAO, ghi
+chờ gán lô" Tuyền bỏ 30/11: thiếu thì TỪ CHỐI, không trừ phần nào, không ghi nợ.
 
 Bất biến (giả lập trước khi code — luật làm việc của repo):
   B1  tồn lô không bao giờ âm;
-  B2  số đã giao = số trừ ở lô + số ghi chờ gán lô (không mất, không đếm hai lần);
+  B2  số đã giao = số trừ ở lô (không còn sổ chờ gán lô cho lần giao mới);
   B3  lô hết hạn sớm nhất bị trừ trước; lô không hạn xếp cuối;
   B4  lô hết hạn / khác đơn vị / ở KHO không bao giờ bị tự chọn.
 """
@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.services import ban_thuoc_service as bt
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.services.test_tien_thuoc_cp1_db import Quay, _nhap_lo, q  # noqa: F401
@@ -109,31 +110,39 @@ async def test_giao_vuot_mot_lo_thi_tru_tiep_lo_sau(q: Quay) -> None:
     )
 
 
-async def test_thieu_ton_van_giao_phan_con_lai_cho_gan_lo(q: Quay) -> None:
+async def _thu_roi_het(q: Quay, drug: str, so: int) -> None:
+    """Thu lúc còn đủ hàng (luật 30/11), rồi `so` viên lô tạm quá hạn trước khi giao."""
+    tam = await _nhap_lo(q, drug, so, han=_sau(1))
+    await _thu(q)
+    await q.pool.execute(
+        "UPDATE drug_batch SET expiry_date = $2 WHERE id = $1::uuid",
+        tam,
+        date.today() - timedelta(days=1),
+    )
+
+
+async def test_thieu_ton_tu_choi_giao_khong_tru_phan_nao(q: Quay) -> None:
     rx, drug = await _dong_da_xac_dinh(q, 8)
     lo = await _nhap_lo(q, drug, 3)
-    await _thu(q)
+    await _thu_roi_het(q, drug, 5)
 
-    kq = await _giao(q, rx, 8)
+    with pytest.raises(ConflictError, match="còn 3 viên, không đủ 8 viên"):
+        await _giao(q, rx, 8)
 
-    assert await _ton(q, lo) == 0, "B1: không âm — chỉ trừ phần có thật"
-    assert float(kq["dispensed_qty"]) == 8, "vẫn cho giao đủ số khách mua"
-    assert float(kq["chua_tru_kho"]) == 5
-    cho = await _cho(q, rx)
-    assert [float(d["so_luong"]) for d in cho] == [5.0], "B2: phần thiếu chờ gán lô"
-    assert await _xuat(q, rx) == [(await _ma(q, lo), 3.0)]
+    assert await _ton(q, lo) == 3, "B1/B2: không trừ nửa vời"
+    assert (await _dong_rx(q, rx))["dispensed_qty"] == 0
+    assert not await _cho(q, rx), "không ghi nợ chờ gán lô mới"
 
 
-async def test_kho_chua_co_lo_nao_giao_het_vao_danh_sach_cho(q: Quay) -> None:
+async def test_kho_chua_co_lo_nao_khong_thu_duoc(q: Quay) -> None:
     rx, _drug = await _dong_da_xac_dinh(q, 6)
-    await _thu(q)
+    with pytest.raises(ValidationError, match="không có khoản nào"):
+        await _thu(q)
+    assert not await _cho(q, rx)
 
-    kq = await _giao(q, rx, 6)
 
-    assert float(kq["dispensed_qty"]) == 6
-    assert kq["lo_da_tru"] == []
-    assert float(kq["chua_tru_kho"]) == 6
-    assert [float(d["so_luong"]) for d in await _cho(q, rx)] == [6.0]
+async def _dong_rx(q: Quay, rx: str) -> Any:
+    return await q.pool.fetchrow("SELECT * FROM prescription WHERE id = $1::uuid", rx)
 
 
 async def test_khong_tu_chon_lo_het_han_khac_don_vi_hay_o_kho(q: Quay) -> None:
@@ -150,26 +159,27 @@ async def test_khong_tu_chon_lo_het_han_khac_don_vi_hay_o_kho(q: Quay) -> None:
         await conn.execute(
             "UPDATE drug_batch SET noi_chua = 'KHO' WHERE id = $1::uuid", o_kho
         )
-    await _thu(q)
+    await _thu_roi_het(q, drug, 4)
 
-    kq = await _giao(q, rx, 4)
+    with pytest.raises(ConflictError):  # không có lô hợp lệ → từ chối
+        await _giao(q, rx, 4)
 
     for lo in (het_han, hop, o_kho):
         assert await _ton(q, lo) == 50, "B4: không lô nào trong ba lô này bị trừ"
-    assert float(kq["chua_tru_kho"]) == 4, "không có lô hợp lệ → chờ gán lô"
+    assert not await _cho(q, rx)
 
 
 async def test_hai_lan_giao_cung_luc_khong_tru_qua_ton(q: Quay) -> None:
     rx, drug = await _dong_da_xac_dinh(q, 16)
     lo = await _nhap_lo(q, drug, 10)
-    await _thu(q)
+    await _thu_roi_het(q, drug, 6)
 
-    await asyncio.gather(_giao(q, rx, 8), _giao(q, rx, 8))
+    kq = await asyncio.gather(_giao(q, rx, 8), _giao(q, rx, 8), return_exceptions=True)
 
-    assert await _ton(q, lo) == 0, "B1: không âm dù hai lần giao cùng lúc"
+    assert sorted(type(k).__name__ for k in kq) == ["ConflictError", "dict"]
+    assert await _ton(q, lo) == 2, "B1: không âm dù hai lần giao cùng lúc"
     da_tru = sum(so for _ma_lo, so in await _xuat(q, rx))
-    cho = sum(float(d["so_luong"]) for d in await _cho(q, rx))
-    assert da_tru == 10 and cho == 6, "B2: 16 đã giao = 10 trừ lô + 6 chờ gán lô"
+    assert da_tru == 8 and not await _cho(q, rx), "B2: đã giao = đã trừ lô"
 
 
 async def test_khach_tra_thuoc_duoc_vi_lan_giao_nao_cung_co_lo(q: Quay) -> None:

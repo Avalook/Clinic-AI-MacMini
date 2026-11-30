@@ -26,6 +26,7 @@ from clinicai.services.booking_service import BookingService
 from clinicai.services.patient_service import PatientService
 from clinicai.services.service_routing_service import co_so_cua_luot, eligible_rooms
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
+from tests.lo_thu import cho_qua, thuoc_ten
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
@@ -222,12 +223,10 @@ async def _khach_quen_khi_bat_day(pool: asyncpg.Pool) -> None:  # noqa: F811
 async def test_ke_don_phat_su_kien(pool: asyncpg.Pool) -> None:  # noqa: F811
     from clinicai.services.phieu_kham_service import PhieuKhamService
 
-    async def _cho_qua(*_a: object, **_k: object) -> None:
-        return None
-
     ca = await _dung(pool)
     vid = await _check_in(pool, ca, await _benh_nhan(pool, ca), ca.loai_kham)
-    svc = PhieuKhamService(pool, kiem_quyen=_cho_qua)
+    await thuoc_ten(pool, "Paracetamol 500mg")  # 30/11: chỉ kê thuốc có sẵn, có hàng
+    svc = PhieuKhamService(pool, kiem_quyen=cho_qua)
     await svc.luu_don_thuoc(
         visit_id=vid,
         dong=[

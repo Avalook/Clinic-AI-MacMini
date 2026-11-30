@@ -454,13 +454,12 @@ async def test_dinh_chinh_don_khoa_visit_roi_prescription_roi_allocation() -> No
     rx = "10000000-0000-4000-8000-000000000001"
     old = {
         "id": rx,
-        "drug_catalog_id": None,
+        "drug_catalog_id": ME,  # 30/11: dòng có mã; đổi SỐ giữ thuốc → không tra kho
         "drug_name_raw": "Thuốc cũ",
         "quantity": "10 viên",
         "dosage_instructions": "Sáng 1",
         "caution": None,
-        # Mức B + đổi thuốc buộc replacement và nhánh khóa allocation.
-        "muc": 1,
+        "muc": 1,  # Mức B + đổi thuốc buộc replacement và nhánh khóa allocation.
     }
     p = pool(
         ("SELECT visit_id FROM public.visit", VISIT),
@@ -494,8 +493,9 @@ async def test_dinh_chinh_don_khoa_visit_roi_prescription_roi_allocation() -> No
             "don_thuoc": [
                 {
                     "id": rx,
+                    "drug_catalog_id": ME,
                     "drug_name": "Thuốc mới",
-                    "quantity": "10 viên",
+                    "quantity": "12 viên",
                     "dosage": "Sáng 1",
                 }
             ]

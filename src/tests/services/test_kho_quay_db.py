@@ -34,6 +34,7 @@ from clinicai.services import ban_thuoc_service, lo_thuoc_service
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services import ma_vach_service as mv
 from clinicai.services.pharmacy_service import LY_DO_LAY_TU_KHO, PharmacyService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import Quay, _nhap_lo, q  # noqa: F401
@@ -400,19 +401,12 @@ async def test_khach_tra_thuoc_ve_quay_khong_ve_kho(co: Co) -> None:
 async def test_giao_khong_lo_duoc_doi_chieu_vao_lo_kho_hay_quay(co: Co) -> None:
     rx, drug = await _don(co, 2)
     await _bat(co)
-    await _thu(co.q)
     svc = PharmacyService(co.q.pool)
-    # Quầy lẫn kho chưa có lô nào → máy không tự chọn được → chờ gán lô. (Kho còn
-    # hàng thì máy đã lấy ở kho — 16/11/2026 — nên lô kho nhập SAU khi giao.)
-    await svc.cap_phat(
-        identity=co.ds, prescription_id=rx, drug_batch_id=None, so_luong=2
-    )
+    # NỢ CŨ (trước 30/11 quầy lẫn kho chưa có lô vẫn giao, ghi chờ gán lô); từ 30/11
+    # không phát sinh mới — chỉ còn đường gán lô cho nợ cũ.
+    dong = await tao_no_cu(co.q.pool, prescription_id=rx, so=2, staff_id=co.ds.staff_id)
     kho_lo = await _nhap_kho(co, drug, 10)
     quay = _id_dich(await _chuyen(co, kho_lo, 5))
-    dong = await co.q.pool.fetchval(
-        "SELECT id::text FROM thuoc_giao_chua_gan_lo WHERE prescription_id=$1::uuid",
-        rx,
-    )
     cho = await svc.cho_gan_lo(identity=co.ds)
     goi_y = next(d for d in cho["dong"] if d["id"] == dong)["lo_gan_duoc"]
     assert {x["drug_batch_id"] for x in goi_y} == {kho_lo, quay}
@@ -560,8 +554,8 @@ async def test_bam_ngau_nhien_kho_quay_40_luot_10_buoc(co: Co, seed: int) -> Non
     await _bat(co)
     rx, drug0 = await _don(co, 10)
     thuoc = [drug0, await _thuoc_moi(co.q)]
-    await _thu(co.q)
     kho_dau = [await _nhap_kho(co, d, 30) for d in thuoc]
+    await _thu(co.q)  # 30/11: chỉ thu được thuốc đang có hàng ở quầy / kho
     await _nhap_kho(co, thuoc[0], 5, han=hom_nay_vn() - timedelta(days=1))
     # Mở đầu bắt buộc: quầy có sẵn 12 viên thuốc kê để các bước giao / trả có việc.
     chuyen_cuoi: list[str] = [(await _chuyen(co, kho_dau[0], 12))["id"]]

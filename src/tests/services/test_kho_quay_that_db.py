@@ -38,6 +38,7 @@ from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.so_no_service import so_du_hien_tai
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_http_quy_doi_va_thuoc_tra_db import (
     _chi_xem_kho,
     _khong_quyen,
@@ -457,9 +458,8 @@ async def test_kiem_kho_con_khac_don_vi_khong_ket_vong_tron(co: Co) -> None:
     await co.q.pool.execute(
         "UPDATE prescription SET unit = 'gói' WHERE id = $1::uuid", rx
     )
-    await _thu(co.q)
-    await _giao_tu_chon(co.q, co.ds, rx, 3)  # không có lô "gói" → chờ gán
-    lo = await _nhap_kho(co, drug, 10)
+    await tao_no_cu(co.q.pool, prescription_id=rx, so=3, staff_id=co.ds.staff_id)
+    lo = await _nhap_kho(co, drug, 10)  # nợ cũ "gói" chờ gán (trước 30/11)
     kq = await kho.kiem_kho(
         co.q.pool,
         identity=co.ds,
@@ -483,8 +483,7 @@ def test_tach_cho_gan_lo_uu_tien_cho_thieu_thuan() -> None:
 
 async def test_man_kho_hien_so_tren_ke_khi_co_phan_cho_gan(co: Co) -> None:
     rx, drug = await _dong_da_xac_dinh(co.q, 4)
-    await _thu(co.q)
-    await _giao_tu_chon(co.q, co.ds, rx, 4)
+    await tao_no_cu(co.q.pool, prescription_id=rx, so=4, staff_id=co.ds.staff_id)
     await _nhap_kho(co, drug, 10)
     ton = await PharmacyService(co.q.pool).ton_kho(identity=co.ds)
     d = next(x for x in ton if x["drug_catalog_id"] == drug)
@@ -534,10 +533,15 @@ async def test_hoan_tac_phan_lo_ve_du_va_kha_dung_dung(q: Quay) -> None:
 async def test_hoan_tac_tu_chon_lo_va_cho_gan_lo(co: Co) -> None:
     rx, drug = await _dong_da_xac_dinh(co.q, 10)
     lo = await _nhap_kho(co, drug, 6)
+    # 30/11: kê 10 còn 6 → dòng khoá, không thu; quầy sửa còn 6 mới thu được.
+    with pytest.raises(ValidationError, match="không có khoản nào"):
+        await _thu(co.q)
+    await co.q.pool.execute(
+        "UPDATE prescription SET purchased_qty = 6 WHERE id = $1", rx
+    )
     lan = (await _thu(co.q))["payment_cycle_id"]
-    kq = await _giao_tu_chon(co.q, co.ds, rx, 10)  # 6 trừ lô, 4 chờ gán
-    assert kq["chua_tru_kho"] == 4
-    assert (await _so(co, drug))["QUAY"] == 0
+    kq = await _giao_tu_chon(co.q, co.ds, rx, 6)
+    assert kq["chua_tru_kho"] == 0 and (await _so(co, drug))["QUAY"] == 0
     await _hoan_tac(co.q, lan)
     assert (await _so(co, drug))["QUAY"] == 6
     assert (await _rx(co.q, rx))["dispensed_qty"] == 0
@@ -685,10 +689,9 @@ async def test_lo_het_han_hoac_da_huy_het_van_nhan_thuoc_ve(co: Co) -> None:
     await _hoan_tac(co.q, lan)
     assert (await _hang(co, lo))["quantity_on_hand"] == 4  # đúng sự thật trên kệ
     await _bat_bien_so(co.q, [lo])
-    # Thu lại: lô hết hạn không tự trừ, phần giao vào chờ gán lô.
-    await _thu(co.q)
-    kq = await _giao_tu_chon(co.q, co.ds, rx, 4)
-    assert kq["chua_tru_kho"] == 4
+    # Thu lại: lô hết hạn không bán được → dòng khoá, không thu (30/11).
+    with pytest.raises(ValidationError, match="không có khoản nào"):
+        await _thu(co.q)
 
 
 async def test_lo_da_huy_het_van_nhan_thuoc_ve_so_van_khop(co: Co) -> None:
@@ -918,14 +921,9 @@ async def test_hoan_tac_giao_phan_lo_giao_lai_dung_lo(q: Quay) -> None:
 
 
 async def test_hoan_tac_dong_cho_gan_lo_giao_lai_duoc(co: Co) -> None:
-    rx, _drug = await _dong_da_xac_dinh(co.q, 3)
-    await _thu(co.q)
-    await _giao_tu_chon(co.q, co.ds, rx, 3)
+    rx, drug = await _dong_da_xac_dinh(co.q, 3)
     svc = PharmacyService(co.q.pool)
-    dong = await co.q.pool.fetchval(
-        "SELECT id::text FROM thuoc_giao_chua_gan_lo WHERE prescription_id = $1::uuid",
-        rx,
-    )
+    dong = await tao_no_cu(co.q.pool, prescription_id=rx, so=3, staff_id=co.ds.staff_id)
     await svc.huy_dong_cho_gan_lo(identity=co.ds, dong_id=dong)
     assert (await _rx(co.q, rx))["dispensed_qty"] == 0
     with pytest.raises(ConflictError, match="đã gán lô hoặc đã hoàn tác"):
@@ -934,6 +932,8 @@ async def test_hoan_tac_dong_cho_gan_lo_giao_lai_duoc(co: Co) -> None:
         await svc.gan_lo_da_giao(
             identity=co.ds, dong_id=dong, drug_batch_id=str(uuid.uuid4())
         )
+    await _nhap_kho(co, drug, 3)  # có hàng thật mới thu + giao lại được (30/11)
+    await _thu(co.q)
     await _giao_tu_chon(co.q, co.ds, rx, 3)
     await _bat_bien_giao(co.q, rx)
 
@@ -1178,10 +1178,8 @@ async def test_ngay_dau_tach_kiem_ca_chi_quay_kiem_kho_dung_noi(co: Co) -> None:
 async def test_kiem_kho_hang_kho_khong_tach_phan_cho_gan(co: Co) -> None:
     rx, drug = await _dong_da_xac_dinh(co.q, 3)
     await _bat(co)
-    await _thu(co.q)
-    # Quầy lẫn kho hết → vẫn giao, chờ gán; hàng kho về SAU (kho còn hàng lúc giao
-    # thì máy đã tự lấy ở kho — 16/11/2026).
-    await _giao_tu_chon(co.q, co.ds, rx, 3)
+    # NỢ CŨ: trước 30/11 quầy lẫn kho hết vẫn giao, chờ gán; hàng kho về SAU.
+    await tao_no_cu(co.q.pool, prescription_id=rx, so=3, staff_id=co.ds.staff_id)
     lo_kho = await _nhap_kho(co, drug, 10)
     assert (await _rx(co.q, rx))["dispensed_qty"] == 3
     cho = await PharmacyService(co.q.pool).cho_gan_lo(identity=co.ds)
@@ -1196,16 +1194,10 @@ async def test_kiem_kho_hang_kho_khong_tach_phan_cho_gan(co: Co) -> None:
 async def test_quay_het_kho_con_van_giao_gan_lo_tu_quay_sau_khi_chuyen(co: Co) -> None:
     rx, drug = await _dong_da_xac_dinh(co.q, 4)
     await _bat(co)
-    await _thu(co.q)
-    # Giao lúc quầy lẫn kho chưa có hàng (kho còn hàng thì máy đã lấy ở kho).
-    kq = await _giao_tu_chon(co.q, co.ds, rx, 4)
-    assert kq["chua_tru_kho"] == 4 and "gán lô ở kho hoặc quầy" in kq["tom_tat"]
+    # NỢ CŨ: giao lúc quầy lẫn kho chưa có hàng (trước 30/11), gán lô sau.
+    dong = await tao_no_cu(co.q.pool, prescription_id=rx, so=4, staff_id=co.ds.staff_id)
     lo_kho = await _nhap_kho(co, drug, 10)
     quay = str((await _chuyen(co, lo_kho, 6))["dong"][0]["drug_batch_dich_id"])
-    dong = await co.q.pool.fetchval(
-        "SELECT id::text FROM thuoc_giao_chua_gan_lo WHERE prescription_id = $1::uuid",
-        rx,
-    )
     await PharmacyService(co.q.pool).gan_lo_da_giao(
         identity=co.ds, dong_id=dong, drug_batch_id=quay
     )
@@ -1433,12 +1425,8 @@ async def test_quay_ve_kho_khong_rut_vao_phan_da_giao_cho_gan(co: Co) -> None:
     """Thuốc chờ gán đã rời kệ: rút hết về kho thì không còn gì để gán."""
     await _bat(co)
     rx, drug = await _dong_da_xac_dinh(co.q, 5)
-    lo_dau = await _nhap_kho(co, drug, 4)
-    await _chuyen(co, lo_dau, 4, ly_do=None)
-    await _thu(co.q)
-    # Quầy 4, kho 0 → thiếu 1 chờ gán (kho còn hàng thì máy đã lấy ở kho).
-    kq = await _giao_tu_chon(co.q, co.ds, rx, 5)
-    assert kq["chua_tru_kho"] == 1
+    # NỢ CŨ 1 chờ gán (trước 30/11: quầy thiếu vẫn giao) — thuốc đã rời kệ.
+    await tao_no_cu(co.q.pool, prescription_id=rx, so=1, staff_id=co.ds.staff_id)
     lo_kho = await _nhap_kho(co, drug, 6)
     hang = await _chuyen(co, lo_kho, 3, ly_do=None)
     quay = str(hang["dong"][0]["drug_batch_dich_id"])

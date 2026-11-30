@@ -19,7 +19,9 @@ from clinicai.api.exceptions import ValidationError
 from clinicai.services.phieu_kham_service import PhieuKhamService, kiem_quyen_core
 from clinicai.services.thuoc import cach_dung_db
 from clinicai.services.thuoc.cach_dung import CachDung
-from tests.services.test_phieu_kham_db import CLINIC, _luot, _nguoi, pool  # noqa: F401
+from tests.lo_thu import cap_lo_conn
+from tests.services.test_phieu_kham_db import CLINIC, _nguoi, pool  # noqa: F401
+from tests.services.test_phieu_kham_db import _luot as _luot_goc
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
@@ -28,7 +30,7 @@ CHU_KY = {"kieu": "chu_ky", "moi_lan": 1, "so_lan": 1, "tu_ngay": 5, "den_ngay":
 
 
 async def _thuoc(conn: asyncpg.Connection, ten: str, goc: str, gia: int) -> str:
-    return str(
+    t = str(
         await conn.fetchval(
             "INSERT INTO drug_catalog (clinic_id, name_raw, name_base, unit_price,"
             " don_vi_ban) VALUES ($1::uuid, $2, $2, $3, $4) RETURNING id::text",
@@ -38,6 +40,20 @@ async def _thuoc(conn: asyncpg.Connection, ten: str, goc: str, gia: int) -> str:
             goc,
         )
     )
+    await cap_lo_conn(conn, t)  # 30/11: chỉ kê được thuốc đang có lô
+    return t
+
+
+async def _luot(conn: asyncpg.Connection, bs: Any) -> dict[str, str]:
+    """Lượt của phiếu khám, ĐẶT ở cơ sở của bác sĩ (30/11: kê thuốc xét hàng ở
+    quầy / kho của cơ sở lượt — lượt không rõ cơ sở thì không kê được thuốc)."""
+    luot = await _luot_goc(conn, bs)
+    await conn.execute(
+        "UPDATE visit SET location_id = $2::uuid WHERE visit_id = $1::uuid",
+        luot["visit"],
+        bs.location_id,
+    )
+    return luot
 
 
 async def _ecanix(conn: asyncpg.Connection) -> str:

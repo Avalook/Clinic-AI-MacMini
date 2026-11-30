@@ -18,8 +18,17 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.phieu_kham_service import PhieuKhamService
 from clinicai.services.quay_thuoc_service import QuayThuocService
+from tests.lo_thu import cap_lo
 from tests.services.test_tien_thuoc_cp1_db import Quay, _don, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import _dong_da_xac_dinh, _thu
+
+
+async def _dong_co_hang(q: Quay, so: int) -> tuple[str, str]:
+    """Dòng đã xác định thuốc + thuốc có lô quầy (30/11: chỉ bán thuốc có lô)."""
+    rx, drug = await _dong_da_xac_dinh(q, so)
+    await cap_lo(q.pool, drug)
+    return rx, drug
+
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
 
@@ -43,7 +52,7 @@ async def _su_kien(q: Quay, ten: str) -> list[dict[str, Any]]:
 
 
 async def test_bo_tick_tich_lai_doi_so_mua(q: Quay) -> None:
-    rx, _drug = await _dong_da_xac_dinh(q, 10)
+    rx, _drug = await _dong_co_hang(q, 10)
     svc = QuayThuocService(q.pool)
     await svc.chon(prescription_id=rx, mua=False, identity=q.thu_ngan)
     dong = (await svc.doc(visit_id=q.visit_id, identity=q.thu_ngan))["dong"]
@@ -62,7 +71,7 @@ async def test_bo_tick_tich_lai_doi_so_mua(q: Quay) -> None:
 
 
 async def test_lay_them_thuoc_khong_lot_vao_don_bac_si(q: Quay) -> None:
-    rx, drug = await _dong_da_xac_dinh(q, 10)
+    rx, drug = await _dong_co_hang(q, 10)
     svc = QuayThuocService(q.pool)
     kq = await svc.luu_dong_them(
         visit_id=q.visit_id,
@@ -114,7 +123,7 @@ async def _cho_qua(*_a: object, **_k: object) -> None:
 
 
 async def test_thu_xong_phat_thuoc_bi_bo_o_ban_cuoi_va_khoa_quay(q: Quay) -> None:
-    rx1, drug = await _dong_da_xac_dinh(q, 10)
+    rx1, drug = await _dong_co_hang(q, 10)
     rx2 = await _don(q, 4)
     await PharmacyService(q.pool).xac_dinh_thuoc(
         identity=q.duoc_si, prescription_id=rx2, drug_catalog_id=drug
@@ -139,7 +148,7 @@ async def test_thu_xong_phat_thuoc_bi_bo_o_ban_cuoi_va_khoa_quay(q: Quay) -> Non
 
 
 async def test_lay_them_phai_chon_thuoc_danh_muc_va_co_so_luong(q: Quay) -> None:
-    _rx, drug = await _dong_da_xac_dinh(q, 3)
+    _rx, drug = await _dong_co_hang(q, 3)
     svc = QuayThuocService(q.pool)
     with pytest.raises(ValidationError, match="danh mục"):
         await svc.luu_dong_them(

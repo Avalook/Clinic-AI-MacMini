@@ -28,6 +28,7 @@ from clinicai.services import lo_thuoc_service
 from clinicai.services import theo_doi_thuoc_service as td
 from clinicai.services.excel_export import xlsx_theo_doi_thuoc
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_kho_quay_db import (  # noqa: F401
     Co,
@@ -74,13 +75,11 @@ async def _vong_doi(co: Co) -> Vong:
     svc = PharmacyService(pool)
     rx, drug = await _dong_da_xac_dinh(co.q, 8)
     await _bat(co)
-    # Giao 2 lúc quầy lẫn kho chưa có hàng → chờ gán lô, kho chưa trừ. (Kho còn
-    # hàng thì máy đã tự lấy ở kho — 16/11/2026 — nên phải giao TRƯỚC khi nhập.)
-    await _thu(co.q)
+    # NỢ CŨ: 2 viên giao lúc quầy lẫn kho chưa có hàng (trước 30/11) → chờ gán lô,
+    # kho chưa trừ. Từ 30/11 không phát sinh mới — dựng như dữ liệu cũ.
     for _ in range(2):
-        await svc.cap_phat(
-            identity=co.ds, prescription_id=rx, drug_batch_id=None, so_luong=1
-        )
+        await tao_no_cu(pool, prescription_id=rx, so=1, staff_id=co.ds.staff_id)
+    await _thu(co.q)
     ma_lo = f"LO-{uuid.uuid4().hex[:10]}"
     kho_lo = await _nhap_kho(co, drug, 30, ma=ma_lo)
     await kho.kiem_kho(
