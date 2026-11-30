@@ -13,6 +13,7 @@ Soạn 30/11/2026. Chưa có dòng code nào.
    được thuốc đang có lô ở kho hoặc quầy, và máy chủ ép luật này. Kê thuốc hết hàng: bị từ chối.
    Danh mục prod đang có 40 thuốc tự tạo theo luật cũ. Việc dọn (gộp với thuốc thật hoặc xoá)
    là việc dữ liệu, làm trên màn.
+7. Thuốc khách mua ngoài: chưa có luật, **không làm gì thêm** (Tuyền 30/11: "không làm thừa").
 
 ## Luật bị bỏ
 
