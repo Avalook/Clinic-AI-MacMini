@@ -42,6 +42,9 @@ test("mọi dòng khoá: nút thu vô hiệu (máy chủ thu_duoc) kèm câu rõ
   assert.match(quay, /<CauMoiDongKhoa dong=\{hd\.dong\} \/>/);
   assert.match(khoa, /không có khoản nào để thu/);
   assert.match(quay, /!hd\.thu_duoc \|\|/, "nút Tạo bill vẫn theo cờ thu_duoc của máy chủ");
+  // Bấm thật 30/11: dòng vừa khoá → khối Giảm giá gỡ ra nhưng số cũ của nó giữ "Tổng
+  // 220.000đ" trong khi tong = 0. Giảm giá chỉ tính khi khối ấy đang gắn.
+  assert.match(quay, /const giamGia = moGiam \? giamMoi : null;/);
 });
 
 test("ô 'Khách lấy thuốc nào?' ở MỌI lối nhận lý do khoá từ hoá đơn máy chủ", () => {

@@ -1215,12 +1215,15 @@ export function NhomThu({
   onDoi: (cau?: string) => void;
 }) {
   const [chia, setChia] = useState<KetQuaChia | null>(null);
-  const [giamGia, setGiamGia] = useState<GiamGiaResult | null>(null);
+  const [giamMoi, setGiamGia] = useState<GiamGiaResult | null>(null);
   const [congTyId, setCongTyId] = useState<string | null>(null);
   const [ma, setMa] = useState("");
   // null = chưa sửa → hiện số máy chủ điền sẵn (phần chuyển khoản của lần chờ).
   const [soNhan, setSoNhan] = useState<string | null>(null);
   const tongGoc = hd?.tong ?? 0;
+  // Giảm giá gỡ ra (vd dòng thuốc vừa khoá vì hết hàng) thì số cũ nó báo không giữ Tổng.
+  const moGiam = !!hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && tongGoc > 0;
+  const giamGia = moGiam ? giamMoi : null;
   const tongSauGiam = giamGia ? giamGia.tongSauGiam : tongGoc;
   const mienPhi = tongSauGiam === 0 && !!giamGia?.params;
   if (cho) {
@@ -1306,23 +1309,20 @@ export function NhomThu({
         <DongDoiTacThu ds={hd.dong_doi_tac ?? []} />
       ) : null}
 
-      {/* Giảm giá (13/10/2026) */}
-      {hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && tongGoc > 0 ? (
+      {moGiam ? (
         <div className="mt-3 border-t border-line pt-3">
           <GiamGia tong={tongGoc} giamDuoc={hd?.giam_duoc} onDoi={setGiamGia} />
         </div>
       ) : null}
 
       {/* Xuất hoá đơn về công ty (16/10/2026) — theo lượt thu */}
-      {hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && tongGoc > 0 ? (
+      {moGiam ? (
         <div className="mt-3 border-t border-line pt-3">
           <CongTyKhiThu congTy={congTy} onDoi={setCongTyId} />
         </div>
       ) : null}
 
-      {giamGia?.loi ? (
-        <p role="alert" className="mt-2 text-meta text-danger">{giamGia.loi}</p>
-      ) : null}
+      {giamGia?.loi ? <p role="alert" className="mt-2 text-meta text-danger">{giamGia.loi}</p> : null}
 
       {hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && !mienPhi ? (
         <div className="mt-3 border-t border-line pt-3">
