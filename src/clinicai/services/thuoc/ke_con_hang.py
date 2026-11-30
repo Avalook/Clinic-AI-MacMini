@@ -1,0 +1,131 @@
+"""Kê đơn chỉ được thuốc CÓ trong danh mục và ĐANG có hàng ở quầy / kho
+(Tuyền chốt 30/11/2026, `docs/KE-HOACH-CHAN-BAN-THUOC-HET-LO.md` mục 6).
+
+Luật 24/09 "thuốc gõ tay thì tự thêm vào danh mục (needs_review)" là SAI, bỏ hẳn:
+dòng không có mã thuốc và không khớp tên thuốc có sẵn → 422. Dòng MỚI hoặc dòng
+ĐỔI sang thuốc đang hết (số còn bán được = `thuoc.het_hang.con_ban_duoc`) → 422 kèm
+tên thuốc. Dòng đã kê từ trước giữ nguyên thuốc thì vẫn lưu được (sửa đơn cũ).
+Kê nhiều hơn số còn: vẫn lưu — quầy khoá dòng và nói "Chỉ còn N" (cách A).
+
+Vật tư MIỄN (tồn âm được phép, Quang chốt).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import asyncpg
+
+from clinicai.api.exceptions import ValidationError
+from clinicai.services.don_vi_thuoc import BangDonVi, QuyDoiDong, doc_bang
+from clinicai.services.thuoc.het_hang import (
+    TonThuoc,
+    con_ban_duoc,
+    doc_hang_ban_duoc,
+    ly_do_thieu,
+)
+from clinicai.services.vat_tu_trung_ma import thuoc_la_vat_tu
+
+HET_KHI_KE = "đang hết ở quầy và kho"
+
+
+async def tim_thuoc_danh_muc(
+    conn: asyncpg.Connection, clinic_id: str, ten: str | None
+) -> str:
+    """Mã thuốc theo TÊN trùng khít (bỏ hoa/thường và mọi dấu cách — "Dunium/
+    Fetogard" khớp "Dunium/ Fetogard"). Không có → 422, KHÔNG tự thêm danh mục."""
+    chu = " ".join((ten or "").split())
+    co = (
+        await conn.fetchval(
+            "SELECT id::text FROM public.drug_catalog WHERE clinic_id = $1::uuid"
+            " AND is_active"
+            " AND (regexp_replace(lower(name_raw), '\\s', '', 'g')"
+            "      = regexp_replace(lower($2), '\\s', '', 'g')"
+            "   OR regexp_replace(lower(name_base), '\\s', '', 'g')"
+            "      = regexp_replace(lower($2), '\\s', '', 'g'))"
+            " ORDER BY created_at, id LIMIT 1",
+            clinic_id,
+            chu,
+        )
+        if chu
+        else None
+    )
+    if co is None:
+        raise ValidationError(
+            f"“{chu or 'Dòng thuốc trống'}” không có trong danh mục thuốc — chọn "
+            "thuốc từ danh sách (chỉ thuốc đang có ở quầy / kho)."
+        )
+    return str(co)
+
+
+async def chan_ke_het_hang(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    *,
+    visit_id: Any,
+    thuoc: str,
+    quantity: str | None,
+    ten: str | None = None,
+) -> None:
+    """422 nếu thuốc `thuoc` (theo đơn vị ghi trong `quantity`, "2 hộp") đang hết
+    ở quầy + kho của cơ sở lượt. Gọi cho dòng MỚI / dòng ĐỔI thuốc."""
+    if await thuoc_la_vat_tu(conn, clinic_id, [thuoc]):
+        return
+    r = await conn.fetchrow(
+        "SELECT public.co_so_cua_luot($1::uuid, $2::uuid)::text AS co_so,"
+        "       public.don_vi_tu_van_ban($3) AS dv,"
+        "       (SELECT coalesce(name_base, name_raw) FROM public.drug_catalog"
+        "         WHERE id = $4::uuid AND clinic_id = $1::uuid) AS ten",
+        clinic_id,
+        str(visit_id),
+        quantity,
+        thuoc,
+    )
+    b = (await doc_bang(conn, clinic_id, [thuoc])).get(thuoc, BangDonVi())
+    dv = b.don_vi_dong(r["dv"])
+    doi = QuyDoiDong(don_vi=dv, he_so_dong=b.he_so(dv), bang=b)
+    ton = (await doc_hang_ban_duoc(conn, clinic_id, [(r["co_so"], thuoc)])).get(
+        (str(r["co_so"]), thuoc), TonThuoc()
+    )
+    con = con_ban_duoc(ton, doi)
+    if con <= 0:
+        raise ValidationError(
+            f"“{r['ten'] or ten or 'Thuốc này'}”: "
+            f"{ly_do_thieu(ton, doi, con, het=HET_KHI_KE)} — không kê được. Chọn "
+            "thuốc khác, hoặc nhờ kho nhập lô / chuyển kho → quầy."
+        )
+
+
+async def chan_ke_dong_quay(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    visit_id: Any,
+    *,
+    pid: str | None,
+    thuoc: str,
+    quantity: str | None,
+) -> None:
+    """Quầy "lấy thêm thuốc": dòng mới (`pid` rỗng) hoặc dòng đổi sang thuốc khác
+    phải đang có hàng. Dòng giữ nguyên thuốc thì không xét."""
+    cu = (
+        await conn.fetchval(
+            "SELECT drug_catalog_id::text FROM public.prescription"
+            " WHERE id = $1::uuid AND clinic_id = $2::uuid",
+            pid,
+            clinic_id,
+        )
+        if pid
+        else None
+    )
+    if cu != thuoc:
+        await chan_ke_het_hang(
+            conn, clinic_id, visit_id=visit_id, thuoc=thuoc, quantity=quantity
+        )
+
+
+__all__ = [
+    "HET_KHI_KE",
+    "chan_ke_dong_quay",
+    "chan_ke_het_hang",
+    "tim_thuoc_danh_muc",
+]

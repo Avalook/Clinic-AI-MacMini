@@ -50,6 +50,7 @@ from clinicai.services.clinical_prescription_service import (
 from clinicai.services.thu_ky_bac_si import bac_si_cua_thu_ky, kiem_thu_ky_duoc_lam
 from clinicai.services.thuoc.cach_dung import doc_ct
 from clinicai.services.thuoc.cach_dung_db import ct_json
+from clinicai.services.thuoc.ke_con_hang import chan_ke_het_hang, tim_thuoc_danh_muc
 
 LY_DO_NHA_PHAN_LO = "Bác sĩ đính chính đơn"
 LY_DO_TOI_THIEU = 5
@@ -481,7 +482,9 @@ async def ap_dung_don_da_ky(
             _chu(item.get("caution")),
         )
     for old, item in kh.sua_thuoc:
-        catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=item)
+        catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=item,
+                                   visit_id=visit_id,
+                                   thuoc_cu=old["drug_catalog_id"])  # fmt: skip
         catalog_name = await _ten_thuoc_catalog(
             conn,
             clinic_id=clinic_id,
@@ -523,6 +526,7 @@ async def ap_dung_don_da_ky(
             created_by=created_by,
             lan=lan,
             row_id=new_id,
+            thuoc_cu=old["drug_catalog_id"],
         )
         await conn.execute(
             "UPDATE prescription SET removed_in_correction_id = $3::uuid,"
@@ -718,7 +722,9 @@ async def luu_don_chua_ky(
         )
     for r, m in kh.sua_thuoc:
         # Mức A: chưa ai làm gì ngoài xác định thuốc kho — đổi thuốc thì làm lại.
-        catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=m)
+        catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=m,
+                                   visit_id=visit_id,
+                                   thuoc_cu=r["drug_catalog_id"])  # fmt: skip
         catalog_name = await _ten_thuoc_catalog(
             conn,
             clinic_id=clinic_id,
@@ -773,6 +779,7 @@ async def luu_don_chua_ky(
             item=m,
             created_by=created_by,
             lan=lan,
+            thuoc_cu=r["drug_catalog_id"],
         )
         await conn.execute(
             "UPDATE prescription SET removed_in_correction_id = $3::uuid,"
@@ -839,49 +846,32 @@ async def luu_don_chua_ky(
 
 
 async def _ma_kho(
-    conn: asyncpg.Connection, *, clinic_id: str | None, item: dict[str, Any]
+    conn: asyncpg.Connection,
+    *,
+    clinic_id: str | None,
+    item: dict[str, Any],
+    visit_id: Any,
+    thuoc_cu: Any = None,
 ) -> str | None:
-    """Mã thuốc KHO của một dòng đơn — không bao giờ để "chưa gắn kho".
-
-    Tuyền 24/09/2026: "kho thuốc chỉ tập trung 1 kho, thuốc quy chuẩn về, đừng
-    đẻ cái kiểu chưa gắn kho". Màn gửi mã thì dùng mã. Không có mã (thuốc mẫu
-    của phiếu chưa có dòng ghép, hay tên gõ tay) → tìm theo TÊN trùng khít
-    trong danh mục; vẫn không có → THÊM vào danh mục kho, đánh dấu cần soát
-    (`needs_review`) để dược sĩ nhập giá. Một kho, một danh mục.
-    """
-    ma = _chu(item.get("drug_catalog_id"))
-    if ma is not None or clinic_id is None:
-        return ma
-    ten = " ".join((_chu(item.get("drug_name")) or "").split())
-    if not ten:
-        return None
-    co = await conn.fetchval(
-        "SELECT id::text FROM public.drug_catalog WHERE clinic_id = $1::uuid"
-        " AND is_active"
-        # Bỏ qua hoa/thường và MỌI dấu cách — "Dunium/Fetogard" trên phiếu
-        # phải khớp "Dunium/ Fetogard" của kho, không đẻ thêm dòng (25/09).
-        " AND (regexp_replace(lower(name_raw), '\\s', '', 'g')"
-        "      = regexp_replace(lower($2), '\\s', '', 'g')"
-        "   OR regexp_replace(lower(name_base), '\\s', '', 'g')"
-        "      = regexp_replace(lower($2), '\\s', '', 'g'))"
-        " ORDER BY created_at, id LIMIT 1",
-        clinic_id,
-        ten,
+    """Mã thuốc KHO của một dòng đơn — chỉ thuốc CÓ trong danh mục (Tuyền 30/11:
+    luật 24/09 tự thêm danh mục là sai). Màn gửi mã thì dùng mã; không thì tìm theo
+    TÊN; không có → 422. Dòng mới / ĐỔI thuốc (khác `thuoc_cu`) mà thuốc đang hết ở
+    quầy + kho → 422 (`thuoc.ke_con_hang`). Dòng giữ thuốc cũ thì không xét."""
+    if clinic_id is None:  # bài kiểm SQL trên bảng tạm, không có danh mục thật
+        return _chu(item.get("drug_catalog_id"))
+    ma = _chu(item.get("drug_catalog_id")) or await tim_thuoc_danh_muc(
+        conn, clinic_id, _chu(item.get("drug_name"))
     )
-    if co is not None:
-        return str(co)
-    # Chỉ thêm khi phòng khám có thật (bài kiểm SQL dùng mã phòng khám giả
-    # trên bảng tạm — không có thì giữ như cũ: dòng chưa gắn mã).
-    moi = await conn.fetchval(
-        "INSERT INTO public.drug_catalog (clinic_id, name_raw, name_base, needs_review)"
-        " SELECT $1::uuid, $2, $2, true"
-        " WHERE EXISTS (SELECT 1 FROM public.clinic WHERE id = $1::uuid)"
-        " ON CONFLICT (clinic_id, name_raw) DO UPDATE SET is_active = true"
-        " RETURNING id::text",
-        clinic_id,
-        ten,
-    )
-    return str(moi) if moi else None
+    if ma != _chu(thuoc_cu):
+        await chan_ke_het_hang(
+            conn,
+            clinic_id,
+            visit_id=visit_id,
+            thuoc=ma,
+            quantity=_chu(item.get("quantity")),
+            ten=_chu(item.get("drug_name")),
+        )
+    return ma
 
 
 async def _ten_thuoc_catalog(
@@ -920,13 +910,15 @@ async def _chen(
     created_by: str | None,
     lan: str | None,
     row_id: str | None = None,
+    thuoc_cu: Any = None,
 ) -> Any:
     # Dòng THAY THẾ của lần đính chính bắt đầu không thuốc kho (trigger
     # prescription_dinh_chinh_guard) — KHÔNG chép `drug_catalog_id` của form (từng
     # nổ 500 khi sửa số lượng thuốc đã thu). Chỉ tự gắn thuốc kho cho dòng thường.
-    catalog_id = (
-        await _ma_kho(conn, clinic_id=clinic_id, item=item) if lan is None else None
+    ma = await _ma_kho(
+        conn, clinic_id=clinic_id, item=item, visit_id=visit_id, thuoc_cu=thuoc_cu
     )
+    catalog_id = ma if lan is None else None
     catalog_name = await _ten_thuoc_catalog(
         conn,
         clinic_id=clinic_id,

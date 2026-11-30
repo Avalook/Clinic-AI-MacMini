@@ -49,6 +49,7 @@ from clinicai.services.don_vi_thuoc import BangDonVi, chuan, doc_bang
 from clinicai.services.payment_access_service import head_money_grant
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.thuoc.gia_dong import don_vi_ke_mac_dinh, dong_chan, gia_cac_dong
+from clinicai.services.thuoc.ke_con_hang import chan_ke_dong_quay
 
 QUYEN = "payment.medicine.collect"
 BAC_SI = "BAC_SI"
@@ -143,8 +144,7 @@ class QuayThuocService:
                         theo_dv.thanh_tien(r["quantity_num"] if mua is None else mua)
                     ),
                     "gia_goi_y_con": theo_dv.gia_goi_y_con,
-                    # Đơn vị chọn được của thuốc (gốc trước) + vì sao đơn vị đang
-                    # chọn chưa ổn. Máy chủ quyết, màn chỉ vẽ.
+                    # Đơn vị chọn được (gốc trước) + vì sao đơn vị đang chọn chưa ổn.
                     "don_vi_chon": b.lua_chon(),
                     "van_de_don_vi": theo_dv.van_de or theo_dv.canh_bao,
                     "chua_khai_don_vi": bool(r["drug_catalog_id"]) and not b.co_goc,
@@ -188,8 +188,7 @@ class QuayThuocService:
                 "hanh_dong": hanh_dong,
                 "nguon": nguon,
                 "so_luong": so_luong,
-                # Nhật ký vận hành (không phải dòng thời gian khách): có tên thuốc
-                # để Tuyền đối chiếu "ai điền / sửa dòng nào, từ bao nhiêu".
+                # Nhật ký vận hành: tên thuốc để đối chiếu ai sửa dòng nào, từ số nào.
                 "so_luong_cu": so_luong_cu,
                 "ten_thuoc": ten_thuoc,
             },
@@ -505,9 +504,8 @@ class QuayThuocService:
         """Lưu các dòng "lấy thêm thuốc" của quầy: dòng mới thì thêm, dòng quầy đã
         có (kèm ``id``) thì sửa. Không xoá dòng nào — bỏ thì bỏ tick (``chon``).
 
-        Mỗi dòng: ``drug_catalog_id`` (bắt buộc — không có giá thì không thu được),
-        ``quantity`` ("10 viên"), ``dosage``, ``caution``. ``conn``: chạy trong
-        giao dịch của người gọi ("Bán theo đơn này" — nối đơn + thêm dòng một lần).
+        Mỗi dòng: ``drug_catalog_id`` (bắt buộc, đang có hàng), ``quantity``,
+        ``dosage``, ``caution``. ``conn``: giao dịch của người gọi ("Bán theo đơn này").
         """
         if not isinstance(dong, list) or len(dong) > 50:
             raise ValidationError("Danh sách thuốc thêm không hợp lệ.")
@@ -563,6 +561,8 @@ class QuayThuocService:
                 ):
                     raise ValidationError(f"“{ten}”: ghi số lượng (vd “10 viên”).")
                 pid = _chu(d.get("id"), 64)
+                await chan_ke_dong_quay(conn, cid, visit_id, pid=pid, thuoc=catalog,
+                                        quantity=so_luong)  # fmt: skip
                 if pid:
                     cu = await conn.fetchrow(
                         "SELECT nguon, drug_catalog_id::text AS c, quantity,"
