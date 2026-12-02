@@ -24,6 +24,7 @@ import pytest
 from clinicai.services.bill_service import tong_giam_duoc
 from clinicai.services.don_thuoc_quoc_gia.anh_xa import doc_goi_don
 from clinicai.services.quay_thuoc_service import QuayThuocService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_nhieu_don_vi_ban_db import (
     _giao,
@@ -148,18 +149,18 @@ async def test_trong_don_vi_co_co_me_la_hop_o_hoa_don_quay_kho_quoc_gia(
 async def test_cho_gan_lo_cua_dong_trong_tinh_theo_me_khi_giao_dong_khac(
     q: Quay,
 ) -> None:
-    """Dòng trống (= 1 hộp = 30 gói) đã giao khi kho hết → chờ gán 30 gói. Lô về 40
-    gói, giao dòng 20 gói: chỉ trừ được 10 (30 gói đã rời kệ), không trừ đủ 20."""
+    """Dòng trống (= 1 hộp = 30 gói) là NỢ CŨ chờ gán 30 gói (giao không lô trước
+    30/11). Lô về 40 gói: dòng 20 gói chỉ còn 10 gói bán được (30 gói đã rời kệ) —
+    từ 30/11 dòng ấy KHOÁ "Chỉ còn 10 gói", không giao thiếu rồi ghi nợ thêm."""
     drug = await _thuoc_goi(q)
     await _dat_me(q, drug, "hộp")
     rx_trong = await _ke(q, drug, "1")
     rx_goi = await _ke(q, drug, "20 gói")
-    await _thu(q)
-    await _giao(q, rx_trong, 1)
+    await tao_no_cu(q.pool, prescription_id=rx_trong, so=1, staff_id=q.duoc_si.staff_id)
     lo = await _lo(q, drug, 40)
-    kq = await _giao(q, rx_goi, 20)
-    assert await _ton(q, lo) == 30, "chờ gán 30 gói của dòng trống được tính"
-    assert kq["chua_tru_kho"] == 10
+    khoa = {d.source_id: d.ly_do_khoa for d in (await _hd(q)).dong_khoa}
+    assert (khoa.get(rx_goi) or "").startswith("Chỉ còn 10 gói"), khoa
+    assert await _ton(q, lo) == 40
 
 
 async def test_sql_he_so_don_vi_chu_rong_theo_co_me(q: Quay) -> None:
@@ -173,6 +174,7 @@ async def test_sql_he_so_don_vi_chu_rong_theo_co_me(q: Quay) -> None:
 async def test_quay_dien_so_dong_trong_ghi_don_vi_me(q: Quay) -> None:
     drug = await _thuoc_goi(q)
     await _dat_me(q, drug, "hộp")
+    await _lo(q, drug, 100)  # 30/11: chỉ bán thuốc có lô
     rx = await _ke(q, drug, "")
     await QuayThuocService(q.pool).doi_so_luong(
         prescription_id=rx, so_luong=1, identity=q.thu_ngan
@@ -219,6 +221,8 @@ async def test_giam_gia_hoa_don_hon_hop_chi_dong_chan_nhan_giam_thu_duoc(
     khớp nếu nhận giảm → không chia giảm vào dòng đó; dòng giá chẵn nhận hết."""
     ecanix = await _ecanix(q)
     goi = await _thuoc_goi(q)
+    await _lo(q, ecanix, 120, don_vi="viên")  # 30/11: chỉ bán thuốc có lô
+    await _lo(q, goi, 100)
     rx_le = await _ke(q, ecanix, "10 viên")
     rx_chan = await _ke(q, goi, "2")
     hd = await _hd(q)
@@ -257,6 +261,7 @@ async def test_hai_bang_gia_lech_quay_cung_khong_hien_gia_nhu_hoa_don(q: Quay) -
         f"T-{uuid.uuid4().hex[:8]}",
         ten,
     )
+    await _lo(q, drug, 100)  # có hàng — chỉ còn vấn đề giá
     rx = await _ke(q, drug, "2")
     hd = await _hd(q)
     assert not hd.thu_duoc and any("mâu thuẫn" in v for v in hd.van_de)
@@ -267,9 +272,14 @@ async def test_hai_bang_gia_lech_quay_cung_khong_hien_gia_nhu_hoa_don(q: Quay) -
 async def test_don_vi_chua_khai_giu_canh_bao_cu(q: Quay) -> None:
     drug = await _thuoc_goi(q)
     await _dat_me(q, drug, "hộp")
+    await _lo(q, drug, 100)
     await _ke(q, drug, "2 lọ")
     hd = await _hd(q)
-    assert hd.dong[0].don_gia == 85_000, "đơn vị lạ: giá gốc như cũ"
+    # 30/11: "lọ" không đổi được ra lô gói → không trừ kho được → dòng KHOÁ và nói
+    # việc phải làm; giá hiển thị + cảnh báo cũ giữ nguyên.
+    (d,) = hd.dong_khoa
+    assert d.don_gia == 85_000, "đơn vị lạ: giá gốc như cũ"
+    assert "“lọ”" in (d.ly_do_khoa or "")
     assert any("“lọ” chưa khai ở Danh mục" in c for c in hd.canh_bao)
 
 

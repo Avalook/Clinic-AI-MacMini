@@ -19,6 +19,7 @@ from clinicai.core.clock import hom_nay_vn
 from clinicai.services import theo_doi_thuoc_service as theo_doi
 from clinicai.services.kiem_ke_ca_service import giao_chua_gan_lo_theo_don_vi
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_kho_quay_db import (  # noqa: F401
     Co,
     _bat,
@@ -86,7 +87,8 @@ async def test_cho_gan_lo_ban_hop_quy_ve_don_vi_dem(q: Quay) -> None:
     drug = await _thuoc_goi(q)
     rx = await _ban(q, drug, "1 hộp")
     await _thu(q)
-    await _giao(q, rx, 1)
+    # Nợ cũ (trước 30/11): 1 hộp đã giao chưa gắn lô — nay không đường nào tạo mới.
+    await tao_no_cu(q.pool, prescription_id=rx, so=1, staff_id=q.duoc_si.staff_id)
 
     async with q.pool.acquire() as conn:
         cho = await giao_chua_gan_lo_theo_don_vi(
@@ -114,19 +116,23 @@ async def test_ban_hop_quay_thieu_gan_lo_tu_kho_va_cau_bao_de_doc(co: Co) -> Non
         )
         return str(kq["drug_batch_id"])
 
-    # Quầy thiếu thì máy lấy tiếp ở kho (16/11/2026). Bài này kiểm đường GÁN LÔ từ
-    # kho theo quy đổi, nên lúc giao kho trống (cả hai không đủ → chờ gán), hàng kho
-    # về sau, cùng số lô.
+    # Bài này kiểm đường GÁN LÔ từ kho theo quy đổi cho NỢ CŨ: 29 gói đã giao từ
+    # quầy, 1 gói cuối giao trước 30/11 mà chưa gắn lô; hàng kho cùng số lô.
     lo_kho = await nhap(29)
     await _chuyen(co, lo_kho, 29, ly_do=None)
     rx = await _ban(co.q, drug, "1 hộp")
-    await _thu(co.q)
-
-    kq = await svc.cap_phat(
-        identity=co.ds, prescription_id=rx, drug_batch_id=None, so_luong=1
-    )
-    assert "1 gói quầy và kho không đủ" in kq["tom_tat"]
     assert await nhap(30) == lo_kho
+    await _thu(co.q)
+    await svc.cap_phat(
+        identity=co.ds,
+        prescription_id=rx,
+        drug_batch_id=None,
+        so_luong=29,
+        don_vi_giao="gói",
+    )
+    await tao_no_cu(
+        co.q.pool, prescription_id=rx, so=Decimal("0.033333"), staff_id=co.ds.staff_id
+    )
 
     td = await theo_doi.theo_doi_thuoc(co.q.pool, identity=co.ds, thuoc=drug)
     goi = next(x for x in td["dang_o_dau"]["tong"] if x["don_vi"] == "gói")

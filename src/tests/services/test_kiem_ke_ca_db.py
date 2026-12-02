@@ -34,6 +34,7 @@ from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.bao_cao_cuoi_ngay_service import BaoCaoCuoiNgayService
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_kho_quay_db import Co, _nhap_kho, co  # noqa: F401
 from tests.services.test_tien_thuoc_cp1_db import Quay, q  # noqa: F401
@@ -351,11 +352,9 @@ async def test_giao_chua_gan_lo_tach_khoi_lech_gan_sau_khong_tru_hai_lan(
     co: Co,
 ) -> None:
     rx, drug = await _dong_da_xac_dinh(co.q, 10)
-    await _thu(co.q)
     svc = PharmacyService(co.q.pool)
-    await svc.cap_phat(
-        identity=co.ds, prescription_id=rx, drug_batch_id=None, so_luong=4
-    )  # kho chưa có lô: giao không lô, sổ chưa trừ
+    # NỢ CŨ trước 30/11 (giao không lô, sổ chưa trừ) — kiểm ca vẫn cộng bù N.
+    await tao_no_cu(co.q.pool, prescription_id=rx, so=4, staff_id=co.ds.staff_id)
     lo = await _nhap_kho(co, drug, 10)
     p = await _mo(co)
     await _dem(co, p["id"], **{drug: 6})  # kệ thật còn 6 = sổ 10 − 4 chờ gán
@@ -653,9 +652,9 @@ async def test_bam_ngau_nhien_kiem_ke_ca_40_luot_10_buoc(co: Co, seed: int) -> N
     svc = PharmacyService(pool)
     rx, drug0 = await _dong_da_xac_dinh(co.q, 10)
     thuoc = [drug0, await _thuoc_moi(co.q)]
-    await _thu(co.q)
     for d in thuoc:
         await _nhap_kho(co, d, 30)
+    await _thu(co.q)  # 30/11: chỉ thu được thuốc đang có hàng
     da_dieu_chinh: list[str] = []
     phieu_nhap: str | None = None
     trace: tuple[str, ...] = ()

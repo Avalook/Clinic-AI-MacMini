@@ -28,6 +28,7 @@ from clinicai.services.checkout_service import CheckoutService
 from clinicai.services.doi_tac_service import DoiTacService
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.quay_thu_service import QuayThuService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_doi_tac_tu_thu_db import _nguoi_vai, _viec_da_nhan
 from tests.services.test_lay_mau_doi_tac_db import _nhan_su_doi_tac
 from tests.services.test_luot_kham_service_db import CLINIC
@@ -98,13 +99,12 @@ async def _chuyen_co_so(q: Quay, loc: str) -> Quay:
 
 
 async def _lam_viec(q: Quay, loc: str) -> CoSo:
-    """Thu dịch vụ + thuốc, giao 4/10 viên không lô, mở một lượt bán lẻ."""
+    """Thu dịch vụ + thuốc, NỢ CŨ 4/10 viên giao không lô (trước 30/11 — nay không
+    phát sinh mới), mở một lượt bán lẻ."""
     await _thu_kham(q)
     rx, _drug = await _dong_da_xac_dinh(q, 10)
+    await tao_no_cu(q.pool, prescription_id=rx, so=4, staff_id=q.duoc_si.staff_id)
     await _thu_thuoc(q)
-    await PharmacyService(q.pool).cap_phat(
-        identity=q.duoc_si, prescription_id=rx, drug_batch_id=None, so_luong=4
-    )
     pid = await q.pool.fetchval(
         "INSERT INTO patient (clinic_id, patient_code, full_name, location_id)"
         " VALUES ($1::uuid, $2, 'Khách mua thuốc', $3::uuid)"

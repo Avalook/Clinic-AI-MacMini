@@ -31,6 +31,7 @@ from clinicai.services.payment_service import PaymentService, QuayKhongThuLoaiNa
 from clinicai.services.service_execution_service import ServiceExecutionService
 from clinicai.services.service_routing_service import ServiceRoutingService
 from tests.chay_nguoi_dua_tin import chay_ben_nhan, chay_hanh_trinh
+from tests.lo_thu import cap_lo_conn
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
@@ -236,8 +237,7 @@ async def test_tick_chot_luon_xep_ngay_lam_khi_chua_thu_cuoi_buoi_thu_dung_so(
     assert lt["bat_boi"] is not None and lt["bat_luc"] is not None
     assert lt["bo_tick_duoc"] is True and lt["luu_y_bo"] == CAU_BO_DA_LAM
 
-    # HOÀN TÁC sau khi đã làm (01/10/2026): KHÔNG khoá cứng — bỏ tick được, máy
-    # chủ nói rõ chuyện gì xảy ra; khách vẫn ở quầy, vẫn còn nợ đủ.
+    # HOÀN TÁC sau khi đã làm: KHÔNG khoá cứng — bỏ tick được, khách vẫn nợ đủ.
     kq = await svc.dat(visit_id=visit, bat=False, identity=ca.le_tan)
     assert kq["lam_truoc_thu_sau"] is False and "còn nợ" in kq["ghi_chu"]
     [ev] = await _su_kien(pool, "visit.defer_payment_cleared", visit)
@@ -377,6 +377,7 @@ async def test_quay_thuoc_khong_thay_va_khong_thu_ho_tien_dich_vu(
             CLINIC,
             f"Thuốc thử {_khoa()}",
         )
+        await cap_lo_conn(conn, thuoc)  # 30/11: chỉ bán thuốc có lô
         await conn.execute(
             "INSERT INTO prescription (clinic_id, source_ref, visit_id,"
             " clinic_patient_id, drug_name_raw, quantity, quantity_num, unit,"
@@ -393,8 +394,7 @@ async def test_quay_thuoc_khong_thay_va_khong_thu_ho_tien_dich_vu(
     await LamTruocThuSauService(pool).dat(visit_id=visit, bat=True, identity=ca.le_tan)
     board = CashierBoardService(pool)
 
-    # Quầy THUỐC: chỉ hoá đơn thuốc; không bảng "Làm trước – thu sau" (tiền dịch
-    # vụ), không "còn nợ dịch vụ", không dịch vụ nào.
+    # Quầy THUỐC: chỉ hoá đơn thuốc; không "Làm trước – thu sau", không nợ dịch vụ.
     b = await board.board(identity=ca.thu_ngan, modes=["thuoc"])
     [luot] = [i for i in b["items"] if i["visit_id"] == visit]
     assert luot["lam_truoc"] is None

@@ -17,6 +17,7 @@ from clinicai.services import vat_tu_ban_service as vb
 from clinicai.services.don_vi_thuoc import kiem_doi_don_vi_goc
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_nhieu_don_vi_ban_db import (
     _ban,
     _dong_rx,
@@ -154,9 +155,10 @@ async def test_4_void_sau_hoan_bao_cao_tru_hai_lan(q: Quay) -> None:
 async def test_5_don_vi_viet_tat_kiem_ca_tru_hai_lan(q: Quay) -> None:
     drug = await _luu(q, f"Thuoc {uuid.uuid4().hex[:6]}", gia=1000, don_vi_ban="viên")
     rx = await _ke(q, drug, "10 v")
-    await _thu(q)
-    await _giao(q, rx, 10)  # chưa có lô: vào chờ gán
     await _lo(q, drug, 50, don_vi="viên")
+    await _thu(q)
+    # Nợ cũ (trước 30/11 giao không lô): từ nay chỉ còn dữ liệu cũ, không tạo mới.
+    await tao_no_cu(q.pool, prescription_id=rx, so=10, staff_id=q.duoc_si.staff_id)
     ids = q.duoc_si
     p = await kk.mo_phieu(
         q.pool, identity=ids, ngay=hom_nay_vn().isoformat(), ca="TOI", loai="DOT_XUAT"
@@ -182,13 +184,9 @@ async def test_8_den_ngay_cuc_dai_vat_tu(q: Quay) -> None:
 
 async def test_9_huy_cho_gan_van_chan_doi_goc(q: Quay) -> None:
     drug = await _luu(q, f"Thuoc {uuid.uuid4().hex[:6]}", gia=1000, don_vi_ban="viên")
-    rx = await _ban(q, drug, "5 viên")
-    await _thu(q)
-    await _giao(q, rx, 5)
-    d = await q.pool.fetchval(
-        "SELECT id::text FROM thuoc_giao_chua_gan_lo WHERE prescription_id = $1::uuid",
-        rx,
-    )
+    # Nợ cũ chờ gán (30/11: không còn đường giao không lô — dựng như dữ liệu cũ).
+    rx = await _ke(q, drug, "5 viên")
+    d = await tao_no_cu(q.pool, prescription_id=rx, so=5, staff_id=q.duoc_si.staff_id)
     await PharmacyService(q.pool).huy_dong_cho_gan_lo(identity=q.duoc_si, dong_id=d)
     async with q.pool.acquire() as conn:
         await kiem_doi_don_vi_goc(conn, q.duoc_si, thuoc=drug, goc_moi="gói")

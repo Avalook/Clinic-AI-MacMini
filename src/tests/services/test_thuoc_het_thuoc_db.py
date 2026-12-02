@@ -14,8 +14,8 @@ from clinicai.services.thuoc.het_thuoc import (
     ngay_het_tung_dong,
     tach_so_luong,
 )
-from tests.services.test_phieu_kham_db import _luot, _nguoi, pool  # noqa: F401
-from tests.services.test_thuoc_cach_dung_db import _ecanix, _ngay_luot
+from tests.services.test_phieu_kham_db import _nguoi, pool  # noqa: F401
+from tests.services.test_thuoc_cach_dung_db import _ecanix, _luot, _ngay_luot
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 

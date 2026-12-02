@@ -23,6 +23,7 @@ from clinicai.services.thuoc.go_dong_lech import (
     gia_quay,
     hoan_tac_gan,
 )
+from tests.lo_thu import cap_lo
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import (
     Quay,
@@ -56,7 +57,8 @@ async def _cap_quyen_gia(q: Quay) -> None:
 
 
 async def _thuoc_dv(q: Quay, ten: str, gia: int | None, don_vi: str) -> str:
-    return str(
+    """Thuốc đúng + lô quầy theo đơn vị gốc (30/11: chỉ bán thuốc có lô)."""
+    thuoc = str(
         await q.pool.fetchval(
             "INSERT INTO drug_catalog (clinic_id, name_base, name_raw, unit_price,"
             " don_vi_ban) VALUES ($1::uuid, $2, $2, $3, $4) RETURNING id::text",
@@ -66,12 +68,14 @@ async def _thuoc_dv(q: Quay, ten: str, gia: int | None, don_vi: str) -> str:
             don_vi,
         )
     )
+    await cap_lo(q.pool, thuoc)
+    return thuoc
 
 
 async def _rac(q: Quay) -> tuple[str, str]:
     """Dòng kê 'Pricefil' gắn thuốc rác không giá (như máy tự thêm)."""
     rx = await _don(q, 12, ten=f"Pricefil {q.duoi}")
-    rac = await _thuoc(q, gia=None, ten=f"Pricefil {q.duoi}")
+    rac = await _thuoc(q, gia=None, ten=f"Pricefil {q.duoi}", ton=1000)
     await PharmacyService(q.pool).xac_dinh_thuoc(
         identity=q.duoc_si, prescription_id=rx, drug_catalog_id=rac
     )

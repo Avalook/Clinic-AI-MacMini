@@ -26,6 +26,7 @@ from clinicai.api.identity import StaffIdentity
 from clinicai.services.bill_service import tinh_hoa_don
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.lo_thu import cap_lo
 from tests.services.test_luot_kham_service_db import CLINIC, _nguoi
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
@@ -121,8 +122,7 @@ async def tao_quay(pool: asyncpg.Pool) -> Quay:
 
 
 async def _chi_dinh(q: Quay, ma: str, ten: str) -> str:
-    # Lifecycle v1 Slice 3: chỉ chỉ định khách đã CHỌN mới vào hoá đơn — các
-    # test tiền ở đây kiểm cách tính tiền của dịch vụ khách đã chọn làm.
+    # Chỉ chỉ định khách đã CHỌN mới vào hoá đơn (Lifecycle v1 Slice 3).
     return str(
         await q.pool.fetchval(
             "INSERT INTO service_order (clinic_id, visit_id, consultation_id,"
@@ -141,8 +141,10 @@ async def _chi_dinh(q: Quay, ma: str, ten: str) -> str:
     )
 
 
-async def _thuoc(q: Quay, gia: int | None = 5_000, ten: str | None = None) -> str:
-    return str(
+async def _thuoc(
+    q: Quay, gia: int | None = 5_000, ten: str | None = None, ton: int = 0
+) -> str:
+    thuoc = str(
         await q.pool.fetchval(
             "INSERT INTO drug_catalog (clinic_id, name_base, name_raw, unit_price)"
             " VALUES ($1::uuid, $2, $2, $3) RETURNING id::text",
@@ -151,6 +153,9 @@ async def _thuoc(q: Quay, gia: int | None = 5_000, ten: str | None = None) -> st
             gia,
         )
     )
+    if ton:  # 30/11: chỉ bán thuốc có lô — kèm lô quầy `ton` viên; mặc định như cũ
+        await cap_lo(q.pool, thuoc, so=ton)
+    return thuoc
 
 
 async def _don(q: Quay, so: int = 10, ten: str = "thuoc go tay") -> str:
@@ -240,7 +245,7 @@ async def _phieu(q: Quay, kind: str) -> asyncpg.Record | None:
 async def test_thuoc_10_x_5000_la_50000_va_anh_chup_hoa_don(q: Quay) -> None:
     rx = await _don(q, 10)
     await PharmacyService(q.pool).xac_dinh_thuoc(
-        identity=q.duoc_si, prescription_id=rx, drug_catalog_id=await _thuoc(q)
+        identity=q.duoc_si, prescription_id=rx, drug_catalog_id=await _thuoc(q, ton=100)
     )
     hd = await _hd(q, "thuoc")
     assert hd.tong == 50_000 and hd.thu_duoc
@@ -314,10 +319,8 @@ async def test_dich_vu_doi_tac_tu_thu_khong_cong_vao_tong(q: Quay) -> None:
     await _chi_dinh(q, f"DT-{q.duoi}", f"Đối tác thu {q.duoi}")
     hd = await _hd(q, "dich_vu")
     assert hd.tong == 150_000 + 200_000
-    # Đổi vì Lifecycle v1 Slice 3 (Outstanding Bill): dòng đối tác tự thu không
-    # phải khoản phòng khám thu → không vào hoá đơn, không vào ảnh chụp (trước:
-    # hiện ra nhưng không cộng). 27/09/2026: dòng ấy tách sang `dong_doi_tac`
-    # (quầy hiện "khách trả trực tiếp đối tác — không cộng").
+    # Dòng đối tác tự thu không phải khoản phòng khám: không vào hoá đơn / ảnh chụp,
+    # tách sang `dong_doi_tac` (quầy hiện "khách trả trực tiếp đối tác").
     assert {d.ben_thu for d in hd.dong} == {"CLINIC"}
     assert [d.ben_thu for d in hd.dong_doi_tac] == ["EXTERNAL_PARTNER"]
     await _thu(q, "dich_vu")
@@ -352,7 +355,7 @@ async def test_chua_xac_dinh_thuoc_kho_chua_thu_duoc(q: Quay) -> None:
 async def test_mua_4_tren_10_hoa_don_4(q: Quay) -> None:
     rx = await _don(q, 10)
     await PharmacyService(q.pool).xac_dinh_thuoc(
-        identity=q.duoc_si, prescription_id=rx, drug_catalog_id=await _thuoc(q)
+        identity=q.duoc_si, prescription_id=rx, drug_catalog_id=await _thuoc(q, ton=100)
     )
     await PharmacyService(q.pool).khai_so_luong_mua(
         identity=q.duoc_si, prescription_id=rx, so_luong=4
@@ -383,7 +386,7 @@ async def test_tu_choi_toan_bo_khong_co_khoan_thuoc(q: Quay) -> None:
 
 async def test_hai_bang_gia_mau_thuan_thi_khong_thu(q: Quay) -> None:
     rx = await _don(q, 2)
-    thuoc = await _thuoc(q, gia=5_000)
+    thuoc = await _thuoc(q, gia=5_000, ton=100)
     await q.pool.execute(
         'INSERT INTO service_price (clinic_id, "group", service_code, name,'
         " unit_price) VALUES ($1::uuid, 'thuoc', $2, $3, 6000)",
@@ -426,7 +429,7 @@ async def test_da_thu_thi_khong_sua_dong_thuoc_va_anh_chup_bat_bien(q: Quay) -> 
 async def test_thu_lai_giong_het_khong_ghi_lan_hai(q: Quay) -> None:
     rx = await _don(q, 10)
     await PharmacyService(q.pool).xac_dinh_thuoc(
-        identity=q.duoc_si, prescription_id=rx, drug_catalog_id=await _thuoc(q)
+        identity=q.duoc_si, prescription_id=rx, drug_catalog_id=await _thuoc(q, ton=100)
     )
     rev = (await _hd(q, "thuoc")).revision
     await _thu(q, "thuoc", bill_revision=rev)
@@ -467,8 +470,8 @@ async def test_chua_biet_so_ke_thi_khong_khai_so_mua(q: Quay) -> None:
 
 async def test_doi_thuoc_a_sang_b_cung_gia_thi_revision_doi(q: Quay) -> None:
     rx = await _don(q, 10)
-    a = await _thuoc(q, gia=5_000, ten=f"Thuốc A {q.duoi}")
-    b = await _thuoc(q, gia=5_000, ten=f"Thuốc B {q.duoi}")
+    a = await _thuoc(q, gia=5_000, ten=f"Thuốc A {q.duoi}", ton=100)
+    b = await _thuoc(q, gia=5_000, ten=f"Thuốc B {q.duoi}", ton=100)
     ph = PharmacyService(q.pool)
     await ph.xac_dinh_thuoc(identity=q.duoc_si, prescription_id=rx, drug_catalog_id=a)
     rev_a = (await _hd(q, "thuoc")).revision
@@ -489,9 +492,8 @@ async def _thu_kham(q: Quay) -> str:
 
 
 async def test_da_thu_a_gia_doi_roi_gui_lai_a_van_thanh_cong(q: Quay) -> None:
-    # Đổi vì Lifecycle v1 Slice 3: "gửi lại vì mất phản hồi" nay nhận ra bằng
-    # CÙNG Idempotency-Key (biên nhận trong giao dịch), không bằng so hình chiếu
-    # `payment`. Cùng khoá + cùng nội dung → trả đúng lần thu cũ.
+    # "Gửi lại vì mất phản hồi" nhận ra bằng CÙNG Idempotency-Key (biên nhận trong
+    # giao dịch). Cùng khoá + cùng nội dung → trả đúng lần thu cũ.
     khoa = f"test-{uuid.uuid4().hex}"
     rev_a = (await _hd(q, "dich_vu")).revision
     await _thu(q, "dich_vu", bill_revision=rev_a, key=khoa)
@@ -528,9 +530,8 @@ async def test_da_thu_a_hoa_don_b_cung_tong_khong_duoc_coi_la_da_tra(q: Quay) ->
         f"Y-{q.duoi}",
         f"Dịch vụ Y {q.duoi}",
     )
-    # Đổi vì Lifecycle v1 Slice 3: chỉ định (cùng id) đã được lần thu A phủ —
-    # hoá đơn còn nợ không có nó nữa, nên không có "hoá đơn B" nào để thu và
-    # không thể coi B là đã trả bằng tiền của A: lần thu mới bị từ chối.
+    # Chỉ định (cùng id) đã được lần thu A phủ — không còn "hoá đơn B" để thu,
+    # không coi B là đã trả bằng tiền của A: lần thu mới bị từ chối.
     hd_b = await _hd(q, "dich_vu")
     assert hd_b.dong == []
     with pytest.raises(ValidationError, match="không còn khoản"):
@@ -664,8 +665,7 @@ async def test_dich_vu_doi_tac_chua_biet_gia_chup_la_null(q: Quay) -> None:
         " AND billing_owner = 'EXTERNAL_PARTNER'",
         q.visit_id,
     )
-    # Đổi vì Lifecycle v1 Slice 3: dòng đối tác không vào ảnh chụp lần thu của
-    # phòng khám (trước: chụp với giá NULL).
+    # Dòng đối tác không vào ảnh chụp lần thu của phòng khám.
     assert r is None
     # Dòng phòng khám thu thì DB không nhận thiếu giá.
     with pytest.raises(asyncpg.CheckViolationError):

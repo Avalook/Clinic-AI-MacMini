@@ -717,16 +717,14 @@ class CashierBoardService:
         # dấu hoá đơn mà thu ngân thấy phải là đúng thứ `PaymentService` sẽ tính
         # lại lúc thu — màn không tự cộng nữa (trước: thuốc cộng đơn giá, quên
         # nhân số lượng). Chỉ tính cho khoản CHƯA thu.
-        from clinicai.services.bill_service import (
-            hoa_don_con_no_lo,
-            hoa_don_thuoc_lo,
-        )
+        from clinicai.services.bill_service import hoa_don_con_no_lo
         from clinicai.services.quay_thu_service import PhongQuay
         from clinicai.services.service_routing_service import (
             KHOA_NOI_BO,
             da_tra_cho_vao_phong,
         )
         from clinicai.services.service_selection_service import cho_khach_quyet
+        from clinicai.services.thuoc.hoa_don_thuoc import hoa_don_thuoc_lo
 
         da_thu = {(p["visit_id"], p["kind"]) for p in out["paid"]}
         cho_rows = await self._pool.fetch(

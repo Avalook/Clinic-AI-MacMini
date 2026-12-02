@@ -8,8 +8,9 @@ khách đã mua, trong CÙNG giao dịch với lần thu, qua đúng thân hàm 
 thứ hai.
 
 * Trừ QUẦY trước (FEFO); quầy không đủ → phần còn lại trừ ở KHO (FEFO, chỉ cơ sở
-  đã tách kho), dòng sổ ghi "lấy từ kho"; cả hai thiếu → phần thiếu vào sổ "đã
-  giao, chưa gắn lô". Thu tiền KHÔNG bao giờ bị chặn vì kho.
+  đã tách kho), dòng sổ ghi "lấy từ kho". Cả hai thiếu: dòng ấy đã bị KHOÁ khỏi hoá
+  đơn trước khi thu (`thuoc.hoa_don_thuoc`, Tuyền 30/11) — ở đây chỉ còn lưới an
+  toàn: giao từ chối, dòng vào `bo_qua`, không còn sổ chờ gán lô cho lần giao mới.
 * Khoá MỌI lô có thể giao của MỌI thuốc trong lần thu một lần, id tăng dần, trước
   khi giao từng dòng — khoá theo từng thuốc thì kiểm ca / hoàn tác kiểm kho / lần
   thu khác (khoá nhiều thuốc theo id) khoá chéo được → deadlock.
@@ -39,6 +40,8 @@ logger = structlog.get_logger()
 
 #: Vị trí ghi ở kho lỗi `loi_nhom` khi Postgres từ chối giao một dòng lúc thu.
 VI_TRI_LOI = "tu_giao_khi_thu: giao lúc thu bị Postgres từ chối"
+#: Vị trí ghi khi lần thu đã PAID mà giao bị từ chối (luật 30/11 lẽ ra đã chặn).
+VI_TRI_THU_KHONG_GIAO = "tu_giao_khi_thu: đã thu tiền mà giao bị từ chối"
 _CHUA_GIAO = "Chưa giao được lúc thu — bấm Giao thuốc cho dòng này."
 
 
@@ -52,13 +55,17 @@ class KetQuaTuGiao:
     bo_qua: list[dict[str, str]] = field(default_factory=list)
     #: Lỗi Postgres (deadlock, chốt kho…) — ghi kho lỗi SAU khi giao dịch xong.
     loi_db: list[BaseException] = field(default_factory=list)
+    #: Lần thu đã PAID mà giao bị từ chối (hết hàng…) — ghi kho lỗi riêng.
+    da_thu_khong_giao: list[BaseException] = field(default_factory=list)
 
 
 async def ghi_loi_tu_giao(pool: asyncpg.Pool | None, kq: KetQuaTuGiao) -> None:
-    """Ghi các lỗi Postgres của lần tự giao vào kho lỗi. Gọi NGOÀI giao dịch của
-    lần thu (kho lỗi có pool riêng, trần 0,5 giây, không bao giờ ném)."""
+    """Ghi lỗi của lần tự giao vào kho lỗi. Gọi NGOÀI giao dịch của lần thu (kho
+    lỗi có pool riêng, trần 0,5 giây, không bao giờ ném)."""
     for loi in kq.loi_db:
         await ghi_loi(pool, nguon="api", vi_tri=VI_TRI_LOI, exc=loi)
+    for loi in kq.da_thu_khong_giao:
+        await ghi_loi(pool, nguon="api", vi_tri=VI_TRI_THU_KHONG_GIAO, exc=loi)
 
 
 async def tu_giao_khi_thu(
@@ -70,7 +77,8 @@ async def tu_giao_khi_thu(
     """Giao phần đã mua mà chưa giao của mọi dòng thuốc trong lần thu `cycle_id`.
 
     Người gọi đang giữ giao dịch của lần thu (lượt đã khoá) và lần thu đã PAID."""
-    from clinicai.services.pharmacy_service import PharmacyService, khoa_lo_de_giao
+    from clinicai.services.pharmacy_service import PharmacyService
+    from clinicai.services.thuoc.het_hang import khoa_lo_de_giao
 
     kq = KetQuaTuGiao()
     # Công tắc tắt khẩn (đổi biến môi trường, không cần deploy). Mặc định BẬT.
@@ -99,7 +107,7 @@ async def tu_giao_khi_thu(
     # Khoá một lần mọi lô của mọi thuốc (id tăng dần) — giữ tới hết giao dịch thu.
     # Savepoint riêng: bên khác khoá ngược thứ tự mà Postgres huỷ phía mình
     # (deadlock) thì lần thu vẫn xong, mọi dòng ghi "bỏ qua" + kho lỗi.
-    co_so = dong[0]["co_so"] or identity.location_id
+    co_so = dong[0]["co_so"]  # cơ sở của lượt — cùng luật với hoá đơn (30/11)
     try:
         async with conn.transaction():
             await khoa_lo_de_giao(
@@ -131,8 +139,11 @@ async def tu_giao_khi_thu(
                 )
             kq.da_giao += 1
         except (ConflictError, ValidationError, NotFoundError) as exc:
+            # 30/11: dòng thiếu hàng đã bị khoá khỏi hoá đơn trước khi thu — tới đây
+            # là ĐÃ THU TIỀN mà không giao được. Kêu to: vào kho lỗi `loi_nhom`.
             kq.bo_qua.append({"prescription_id": d["rx"], "ly_do": str(exc)[:200]})
-            logger.info(
+            kq.da_thu_khong_giao.append(exc)
+            logger.warning(
                 "tu_giao_khi_thu_bo_qua",
                 prescription_id=d["rx"],
                 payment_cycle_id=cycle_id,

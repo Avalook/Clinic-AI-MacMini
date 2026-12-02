@@ -40,9 +40,12 @@ pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
 
 async def _khong_hen(q: Quay, *, kham_xong: bool) -> None:
-    """Biến lượt của fixture thành lượt KHÔNG lịch hẹn."""
+    """Biến lượt của fixture thành lượt KHÔNG lịch hẹn. Lượt vãng lai vẫn có cơ sở
+    (30/11: không rõ cơ sở thì không biết lấy thuốc ở kho nào → dòng khoá)."""
     await q.pool.execute(
-        "UPDATE visit SET appointment_id = NULL,"
+        "UPDATE visit SET location_id = coalesce(location_id, (SELECT a.location_id"
+        " FROM appointment a WHERE a.id = visit.appointment_id)),"
+        " appointment_id = NULL,"
         " exam_completed_at = CASE WHEN $2 THEN now() END"
         " WHERE visit_id = $1::uuid",
         q.visit_id,

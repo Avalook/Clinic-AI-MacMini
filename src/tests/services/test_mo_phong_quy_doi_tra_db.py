@@ -219,9 +219,9 @@ async def test_nhap_quy_doi_va_xu_ly_thuoc_tra_bam_ngau_nhien(
     thuoc = [drug0, await _thuoc_moi(co.q)]
     for d in thuoc:  # gốc viên; nhập chỉ theo đơn vị đã khai (PR C) → khai hộp, vỉ
         await dat_goc_va_khai(pool, d, "viên", {"hộp": 10, "vỉ": 10})
-    await _thu(co.q)
     kho_dau = [await _nhap_kho(co, d, 30) for d in thuoc]
     await _chuyen(co, kho_dau[0], 14)
+    await _thu(co.q)  # 30/11: thu sau khi có lô — chỉ bán thuốc có hàng
     nho = {(d, dv): D(10) for d in thuoc for dv in ("hộp", "vỉ")}
     ghi: Counter[str] = Counter()
     tu_choi: Counter[str] = Counter()

@@ -17,9 +17,9 @@ from clinicai.services.bill_service import (
     HoaDon,
     hoa_don_con_no,
     hoa_don_con_no_lo,
-    hoa_don_thuoc_lo,
     tinh_hoa_don,
 )
+from clinicai.services.thuoc.hoa_don_thuoc import hoa_don_thuoc_lo
 from tests.services.test_quay_thu_mot_hoa_don_db import _kich_ban
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]

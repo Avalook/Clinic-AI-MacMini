@@ -49,7 +49,7 @@ async def _don_trong_so_luong(
     q: Quay, *, don_vi_kho: str | None = "viên"
 ) -> tuple[str, str]:
     """Dòng bác sĩ kê KHÔNG ghi số lượng (cũng không đơn vị), đã gắn thuốc kho."""
-    drug = await _thuoc(q)
+    drug = await _thuoc(q, ton=1000)  # 30/11: chỉ bán thuốc có lô
     if don_vi_kho:
         await q.pool.execute(
             "UPDATE drug_catalog SET don_vi_ban = $2 WHERE id = $1::uuid",
@@ -173,7 +173,7 @@ async def test_quay_sua_lai_so_minh_dien_khong_tran(q: Quay) -> None:
 
 async def _dong_co_so(q: Quay, so: int = 10) -> str:
     rx = await _don(q, so)
-    drug = await _thuoc(q)
+    drug = await _thuoc(q, ton=1000)  # 30/11: chỉ bán thuốc có lô
     await PharmacyService(q.pool).xac_dinh_thuoc(
         identity=q.duoc_si, prescription_id=rx, drug_catalog_id=drug
     )
@@ -294,7 +294,7 @@ async def test_con_dong_trong_thi_khong_thu_dong_khac_van_vao_tong(
 ) -> None:
     rx_trong, _ = await _don_trong_so_luong(q)
     rx_co = await _don(q, 4)
-    drug = await _thuoc(q, ten=f"Thuốc có số {q.duoi}")
+    drug = await _thuoc(q, ten=f"Thuốc có số {q.duoi}", ton=1000)
     await PharmacyService(q.pool).xac_dinh_thuoc(
         identity=q.duoc_si, prescription_id=rx_co, drug_catalog_id=drug
     )
@@ -317,7 +317,7 @@ async def test_bo_tick_dong_trong_so_luong_khong_can_nhap_so_va_tich_lai_duoc(
     Tích lại thì dòng về đúng trạng thái "chưa có số lượng" (hoàn tác được)."""
     rx_trong, _ = await _don_trong_so_luong(q)
     rx_co = await _don(q, 4)
-    drug = await _thuoc(q, ten=f"Thuốc có số {q.duoi}")
+    drug = await _thuoc(q, ten=f"Thuốc có số {q.duoi}", ton=1000)
     await PharmacyService(q.pool).xac_dinh_thuoc(
         identity=q.duoc_si, prescription_id=rx_co, drug_catalog_id=drug
     )

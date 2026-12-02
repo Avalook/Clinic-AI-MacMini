@@ -137,8 +137,8 @@ async def test_equal_units_keep_stock_and_prescription_quantity_in_same_unit(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method", ["_giao_khong_lo", "_cap_phat_cu"])
-async def test_giao_vuot_ke_trong_so_mua_duoc_phep(method: str) -> None:
+async def test_giao_vuot_ke_trong_so_mua_duoc_phep() -> None:
+    # `_giao_khong_lo` đã xoá 30/11 (không còn giao không lô) — còn đường giao có lô.
     conn = connection("hộp", "hộp")
     conn.fetchrow = AsyncMock(
         side_effect=[
@@ -152,15 +152,13 @@ async def test_giao_vuot_ke_trong_so_mua_duoc_phep(method: str) -> None:
             },
             {"dispensed_qty": Decimal(3), "dispense_status": "CAP_DU"},
         ]
-        if method == "_cap_phat_cu"
-        else [{"dispensed_qty": Decimal(3), "dispense_status": "CAP_DU"}]
     )
-    kwargs = {"drug_batch_id": "b1"} if method == "_cap_phat_cu" else {}
-    result = await getattr(service(conn), method)(
+    result = await service(conn)._cap_phat_cu(
         conn,
         identity=identity(),
         prescription_id="p1",
         luong=Decimal(3),
+        drug_batch_id="b1",
         don={
             "quantity_num": Decimal(2),
             "purchased_qty": Decimal(3),
@@ -170,13 +168,12 @@ async def test_giao_vuot_ke_trong_so_mua_duoc_phep(method: str) -> None:
             "drug_name_raw": "Thuốc",
             "drug_catalog_id": "d1",
         },
-        **kwargs,
     )
     assert result["dispensed_qty"] == 3
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method", ["_giao_khong_lo", "_cap_phat_cu"])
+@pytest.mark.parametrize("method", ["_giao_tu_chon_lo", "_cap_phat_cu"])
 async def test_khong_giao_vuot_so_mua_du_ke_cao_hon(method: str) -> None:
     conn = connection("hộp", "hộp")
     kwargs = {"drug_batch_id": "b1"} if method == "_cap_phat_cu" else {}

@@ -11,8 +11,9 @@ thao tác đủ loại, rồi sau mỗi bước:
   R3  Tồn theo ca (chỉ quầy) = đáp án độc lập (có tính CHUYỂN vào/ra);
   R4  Thẻ kho: tồn sau của dòng mới nhất = tồn hiện tại; tồn theo đơn vị khớp;
   R5  "Giao chưa gắn lô" của báo cáo = cộng các lần giao chưa gắn lô;
-  R6  Giao không chỉ định lô: máy tự chọn lô, chỉ được ghi DISPENSE âm của đơn đó;
-  R7  Số đã giao của đơn = số trừ ở lô + số chờ gán lô (không mất, không đếm hai lần).
+  R6  Giao không chỉ định lô: máy tự chọn lô, thiếu thì từ chối (30/11) — chỉ được
+      ghi DISPENSE âm của đơn đó, không bao giờ thêm nợ chờ gán;
+  R7  Số đã giao của đơn = số trừ ở lô + số chờ gán lô (nợ cũ dựng sẵn đầu hạt).
 
 Cuối mỗi hạt: kiểm kê ca đủ vòng (mở → đếm → chốt → điều chỉnh → hoàn tác):
 lệch = đếm − tồn máy, điều chỉnh đưa tồn QUẦY về số đếm, hoàn tác trả đúng tồn cũ.
@@ -33,15 +34,12 @@ from typing import Any
 
 import pytest
 
-from clinicai.api.exceptions import (
-    ConflictError,
-    NotFoundError,
-    ValidationError,
-)
+from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationError
 from clinicai.core.clock import CLINIC_TZ, hom_nay_vn
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_doi_chieu_kho_thuoc_db import khop
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_kho_quay_db import (
@@ -64,18 +62,13 @@ pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
 @pytest.fixture(autouse=True)
 def _khong_tu_giao_khi_thu(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Bài kiểm nút Giao (còn sống cho lượt cũ / dòng bị bỏ qua) → tắt tự giao.
+    # Bài kiểm nút Giao → tắt tự giao; thu không giữ chỗ lô (mặc định prod).
     monkeypatch.setenv("CLINICAI_TU_GIAO_KHI_THU", "0")
+    monkeypatch.setenv("CLINICAI_DRUG_PAYMENT_REQUIRES_INVENTORY", "0")
 
 
 D = Decimal
-
 _VL = kho.LOAI_VAT_LY
-
-
-@pytest.fixture(autouse=True)
-def _thu_khong_cho_kho(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CLINICAI_DRUG_PAYMENT_REQUIRES_INVENTORY", "0")
 
 
 def _hom_nay_iso() -> str:
@@ -369,9 +362,10 @@ async def test_bam_ngau_nhien_du_thao_tac_moi_man_bang_so_goc(
     await _bat(co)
     rx, drug0 = await _don(co, 14)
     thuoc = [drug0, await _thuoc_moi(co.q)]
-    await _thu(co.q)
     kho_dau = [await _nhap_kho(co, d, 30) for d in thuoc]
     chuyen_cuoi: list[str] = [(await _chuyen(co, kho_dau[0], 12))["id"]]
+    await _thu(co.q)  # 30/11: chỉ thu được khi có lô; nợ cũ 2 cho bước gan_lo:
+    await tao_no_cu(pool, prescription_id=rx, so=2, staff_id=co.ds.staff_id)
     da_ghi_so: Counter[str] = Counter()
     bi_tu_choi: Counter[str] = Counter()
     trace: tuple[str, ...] = (f"seed={seed} mở đầu: nhập 30×2, chuyển 12 ra quầy",)
@@ -525,8 +519,9 @@ async def test_bam_ngau_nhien_du_thao_tac_moi_man_bang_so_goc(
 
 async def test_lo_het_han_khong_giao_duoc_va_so_khong_doi(co: Co) -> None:
     rx, drug = await _don(co, 3)
-    await _thu(co.q)
     lo = await _nhap_kho(co, drug, 5, han=hom_nay_vn() - timedelta(days=1))
+    with pytest.raises(ValidationError, match="không có khoản"):  # 30/11: lô hết
+        await _thu(co.q)  # hạn không bán được → dòng khoá, không thu
     svc = PharmacyService(co.q.pool)
     truoc = await co.q.pool.fetchval(
         "SELECT count(*) FROM inventory_txn WHERE drug_batch_id = $1::uuid", lo
@@ -546,9 +541,10 @@ async def test_lo_het_han_khong_giao_duoc_va_so_khong_doi(co: Co) -> None:
 
 async def test_hai_nguoi_cung_giao_lo_con_mot_cai_chi_mot_nguoi_duoc(co: Co) -> None:
     rx, drug = await _don(co, 2)
-    await _thu(co.q)
-    lo = await _nhap_kho(co, drug, 1)
+    lo = await _nhap_kho(co, drug, 2)
+    await _thu(co.q)  # thu khi còn 2 (30/11), rồi vỡ 1 → lô còn một cái
     svc = PharmacyService(co.q.pool)
+    await svc.huy(identity=co.ds, drug_batch_id=lo, so_luong=1, ly_do="Vỡ")
 
     async def giao() -> str:
         try:

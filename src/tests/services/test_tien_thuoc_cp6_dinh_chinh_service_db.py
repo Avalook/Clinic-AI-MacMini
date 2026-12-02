@@ -29,6 +29,7 @@ from clinicai.services.dinh_chinh_don import CanLyDoDinhChinhError, DonDaDoiErro
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.xem_luot_service import XemLuotService
 from tests.goi_mau_cu import ve_goi_mau_cu
+from tests.lo_thu import thuoc_ke_co_hang
 from tests.services.test_luot_kham_service_db import CLINIC, _nguoi
 from tests.services.test_tien_thuoc_cp1_db import Quay, _don, _nhap_lo, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp2_db import _luu_don
@@ -50,6 +51,7 @@ def _bat_kho_thuoc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLINICAI_DRUG_PAYMENT_REQUIRES_INVENTORY", "1")
 
 
+_co_hang = thuoc_ke_co_hang("Thuốc khác", "Thuốc mới", "thuoc go tay")  # 30/11
 LY_DO = "Bác sĩ đổi thuốc theo khám lại"
 
 
@@ -103,8 +105,7 @@ async def test_a_sua_tai_cho_giu_id_doi_thuoc_xoa_viec_nha_thuoc(q: Quay) -> Non
     await _luu_don(q, [_i(rx, "Thuốc khác", "6 viên", "Sáng 1")])
     r = await _dong(q, rx)
     assert (r["drug_name_raw"], r["quantity"]) == ("Thuốc khác", "6 viên")
-    # Đổi thuốc: bỏ mã kho CŨ; 24/09/2026 tự gắn mã kho theo tên thuốc MỚI
-    # (một kho, không còn "chưa gắn kho") — số mua vẫn xoá.
+    # Đổi thuốc: bỏ mã kho CŨ, gắn mã thuốc MỚI theo tên có sẵn — số mua vẫn xoá.
     assert r["drug_catalog_id"] is not None and r["drug_catalog_id"] != cu
     assert r["purchased_qty"] is None
     assert r["removed_at"] is None

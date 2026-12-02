@@ -449,21 +449,20 @@ async def da_thu_chua_giao(
 async def giao_chua_gan_lo_theo_thuoc(
     conn: asyncpg.Connection, *, clinic_id: str, location_id: str | None
 ) -> dict[str, Decimal]:
-    """Thuốc đã GIAO mà chưa gắn lô (giao không lô, 28/09): sổ kho chưa trừ nên tồn
-    máy cao hơn kệ thật. Báo riêng — KHÔNG tính là lệch đếm. Quy về đơn vị gốc:
-    0,5 hộp + 3 gói = 18 gói; đơn vị chưa khai giữ nguyên số."""
+    """Thuốc đã GIAO mà chưa gắn lô (NỢ CŨ 28/09–30/11, nay không phát sinh mới):
+    sổ kho chưa trừ nên tồn máy cao hơn kệ thật. Báo riêng — KHÔNG tính là lệch
+    đếm. Quy về gốc: 0,5 hộp + 3 gói = 18 gói; đơn vị chưa khai giữ nguyên số."""
     rows = await conn.fetch(
         """
         SELECT g.drug_catalog_id::text AS drug_catalog_id,
                sum(round(g.so_luong * coalesce(public.he_so_don_vi(
                    g.clinic_id, g.drug_catalog_id, p.unit), 1), 3))
                    AS so
-          FROM public.thuoc_giao_chua_gan_lo g
+          FROM public.thuoc_giao_no_mo g
           /* rx:gom-ca-lich-su: thuốc ĐÃ giao phải tính dù dòng đơn sau đó bị bác sĩ
              đính chính — kệ đã thiếu thuốc ấy */
           JOIN public.prescription p ON p.id = g.prescription_id
-         WHERE g.clinic_id = $1::uuid AND g.drug_batch_id IS NULL
-           AND g.huy_luc IS NULL AND g.drug_catalog_id IS NOT NULL
+         WHERE g.clinic_id = $1::uuid AND g.drug_catalog_id IS NOT NULL
            AND ($2::uuid IS NULL
                 OR coalesce(public.co_so_cua_luot(g.clinic_id, p.visit_id), $2::uuid)
                    = $2::uuid)
@@ -491,13 +490,12 @@ async def giao_chua_gan_lo_theo_don_vi(
                     ELSE lower(btrim(coalesce(p.unit, ''))) END AS don_vi,
                sum(round(g.so_luong * coalesce(public.he_so_don_vi(
                    g.clinic_id, g.drug_catalog_id, p.unit), 1), 3)) AS so
-          FROM public.thuoc_giao_chua_gan_lo g
+          FROM public.thuoc_giao_no_mo g
           /* rx:gom-ca-lich-su: thuốc ĐÃ giao phải tính dù dòng đơn đã đính chính */
           JOIN public.prescription p ON p.id = g.prescription_id
           JOIN public.drug_catalog c
             ON c.id = g.drug_catalog_id AND c.clinic_id = g.clinic_id
-         WHERE g.clinic_id = $1::uuid AND g.drug_batch_id IS NULL
-           AND g.huy_luc IS NULL AND g.drug_catalog_id IS NOT NULL
+         WHERE g.clinic_id = $1::uuid AND g.drug_catalog_id IS NOT NULL
            AND coalesce(public.co_so_cua_luot(g.clinic_id, p.visit_id), $2::uuid)
                = $2::uuid
          GROUP BY 1, 2
@@ -1051,6 +1049,7 @@ async def phat_sinh_sau_dem(
            AND g.giao_luc <= d.moc
            AND (g.gan_luc IS NULL OR g.gan_luc > d.moc)
            AND (g.huy_luc IS NULL OR g.huy_luc > d.moc)
+           AND (g.dong_no_luc IS NULL OR g.dong_no_luc > d.moc)
           JOIN public.drug_catalog c
             ON c.id = g.drug_catalog_id AND c.clinic_id = g.clinic_id
           /* rx:gom-ca-lich-su: thuốc ĐÃ giao phải tính dù dòng đơn đã đính chính */

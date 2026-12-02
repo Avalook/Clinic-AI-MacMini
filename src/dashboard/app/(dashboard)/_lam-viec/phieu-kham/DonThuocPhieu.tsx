@@ -14,8 +14,10 @@
 // không tự dò tên để gắn.
 //
 // Mỗi thuốc có ĐƠN GIÁ + THÀNH TIỀN do máy chủ trả (`don_gia`, `thanh_tien` — cùng
-// hàm với hoá đơn); ĐVT là CHỮ khi kho có ĐVT (đơn vị mẹ, chưa khai mẹ thì gốc); nút
-// "+ Thuốc ngoài danh mục" thêm dòng gõ tự do.
+// hàm với hoá đơn); ĐVT là CHỮ khi kho có ĐVT (đơn vị mẹ, chưa khai mẹ thì gốc).
+//
+// CHỈ KÊ THUỐC CÓ LÔ Ở QUẦY / KHO (Tuyền 30/11): không còn dòng gõ tự do — máy chủ từ
+// chối thuốc hết hàng / tên lạ (422), câu lỗi hiện ở nơi gọi lưu đơn.
 
 import { useMemo, useState } from "react";
 
@@ -27,7 +29,6 @@ import { useTinhCachDung } from "./useTinhCachDung";
 import KyKinh, { type Kinh, type Moc } from "./KyKinh";
 import { dongKetQua, type CachDungCT } from "@/lib/cach-dung";
 import {
-  dongNgoaiDanhMuc,
   dongTuMau,
   locMauThuoc,
   tienVn,
@@ -53,55 +54,31 @@ const KINH_TU_PHIEU = { kinh_lan_cuoi: "", chu_ky: "" };
 
 const bo = (x: string) => x.trim().toLowerCase();
 
-/**
- * Tên thuốc GÕ TỰ DO: chỉ báo lên khi rời ô / Enter. Máy chủ tạo mục kho "chờ
- * duyệt" cho mỗi tên lạ (một kho thuốc, 24/09) — báo từng nhịp gõ thì mỗi lần
- * ngừng tay 1,5 giây đẻ một mục kho rác ("Vita", "Vitam"…).
- */
-function OTenTuDo({ ten, disabled, onChot }: { ten: string; disabled: boolean; onChot: (v: string) => void }) {
-  const [chu, setChu] = useState(ten);
-  const chot = () => {
-    if (chu.trim() !== ten.trim()) onChot(chu);
-  };
-  return (
-    <input
-      value={chu}
-      disabled={disabled}
-      placeholder="Tên thuốc"
-      onChange={(e) => setChu(e.target.value)}
-      onBlur={chot}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") chot();
-      }}
-      className={INPUT}
-    />
-  );
-}
-
 export default function DonThuocPhieu({
   dong,
   mauThuoc,
   onDoi,
-  ngoaiDanhMuc = true,
   tuKhoaDau,
   visitId,
+  chonDonViLuon = false,
 }: {
+  /** Quầy thu: luôn CHỌN đơn vị của kho (kể cả thuốc một đơn vị / chưa khai), không
+   *  rơi xuống ô gõ ĐVT tự do. Bàn khám: chỉ hiện ô chọn khi thuốc có nhiều đơn vị. */
+  chonDonViLuon?: boolean;
   /** Có = màn bác sĩ: hiện cách dùng có cấu trúc + số ngày / ngày hết (PR E). */
   visitId?: string;
   dong: DongThuoc[];
   mauThuoc: MauThuoc[];
   /** Không truyền = chỉ đọc (hồ sơ đã chốt, hoặc chưa nối đường ghi đơn). */
   onDoi?: (dong: DongThuoc[]) => void;
-  /** Cho thêm dòng gõ tự do. Quầy thu tắt: đơn bán chỉ nhận thuốc có trong kho. */
-  ngoaiDanhMuc?: boolean;
   /** Mở sẵn danh mục với từ khoá này (quầy bán lẻ: chọn thuốc kho thay cho dòng đơn
    *  cũ chưa gắn thuốc kho). Đổi từ khoá = dựng lại component bằng `key`. */
   tuKhoaDau?: string;
 }) {
   const [tu, setTu] = useState(tuKhoaDau ?? "");
   const [moDanhMuc, setMoDanhMuc] = useState(!!tuKhoaDau);
-  // Ô chọn chỉ có thuốc đang có hàng ở kho / quầy của cơ sở (Tuyền 26/11). Thuốc khác
-  // bác sĩ vẫn kê được bằng "+ Thuốc ngoài danh mục" như cũ.
+  // Ô chọn chỉ có thuốc đang có hàng ở kho / quầy của cơ sở (Tuyền 26/11); máy chủ
+  // chặn thêm lúc lưu (30/11).
   const coHang = useMemo(() => mauThuoc.filter((m) => m.con_hang), [mauThuoc]);
   const loc = useMemo(() => locMauThuoc(coHang, tu), [coHang, tu]);
   const chiDoc = !onDoi;
@@ -160,16 +137,6 @@ export default function DonThuocPhieu({
             >
               Thuốc có ở kho / quầy ({coHang.length})
             </Button>
-            {ngoaiDanhMuc ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => onDoi?.([...dong, dongNgoaiDanhMuc()])}
-              >
-                + Thuốc ngoài danh mục
-              </Button>
-            ) : null}
           </div>
           {moDanhMuc ? (
             <div className="space-y-2 rounded-card border border-hairline p-3">
@@ -217,21 +184,17 @@ export default function DonThuocPhieu({
         <ol className="space-y-2">
           {dong.map((d, i) => {
             const coKho = !!d.drug_catalog_id;
-            // Tên KHOÁ chỉ khi là thuốc kho thật (có giá / ĐVT). Tên gõ tự do đã
-            // lưu thì máy chủ gắn mục kho "chờ duyệt" (không giá) — vẫn sửa được.
-            // Quầy thu (không cho thuốc ngoài danh mục) thì tên kho luôn khoá.
-            const khoaTen = coKho && (!ngoaiDanhMuc || d.don_gia != null || !!d.dvt_kho);
             // ĐVT là CHỮ khi kho có ĐVT và dòng đang dùng đúng ĐVT ấy; đơn cũ
             // ghi ĐVT khác thì vẫn cho sửa (để bác sĩ chữa cho khớp kho).
             const dvtChu = !!d.dvt_kho && (!d.don_vi.trim() || bo(d.don_vi) === bo(d.dvt_kho));
             // Thuốc nhiều đơn vị bán: chọn đơn vị ngay ở dòng, giá theo đơn vị đó (máy
             // chủ trả sẵn trong danh mục). Thành tiền: máy chủ tính cho dòng đã lưu
-            // (`thanh_tien`) — màn không nhân giá. Quầy luôn chọn được đơn vị.
+            // (`thanh_tien`) — màn không nhân giá.
             const mauKho = coKho ? mauThuoc.find((m) => m.drug_catalog_id === d.drug_catalog_id) : undefined;
             const cacDv = mauKho?.cac_don_vi ?? [];
             // "hộp (60 viên)": quy cách từ khối đơn vị con của Danh mục (Tuyền 26/11).
             const qc = mauKho?.quy_cach ? ` (${mauKho.quy_cach})` : "";
-            const chonDv = !chiDoc && coKho && (cacDv.length > 1 || !ngoaiDanhMuc);
+            const chonDv = !chiDoc && coKho && (cacDv.length > 1 || chonDonViLuon);
             const dv = cacDv.find((x) => bo(x.don_vi) === bo(d.don_vi));
             const giaDv = d.thanh_tien != null ? d.don_gia : (dv?.gia ?? d.don_gia);
             const tien = d.thanh_tien ?? null;
@@ -280,33 +243,12 @@ export default function DonThuocPhieu({
                   ) : null}
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                  {khoaTen ? (
-                    // Thuốc kho: tên là của kho, không gõ lại (đổi thuốc = bỏ
-                    // dòng, chọn thuốc khác).
-                    <div className={`${NHAN} sm:col-span-4`}>
-                      Thuốc
-                      <p className={`${O_CHU} font-medium`}>{d.ten_thuoc}</p>
-                    </div>
-                  ) : (
-                    <label className={`${NHAN} sm:col-span-4`}>
-                      Thuốc
-                      <OTenTuDo
-                        key={d.ten_thuoc}
-                        ten={d.ten_thuoc}
-                        disabled={chiDoc}
-                        // Đổi tên = bỏ mã kho cũ để máy chủ ghép lại theo tên mới.
-                        onChot={(v) =>
-                          onDoi?.(
-                            dong.map((x, j) =>
-                              j === i
-                                ? { ...x, ten_thuoc: v, drug_catalog_id: null, don_gia: null, dvt_kho: null }
-                                : x,
-                            ),
-                          )
-                        }
-                      />
-                    </label>
-                  )}
+                  {/* Tên là của kho, không gõ lại (đổi thuốc = bỏ dòng, chọn thuốc khác). Dòng
+                      cũ gõ tay không mã vẫn sửa số / cách dùng được, không đổi tên (30/11). */}
+                  <div className={`${NHAN} sm:col-span-4`}>
+                    Thuốc
+                    <p className={`${O_CHU} font-medium`}>{d.ten_thuoc}</p>
+                  </div>
                   {oNhap(i, d, "duong_dung", "Đường dùng", "sm:col-span-2")}
                   {oNhap(i, d, "so_luong", "Số lượng", "sm:col-span-2")}
                   {chonDv ? (

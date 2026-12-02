@@ -158,9 +158,9 @@ def thao_tac_dong(
         and co_so_ke
         and da_chon < can_lo,
         "giao_luong_cu": gd == DA_THU_CU and mo,
-        # 28/09/2026 — GIAO KHÔNG CẦN LÔ ("chưa cần quan tâm lô nào … gán sau"):
-        # đã thu, dòng không có lô nào, còn phần bán chưa giao. Kho trừ khi gán
-        # lô ở Kho thuốc (`pharmacy_service.gan_lo_da_giao`).
+        # Nút "Giao" không chọn lô: đã thu, dòng chưa bán theo lô, còn phần chưa
+        # giao. Máy tự chọn lô quầy rồi kho; thiếu thì từ chối (30/11 — không còn
+        # giao không lô; tên khoá giữ cho màn đang dùng).
         "giao_khong_lo": gd == DA_THU
         and mo
         and not lo_da_ban
@@ -555,14 +555,13 @@ async def man_nha_thuoc(
             SELECT g.id::text, g.prescription_id::text, g.so_luong, g.giao_luc,
                    p.unit, c.don_vi_ban,
                    public.he_so_don_vi(g.clinic_id, g.drug_catalog_id, p.unit) AS he_so
-              FROM public.thuoc_giao_chua_gan_lo g
+              FROM public.thuoc_giao_no_mo g
               JOIN public.prescription p
                 ON p.id = g.prescription_id AND p.clinic_id = g.clinic_id
               /* rx:gom-ca-lich-su: thuốc đã giao vẫn hiện dù dòng đơn đã đính chính */
               LEFT JOIN public.drug_catalog c
                 ON c.id = g.drug_catalog_id AND c.clinic_id = g.clinic_id
              WHERE g.clinic_id = $1::uuid AND g.prescription_id = ANY($2::uuid[])
-               AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL
              ORDER BY g.giao_luc, g.id
             """,
             identity.clinic_id,

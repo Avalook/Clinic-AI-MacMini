@@ -34,7 +34,7 @@ from httpx import ASGITransport, AsyncClient
 
 import clinicai.services.media_service as media_mod
 import clinicai.services.tep_ket_qua_service as tep_mod
-from clinicai.api.exceptions import ValidationError
+from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.api.identity import get_current_identity
 from clinicai.core.database import get_db_pool
 from clinicai.core.exceptions import SafetyGateError
@@ -47,6 +47,7 @@ from clinicai.services.payment_service import PaymentService
 from clinicai.services.tep_ket_qua_service import TepKetQuaService
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
 from tests.goi_mau_cu import ve_goi_mau_cu
+from tests.lo_thu import cap_lo_conn
 from tests.services.test_xac_nhan_tep_ket_qua_db import (
     CLINIC_A,
     CLINIC_B,
@@ -95,7 +96,7 @@ async def _tao_thuoc_catalog(
     ten: str = "Amoxicillin 500mg",
     gia: int = 5_000,
 ) -> str:
-    return str(
+    thuoc = str(
         await conn.fetchval(
             """
             INSERT INTO public.drug_catalog
@@ -110,6 +111,8 @@ async def _tao_thuoc_catalog(
             gia,
         )
     )
+    await cap_lo_conn(conn, thuoc)  # 30/11: chỉ kê / bán thuốc có lô
+    return thuoc
 
 
 async def test_smoke_1_external_result_capability_and_audit_events_e2e(
@@ -612,14 +615,11 @@ async def test_smoke_2_cross_feature_handoff_terminal_catalog_rx_and_payment_e2e
 async def test_smoke_3_unlisted_drug_free_text_blocked_at_payment_e2e(
     pool: asyncpg.Pool, monkeypatch: Any
 ) -> None:
-    """Luồng 3: Thuốc ngoài danh mục (free-text không có drug_catalog_id)
-    bị chặn thu tiền.
+    """Luồng 3: Thuốc ngoài danh mục (free-text không khớp thuốc nào) bị chặn.
 
-    Kiểm tra:
-    - Kê free-text -> drug_catalog_id = NULL
-    - tinh_hoa_don báo thu_duoc = False, lý do 'thuốc chưa có trong danh mục giá'
-    - Tuyệt đối không tính thành 0đ để thu nhầm
-    - PaymentService.record_payment từ chối với ValidationError
+    Từ 30/11 (luật 24/09 "gõ tay tự thêm danh mục cần soát" đã bỏ) chặn NGAY lúc
+    lưu đơn — 422, không đẻ dòng danh mục, không có dòng đơn nào để thu (trước đó:
+    chặn ở thu tiền vì "chưa có giá"). Tuyệt đối không tính thành 0đ để thu nhầm.
     """
     monkeypatch.setenv("CLINICAI_DRUG_PAYMENT_REQUIRES_INVENTORY", "0")
 
@@ -630,37 +630,33 @@ async def test_smoke_3_unlisted_drug_free_text_blocked_at_payment_e2e(
 
     svc_cr = ClinicalRecordService(pool)
     svc_pay = PaymentService(pool)
+    ten = f"Thuốc Nam bôi ngoài da gia truyền {uuid.uuid4().hex[:6]}"
 
-    # Bác sĩ lưu đơn thuốc tự gõ (free-text, không có drug_catalog_id)
-    await svc_cr.save(
-        identity=doc,
-        appointment_id=aid,
-        clinic_patient_id=pid,
-        expected_revision=0,
-        prescriptions=[
-            {
-                "drug_catalog_id": None,
-                "drug_name": "Thuốc Nam bôi ngoài da gia truyền",
-                "quantity": "1 tuýp",
-                "dosage": "Bôi ngày 2 lần",
-            }
-        ],
-    )
-
-    # Đánh dấu khám xong
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE visit SET exam_completed_at = now() WHERE visit_id = $1::uuid", vid
+    with pytest.raises(ValidationError, match="không có trong danh mục"):
+        await svc_cr.save(
+            identity=doc,
+            appointment_id=aid,
+            clinic_patient_id=pid,
+            expected_revision=0,
+            prescriptions=[
+                {
+                    "drug_catalog_id": None,
+                    "drug_name": ten,
+                    "quantity": "1 tuýp",
+                    "dosage": "Bôi ngày 2 lần",
+                }
+            ],
         )
 
-        # Kiểm tra hóa đơn
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval(
+            "SELECT count(*) FROM drug_catalog WHERE name_raw = $1", ten
+        )
         hd = await tinh_hoa_don(conn, clinic_id=CLINIC_A, visit_id=vid, kind="thuoc")
-        assert hd.thu_duoc is False
-        # 24/09/2026: thuốc gõ tay vào danh mục kho (cần soát, CHƯA GIÁ).
-        assert any("chưa có giá" in v for v in hd.van_de)
+        assert hd.dong == [] and hd.tong == 0
 
-    # Thử thu tiền -> bị chặn vì thuốc chưa có giá (không tính 0đ)
-    with pytest.raises(ValidationError, match="chưa có giá"):
+    # Không có dòng đơn nào (đơn bị từ chối) → không có gì để thu.
+    with pytest.raises(ConflictError, match="chưa kê đơn thuốc nào"):
         await svc_pay.record_payment(
             identity=reception,
             visit_id=vid,

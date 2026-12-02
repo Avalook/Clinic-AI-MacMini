@@ -15,11 +15,13 @@ import uuid
 import asyncpg
 import pytest
 
+from clinicai.api.exceptions import ValidationError
 from clinicai.services.dinh_chinh_don import luu_don_chua_ky
 from clinicai.services.service_execution_service import ServiceExecutionService
 from clinicai.services.service_routing_service import eligible_rooms
 from clinicai.services.xem_luot_service import XemLuotService
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
+from tests.lo_thu import cap_lo, thuoc_ten
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
@@ -112,37 +114,44 @@ async def test_luu_don_bang_ten_tu_gan_ma_kho(
     pid = await _benh_nhan(pool, ca)
     visit = await _check_in(pool, ca, pid, ca.loai_kham)
     co_san = f"Thuoc co san {uuid.uuid4().hex[:6]}"
-    id_co_san = await pool.fetchval(
-        "INSERT INTO drug_catalog (clinic_id, name_raw, name_base)"
-        " VALUES ($1::uuid, $2, $2) RETURNING id::text",
-        CLINIC,
-        co_san,
-    )
+    id_co_san = await thuoc_ten(pool, co_san, gia=None, ton=0)
+    await cap_lo(pool, id_co_san, don_vi="hộp")  # có hàng ở quầy
     chua_co = f"Thuoc moi {uuid.uuid4().hex[:6]}"
-    async with pool.acquire() as conn, conn.transaction():
-        await luu_don_chua_ky(
-            conn,
-            visit_id=visit,
-            clinic_id=CLINIC,
-            clinic_patient_id=pid,
-            prescriptions=[
+
+    async def _luu(don: list[dict[str, str]]) -> None:
+        async with pool.acquire() as conn, conn.transaction():
+            await luu_don_chua_ky(
+                conn,
+                visit_id=visit,
+                clinic_id=CLINIC,
+                clinic_patient_id=pid,
+                prescriptions=don,
+                created_by=ca.bac_si.staff_id,
+                identity=ca.bac_si,
+                ly_do=None,
+            )
+
+    # 30/11: luật 24/09 "tên lạ tự THÊM vào danh mục (cần soát)" Tuyền chốt là SAI —
+    # tên lạ bị từ chối 422, không đẻ dòng danh mục, không ghi dòng đơn nào.
+    with pytest.raises(ValidationError, match="không có trong danh mục"):
+        await _luu(
+            [
                 {"drug_name": f"  {co_san.upper()} ", "quantity": "2 hộp"},
                 {"drug_name": chua_co, "quantity": "1 hộp"},
-            ],
-            created_by=ca.bac_si.staff_id,
-            identity=ca.bac_si,
-            ly_do=None,
+            ]
         )
+    assert not await pool.fetchval(
+        "SELECT count(*) FROM drug_catalog WHERE name_raw = $1", chua_co
+    )
+    # Tên trùng thuốc có sẵn (bỏ hoa/thường, dấu cách) vẫn tự gắn đúng mã.
+    await _luu([{"drug_name": f"  {co_san.upper()} ", "quantity": "2 hộp"}])
     rows = await pool.fetch(
-        "SELECT pr.drug_catalog_id::text AS ma, d.name_raw, d.needs_review"
+        "SELECT pr.drug_catalog_id::text AS ma, d.name_raw"
         " FROM prescription pr JOIN drug_catalog d ON d.id = pr.drug_catalog_id"
         " WHERE pr.visit_id = $1::uuid AND pr.removed_at IS NULL",
         visit,
     )
-    ma = {r["name_raw"]: r for r in rows}
-    assert ma[co_san]["ma"] == id_co_san  # gắn đúng thuốc có sẵn
-    assert ma[chua_co]["needs_review"] is True  # thuốc mới vào danh mục, cần soát
-    assert len(rows) == 2, "không còn dòng chưa gắn kho"
+    assert [(r["name_raw"], r["ma"]) for r in rows] == [(co_san, id_co_san)]
 
 
 async def test_khach_thu_thuat_san_chau_hien_o_moi_phong_thu_thuat(

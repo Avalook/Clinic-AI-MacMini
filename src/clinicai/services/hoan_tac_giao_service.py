@@ -164,6 +164,8 @@ async def huy_cho_gan_lo(
         UPDATE public.thuoc_giao_chua_gan_lo
            SET huy_luc = now(), huy_boi = $2::uuid, huy_ly_do = $3
          WHERE clinic_id = $1::uuid AND drug_batch_id IS NULL AND huy_luc IS NULL
+           -- Dòng đã đóng nợ: khách đã mang thuốc về, sự việc đã chốt — để nguyên.
+           AND dong_no_luc IS NULL
            AND (prescription_id = ANY($4::uuid[]) OR id = $5::uuid)
         RETURNING prescription_id::text, so_luong
         """,

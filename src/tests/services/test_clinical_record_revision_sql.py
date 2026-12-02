@@ -37,11 +37,11 @@ def _cua_quyen_theo_nhom_mau(monkeypatch: pytest.MonkeyPatch) -> None:
     trả lời theo nhóm mẫu của vai (bác sĩ, thư ký có "Ghi bệnh án"); cửa thật
     có bài riêng trên Postgres: `test_duong_kham_hoi_quyen_db.py`."""
     monkeypatch.setattr(
-        "clinicai.services.clinical_record_service.doi_quyen",
-        doi_quyen_theo_nhom_mau,
+        "clinicai.services.clinical_record_service.doi_quyen", doi_quyen_theo_nhom_mau
     )
-
     monkeypatch.setattr("clinicai.services.dinh_chinh_don.can", can_theo_nhom_mau)
+    ma_kho = "clinicai.services.dinh_chinh_don._ma_kho"  # 30/11: TEMP không danh mục
+    monkeypatch.setattr(ma_kho, AsyncMock(return_value=None))  # /lô: không tra kho
 
 
 class Context:

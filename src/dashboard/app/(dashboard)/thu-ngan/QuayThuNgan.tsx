@@ -45,6 +45,8 @@ import ChiaHinhThuc, { type KetQuaChia } from "./ChiaHinhThuc";
 import CongTyKhiThu, { type CongTyThu } from "./CongTyKhiThu";
 import GiamGia, { type GiamGiaResult } from "./GiamGia";
 import NutHoanTac from "./NutHoanTac";
+import { CauMoiDongKhoa, DongHoaDonThu } from "./DongThuocKhoa";
+import { lyDoKhoaTheoDong, type DongCoKhoa } from "@/lib/dong-thuoc-khoa";
 import { sdtDoc } from "@/lib/sdt";
 
 interface Dong {
@@ -55,16 +57,7 @@ interface Dong {
   dosage?: string | null;
 }
 
-interface DongHoaDon {
-  source_id: string;
-  ten: string;
-  so_luong: number;
-  don_vi: string | null;
-  don_gia: number | null;
-  thanh_tien: number | null;
-  ben_thu: "CLINIC" | "EXTERNAL_PARTNER";
-  van_de: string | null;
-}
+type DongHoaDon = DongCoKhoa; // dòng hoá đơn máy chủ, kể cả cờ khoá thuốc hết hàng
 
 interface DongDoiTac extends DongHoaDon {
   /** Đối tác đã ghi nhận thu tiền khách (bàn đối tác) — null = chưa. */
@@ -948,6 +941,7 @@ export default function QuayThuNgan({
             !choCua(l.visit_id, "thuoc") ? (
               <ChinhDonQuay
                 visitId={l.visit_id}
+                khoa={lyDoKhoaTheoDong(l.hoa_don?.thuoc?.dong)}
                 onBatDau={() => (chinh.batDau(), setTinhLai(l.visit_id))}
                 onDoi={async (cau, loiMoi) => {
                   setXong(cau);
@@ -1221,12 +1215,15 @@ export function NhomThu({
   onDoi: (cau?: string) => void;
 }) {
   const [chia, setChia] = useState<KetQuaChia | null>(null);
-  const [giamGia, setGiamGia] = useState<GiamGiaResult | null>(null);
+  const [giamMoi, setGiamGia] = useState<GiamGiaResult | null>(null);
   const [congTyId, setCongTyId] = useState<string | null>(null);
   const [ma, setMa] = useState("");
   // null = chưa sửa → hiện số máy chủ điền sẵn (phần chuyển khoản của lần chờ).
   const [soNhan, setSoNhan] = useState<string | null>(null);
   const tongGoc = hd?.tong ?? 0;
+  // Giảm giá gỡ ra (vd dòng thuốc vừa khoá vì hết hàng) thì số cũ nó báo không giữ Tổng.
+  const moGiam = !!hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && tongGoc > 0;
+  const giamGia = moGiam ? giamMoi : null;
   const tongSauGiam = giamGia ? giamGia.tongSauGiam : tongGoc;
   const mienPhi = tongSauGiam === 0 && !!giamGia?.params;
   if (cho) {
@@ -1303,31 +1300,7 @@ export function NhomThu({
       ) : (
         <ul className="mt-2 space-y-1">
           {hd.dong.map((d) => (
-            <li key={d.source_id} className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <span className="min-w-0 text-body text-ink">
-                {d.ten}
-                {d.so_luong !== 1 || d.don_vi ? (
-                  <span className="text-ink-muted">
-                    {" "}
-                    × {d.so_luong.toLocaleString("vi-VN")}
-                    {d.don_vi ? ` ${d.don_vi}` : ""}
-                    {d.don_gia !== null ? ` × ${tien(d.don_gia)}` : ""}
-                  </span>
-                ) : null}
-                {d.ben_thu === "EXTERNAL_PARTNER" ? (
-                  <span className="text-meta text-ink-muted"> · đối tác tự thu, không cộng</span>
-                ) : null}
-              </span>
-              <span
-                className={
-                  d.van_de
-                    ? "w-full text-meta text-warning"
-                    : "shrink-0 text-body tabular-nums text-ink"
-                }
-              >
-                {d.van_de ?? (d.thanh_tien !== null ? tien(d.thanh_tien) : "—")}
-              </span>
-            </li>
+            <DongHoaDonThu key={d.source_id} d={d} tien={tien} />
           ))}
         </ul>
       )}
@@ -1336,23 +1309,20 @@ export function NhomThu({
         <DongDoiTacThu ds={hd.dong_doi_tac ?? []} />
       ) : null}
 
-      {/* Giảm giá (13/10/2026) */}
-      {hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && tongGoc > 0 ? (
+      {moGiam ? (
         <div className="mt-3 border-t border-line pt-3">
           <GiamGia tong={tongGoc} giamDuoc={hd?.giam_duoc} onDoi={setGiamGia} />
         </div>
       ) : null}
 
       {/* Xuất hoá đơn về công ty (16/10/2026) — theo lượt thu */}
-      {hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && tongGoc > 0 ? (
+      {moGiam ? (
         <div className="mt-3 border-t border-line pt-3">
           <CongTyKhiThu congTy={congTy} onDoi={setCongTyId} />
         </div>
       ) : null}
 
-      {giamGia?.loi ? (
-        <p role="alert" className="mt-2 text-meta text-danger">{giamGia.loi}</p>
-      ) : null}
+      {giamGia?.loi ? <p role="alert" className="mt-2 text-meta text-danger">{giamGia.loi}</p> : null}
 
       {hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && !mienPhi ? (
         <div className="mt-3 border-t border-line pt-3">
@@ -1384,6 +1354,7 @@ export function NhomThu({
               {hd.van_de.length} dòng chưa thu được — xem lý do từng dòng.
             </p>
           ) : null}
+          {hd && !daThu ? <CauMoiDongKhoa dong={hd.dong} /> : null}
         </div>
         {daThu || hd?.chi_doi_tac_thu ? (
           <span className="inline-flex min-h-10 items-center rounded-control border border-success bg-success-bg px-4 text-sm font-semibold text-success">

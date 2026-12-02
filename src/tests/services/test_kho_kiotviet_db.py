@@ -19,8 +19,9 @@ from clinicai.api.exceptions import ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_tien_thuoc_cp1_db import Quay, _nhap_lo, q  # noqa: F401
-from tests.services.test_tien_thuoc_cp3_db import _dong_da_xac_dinh, _thu
+from tests.services.test_tien_thuoc_cp3_db import _dong_da_xac_dinh
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -116,10 +117,8 @@ async def test_phieu_nhap_mot_dong_hong_thi_ca_phieu_khong_vao(q: Quay) -> None:
 
 async def test_giao_thuoc_vao_the_kho(q: Quay) -> None:
     rx, drug = await _dong_da_xac_dinh(q, 8)
-    await _thu(q)
-    await PharmacyService(q.pool).cap_phat(
-        identity=q.duoc_si, prescription_id=rx, drug_batch_id=None, so_luong=8
-    )
+    # NỢ CŨ giao không lô (trước 30/11) → gán lô sau thì thẻ kho ghi "Bán / giao".
+    await tao_no_cu(q.pool, prescription_id=rx, so=8, staff_id=q.duoc_si.staff_id)
     lo = await _nhap_lo(q, drug, 30)
     dong = next(
         d
