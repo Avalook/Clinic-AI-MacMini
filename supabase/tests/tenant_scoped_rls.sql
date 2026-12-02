@@ -234,8 +234,10 @@ BEGIN
     -- CHỈ SELECT, TO service_role).
     -- 136 → 137 (26/11/2026): drug_catalog_da_xoa (20261126200100, bản lưu thuốc đã
     -- xoá để khôi phục — CHỈ SELECT cho authenticated theo phòng khám).
-    IF scoped_count <> 137 THEN
-        RAISE EXCEPTION 'expected 137 tenant-scoped read policies, found %', scoped_count;
+    -- 137 → 138 (02/12/2026): kiem_ke_ca_dong_lo (20261203100000, số đếm kiểm ca theo
+    -- từng lô — CHỈ SELECT cho authenticated theo phòng khám).
+    IF scoped_count <> 138 THEN
+        RAISE EXCEPTION 'expected 138 tenant-scoped read policies, found %', scoped_count;
     END IF;
 END
 $every_tenant_table_is_scoped$;
