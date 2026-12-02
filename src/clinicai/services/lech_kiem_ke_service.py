@@ -21,11 +21,11 @@ from clinicai.core.clock import CLINIC_TZ, hom_nay_vn
 from clinicai.core.tran import canh_bao_neu_day
 from clinicai.permissions.can import can
 from clinicai.services.kho_thuoc_service import dau_ngay_vn, khoang_xnt
+from clinicai.services.kiem_ke_ap_lech import ap_lech_chia, ghi_adjust
 from clinicai.services.kiem_ke_ca_service import (
     KIEM_SAU,
-    _ap_lech,
     _co_kiem_sau,
-    _ghi_adjust,
+    _co_so,
     _khoa_lo_quay,
     ca_cua_gio,
     lo_co_kiem_sau,
@@ -251,9 +251,10 @@ async def sua_so_sau_cung(
         )
         if nguon == "CA":
             await _khoa_lo_quay(conn, identity, [g["thuoc"]])
-            da_ap, _lo, thieu = await _ap_lech(
+            da_ap, _lo, thieu = await ap_lech_chia(
                 conn,
                 identity,
+                _co_so(identity),
                 g["thuoc"],
                 g["don_vi"],
                 chenh,
@@ -274,7 +275,7 @@ async def sua_so_sau_cung(
                 raise ConflictError(
                     f"Lô này chỉ còn {ton} — không trừ thêm được {-chenh}."
                 )
-            await _ghi_adjust(
+            await ghi_adjust(
                 conn, identity, g["lo"], chenh, sua_id, ly, ref_type="kiem_ke_sua"
             )
         await ghi_nhat_ky(

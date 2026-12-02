@@ -12,6 +12,8 @@ export interface DongGui {
   don_vi: string;
   dem: string | null;
   dem_luc: string | null;
+  /** Đếm theo lô (02/12/2026): máy chủ ghi số vào đúng lô, tổng dòng = cộng các lô. */
+  drug_batch_id?: string;
 }
 
 /** Trạng thái màn đọc lúc gửi. `null` = chưa có phiếu / không ghi được. */
@@ -19,8 +21,8 @@ export interface ManDem {
   pid: string;
   /** Bản sửa của phiếu đã chốt: máy chủ từ chối bỏ dòng đã đếm (422). */
   laBanSua: boolean;
-  /** Các dòng màn đang cho đếm (khoá, thuốc, đơn vị). */
-  hang: { khoa: string; thuoc: string; dv: string }[];
+  /** Các dòng màn đang cho đếm (khoá, thuốc, đơn vị, lô nếu đếm theo lô). */
+  hang: { khoa: string; thuoc: string; dv: string; lo?: string }[];
   nhap: Record<string, string>;
   gioGo: Record<string, string>;
 }
@@ -44,6 +46,7 @@ export function dongCanGui(m: ManDem, boTrong: boolean): DongGui[] {
       don_vi: d.dv,
       dem: (m.nhap[d.khoa] ?? "").trim() || null,
       dem_luc: m.gioGo[d.khoa] ?? null,
+      ...(d.lo ? { drug_batch_id: d.lo } : {}),
     }));
 }
 

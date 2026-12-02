@@ -43,12 +43,19 @@ from clinicai.core.tran import canh_bao_neu_day
 from clinicai.events import emit_event, nguoi
 from clinicai.events.catalogue import KiemKeLech
 from clinicai.services.don_vi_thuoc import chuan
-from clinicai.services.kiem_ke_chua_khop import cau_cho_dong
-from clinicai.services.pharmacy_service import (
-    DIEU_CHINH,
-    PharmacyService,
-    ghi_nhat_ky,
+from clinicai.services.kiem_ca_theo_lo import (
+    ap_lech_dong,
+    bo_lo_cua_dong,
+    chep_lo_ca_truoc,
+    co_lech,
+    doc_lo_phieu,
+    ghep_lech_lo,
+    luu_lo,
+    luu_so_lo,
 )
+from clinicai.services.kiem_ke_ap_lech import ap_lech_chia, ghi_adjust
+from clinicai.services.kiem_ke_chua_khop import cau_cho_dong
+from clinicai.services.pharmacy_service import ghi_nhat_ky
 
 #: Loại dòng sổ đổi tồn VẬT LÝ (giống `kho_thuoc_service.LOAI_VAT_LY`; lặp ở đây
 #: để file này không phụ thuộc vòng vào kho_thuoc_service).
@@ -647,7 +654,14 @@ async def _doc_phieu(
         pid,
         identity.clinic_id,
     )
-    return {**dict(p), "dong": [dict(r) for r in dong]}
+    lo = await doc_lo_phieu(conn, identity.clinic_id, pid)
+    return {
+        **dict(p),
+        "dong": [
+            {**dict(r), "lo": lo.get((r["drug_catalog_id"], r["don_vi"]), [])}
+            for r in dong
+        ],
+    }
 
 
 async def danh_sach(
@@ -668,8 +682,10 @@ async def danh_sach(
                    (SELECT count(*) FROM public.kiem_ke_ca_dong d
                      WHERE d.kiem_ke_ca_id = k.id) AS so_dong,
                    (SELECT count(*) FROM public.kiem_ke_ca_dong d
-                     WHERE d.kiem_ke_ca_id = k.id AND d.lech IS NOT NULL
-                       AND d.lech <> 0) AS so_lech,
+                     WHERE d.kiem_ke_ca_id = k.id AND (d.lech <> 0 OR EXISTS (
+                       SELECT 1 FROM public.kiem_ke_ca_dong_lo l WHERE l.kiem_ke_ca_id
+                       = k.id AND l.drug_catalog_id = d.drug_catalog_id
+                       AND l.don_vi = d.don_vi AND l.lech <> 0))) AS so_lech,
                    (SELECT count(*) FROM public.kiem_ke_ca_dong d
                      WHERE d.kiem_ke_ca_id = k.id AND d.chua_ap IS NOT NULL
                        AND d.chua_ap <> 0) AS so_chua_ap
@@ -869,22 +885,25 @@ async def luu_dem(
     if not dong or len(dong) > DONG_TOI_DA:
         raise ValidationError(f"Gửi từ 1 đến {DONG_TOI_DA} dòng mỗi lần.")
     ghi: list[tuple[int, str, str, Decimal | None, datetime | None]] = []
+    ghi_lo: list[tuple[int, str, str, Decimal | None, datetime | None, str]] = []
     for i, d in enumerate(dong, 1):
         thuoc = _doc_uuid(d.get("drug_catalog_id"), f"Thuốc ở dòng {i}")
         dv = str(d.get("don_vi") or "").strip().lower()
         if not dv or len(dv) > 50:
             raise ValidationError(f"Dòng {i}: thiếu đơn vị.")
         raw = d.get("dem")
-        if raw is None or str(raw).strip() == "":
-            ghi.append((i, thuoc, dv, None, None))
-            continue
-        so = so_hoac_none(raw)
-        if so is None:
+        so = None if raw is None or str(raw).strip() == "" else so_hoac_none(raw)
+        if so is None and not (raw is None or str(raw).strip() == ""):
             raise ValidationError(f"Dòng {i}: số đếm phải là số không âm, hợp lý.")
-        ghi.append((i, thuoc, dv, so, doc_gio(d.get("dem_luc"))))
+        gio = doc_gio(d.get("dem_luc")) if so is not None else None
+        if d.get("drug_batch_id"):  # đếm theo lô (02/12) — `kiem_ca_theo_lo`
+            lo = _doc_uuid(d.get("drug_batch_id"), f"Lô ở dòng {i}")
+            ghi_lo.append((i, thuoc, dv, so, gio, lo))
+        else:
+            ghi.append((i, thuoc, dv, so, gio))
     async with pool.acquire() as conn, conn.transaction():
         p = await _khoa_phieu_nhap(conn, identity, pid)
-        for i, thuoc, dv, so, _gio in ghi:
+        for i, thuoc, dv, so, _gio in ghi + [x[:5] for x in ghi_lo]:
             if p["phieu_truoc_id"] and not await conn.fetchval(
                 "SELECT 1 FROM public.kiem_ke_ca_dong WHERE kiem_ke_ca_id=$1::uuid"
                 " AND drug_catalog_id=$2::uuid AND don_vi=$3",
@@ -912,6 +931,7 @@ async def luu_dem(
                     dv,
                 )
                 continue
+            await bo_lo_cua_dong(conn, pid, thuoc, dv)
             try:
                 await conn.execute(
                     "INSERT INTO public.kiem_ke_ca_dong AS d (clinic_id,"
@@ -932,6 +952,7 @@ async def luu_dem(
                 )
             except asyncpg.ForeignKeyViolationError as exc:
                 raise NotFoundError("Có thuốc không có trong danh mục kho.") from exc
+        await luu_lo(conn, identity, _co_so(identity), p, ghi_lo, bay_gio)
         return await _doc_phieu(conn, identity, pid)
 
 
@@ -977,6 +998,7 @@ async def dung_so_cuoi_ca_truoc(
             truoc,
             pid,
         )
+        await chep_lo_ca_truoc(conn, truoc, pid)
         await conn.execute(
             "UPDATE public.kiem_ke_ca SET dung_so_ca_truoc = true WHERE id = $1::uuid",
             pid,
@@ -1162,6 +1184,23 @@ async def _tinh_lech(
                 "lech": r["dem"] + n - may,
             }
         )
+    await ghep_lech_lo(
+        conn,
+        identity,
+        co_so,
+        p["id"],
+        ra,
+        lambda luc: moc_dem(
+            ngay=p["ngay"],
+            ca=p["ca"],
+            loai=p["loai"],
+            dem_luc=luc,
+            settings=settings,
+            hom_nay=hom_nay,
+            bay_gio=bay_gio,
+        ),
+        _LOAI_VAT_LY,
+    )
     return ra
 
 
@@ -1203,9 +1242,10 @@ async def xem_lech(
                 "ton_may": x["ton_may"],
                 "giao_chua_gan_lo": x["n"],
                 "lech": x["lech"],
+                "lo": x.get("lo") or [],
             }
             for x in tinh
-            if x["lech"] != 0
+            if co_lech(x)
         ]
     }
 
@@ -1372,7 +1412,7 @@ async def chot(
         thieu = [
             ten.get(x["thuoc"], "thuốc")
             for x in tinh
-            if x["lech"] != 0 and (x["thuoc"], x["don_vi"]) not in ly_do
+            if co_lech(x) and (x["thuoc"], x["don_vi"]) not in ly_do
         ]
         if thieu:
             raise ValidationError(
@@ -1388,7 +1428,8 @@ async def chot(
             lech: Decimal = x["lech"]
             chua_ap = None
             chua_ap_ly_do = None
-            if lech != 0:
+            theo_lo: dict[str, Decimal] = {}
+            if co_lech(x):
                 so_lech += 1
                 if x["moc"] is not None and await _co_kiem_sau(
                     conn, identity, pid, x["thuoc"], x["don_vi"], x["moc"]
@@ -1398,16 +1439,11 @@ async def chot(
                         "Đã có lần kiểm sau phiếu này — không sửa tồn theo số cũ.",
                     )
                 else:
-                    da_ap, _ap, thieu_ly_do = await _ap_lech(
-                        conn,
-                        identity,
-                        x["thuoc"],
-                        x["don_vi"],
-                        lech,
-                        pid,
-                        ly_do[khoa],
+                    da_ap, thieu_ly_do, theo_lo = await ap_lech_dong(
+                        conn, identity, co_so, pid, x, ly_do[khoa]
                     )
-                    da_ghi_so = da_ghi_so or da_ap != 0
+                    # A +2, B −2: tổng 0 mà sổ đã ghi — vẫn phải hoàn tác được.
+                    da_ghi_so = da_ghi_so or da_ap != 0 or any(theo_lo.values())
                     if da_ap != lech:
                         cu_the = await cau_cho_dong(
                             conn, identity.clinic_id, _co_so(identity), x, da_ap - lech
@@ -1426,10 +1462,11 @@ async def chot(
                 lech,
                 x["n"] or None,
                 x["n"],
-                ly_do.get(khoa) if lech != 0 else None,
+                ly_do.get(khoa) if co_lech(x) else None,
                 chua_ap,
                 chua_ap_ly_do,
             )
+            await luu_so_lo(conn, pid, x, theo_lo)
         # Kiểm một phần: còn (thuốc, đơn vị) có tồn ở quầy mà phiếu không đếm.
         mot_phan = bool(
             await conn.fetchval(
@@ -1581,8 +1618,8 @@ async def dieu_chinh_theo_kiem_ke(
         bo_qua: list[dict[str, Any]] = []
         for r in lech:
             can = Decimal(str(r["lech"]))
-            da_ap, cac_lo, thieu = await _ap_lech(
-                conn, identity, r["thuoc"], r["don_vi"], can, pid, ly
+            da_ap, cac_lo, thieu = await ap_lech_chia(
+                conn, identity, _co_so(identity), r["thuoc"], r["don_vi"], can, pid, ly
             )
             ap_dung += [{**_dong_bo(r), **x} for x in cac_lo]
             if da_ap != can:
@@ -1623,100 +1660,12 @@ async def dieu_chinh_theo_kiem_ke(
         return {"ok": True, "phieu_id": pid, "ap_dung": ap_dung, "bo_qua": bo_qua}
 
 
-async def _ap_lech(
-    conn: asyncpg.Connection,
-    identity: StaffIdentity,
-    thuoc: str,
-    don_vi: str,
-    can: Decimal,
-    phieu_id: str,
-    ly: str,
-    *,
-    ref_type: str = "kiem_ke_ca",
-) -> tuple[Decimal, list[dict[str, Any]], str | None]:
-    """Ghi `ADJUST` cho phần lệch `can` trên các lô QUẦY của (thuốc, đơn vị). Người
-    gọi đã khoá lô. Lệch dương cộng vào lô nhập gần nhất (thuốc thừa nhiều khả năng
-    là hàng vừa về); lệch âm trừ lô gần hết hạn trước (FEFO), không xuống dưới 0.
-    Trả (số đã ghi, các lô đã ghi, câu nói phần chưa ghi được và cách xử lý)."""
-    lo = await conn.fetch(
-        "SELECT id::text, batch_code, quantity_on_hand FROM public.drug_batch"
-        " WHERE clinic_id = $1::uuid AND location_id = $2::uuid AND noi_chua"
-        " = 'QUAY' AND drug_catalog_id = $3::uuid AND lower(btrim(unit)) = $4"
-        " ORDER BY expiry_date NULLS LAST, received_at, id",
-        identity.clinic_id,
-        _co_so(identity),
-        thuoc,
-        don_vi,
-    )
-    if can > 0:
-        if not lo:
-            return (
-                Decimal(0),
-                [],
-                "Quầy chưa có lô nào của thuốc này theo đơn vị này để cộng — chuyển "
-                "lô từ kho ra quầy hoặc nhập lô, rồi lập phiếu kiểm đột xuất.",
-            )
-        dich = await conn.fetchrow(
-            "SELECT id::text, batch_code FROM public.drug_batch WHERE id ="
-            " ANY($1::uuid[]) ORDER BY received_at DESC NULLS LAST, id DESC LIMIT 1",
-            [b["id"] for b in lo],
-        )
-        assert dich is not None
-        await _ghi_adjust(
-            conn, identity, dich["id"], can, phieu_id, ly, ref_type=ref_type
-        )
-        return can, [{"lo": dich["batch_code"], "so_luong": float(can)}], None
-    con = -can
-    ghi: list[dict[str, Any]] = []
-    for b in lo:
-        if con <= 0:
-            break
-        lay = min(Decimal(str(b["quantity_on_hand"])), con)
-        if lay <= 0:
-            continue
-        await _ghi_adjust(
-            conn, identity, b["id"], -lay, phieu_id, ly, ref_type=ref_type
-        )
-        ghi.append({"lo": b["batch_code"], "so_luong": float(-lay)})
-        con -= lay
-    if con > 0:
-        return (
-            can + con,
-            ghi,
-            "Quầy không còn đủ tồn để trừ hết phần lệch — thuốc đã đi sau lúc đếm. "
-            "Đếm lại rồi lập phiếu kiểm đột xuất.",
-        )
-    return can, ghi, None
-
-
 def _dong_bo(r: asyncpg.Record) -> dict[str, Any]:
     return {
         "drug_catalog_id": r["thuoc"],
         "don_vi": r["don_vi"],
         "lech": float(r["lech"]),
     }
-
-
-async def _ghi_adjust(
-    conn: asyncpg.Connection,
-    identity: StaffIdentity,
-    lo_id: str,
-    so: Decimal,
-    phieu_id: str,
-    ly: str,
-    *,
-    ref_type: str = "kiem_ke_ca",
-) -> None:
-    await PharmacyService._ghi_so_trong(
-        conn,
-        identity=identity,
-        drug_batch_id=lo_id,
-        txn_type=DIEU_CHINH,
-        quantity=so,
-        reason=f"Điều chỉnh theo kiểm kê: {ly}",
-        ref_type=ref_type,
-        ref_id=phieu_id,
-    )
 
 
 async def hoan_tac_dieu_chinh(
@@ -1755,7 +1704,7 @@ async def hoan_tac_dieu_chinh(
             " coalesce(d.dem_luc, k.chot_luc) AS moc"
             " FROM public.kiem_ke_ca_dong d JOIN public.kiem_ke_ca k"
             " ON k.id = d.kiem_ke_ca_id WHERE d.kiem_ke_ca_id = $1::uuid"
-            " AND d.lech <> 0",
+            " AND (d.lech <> 0 OR d.ly_do IS NOT NULL)",  # ly_do: cả lô lệch bù nhau
             pid,
         ):
             if await _co_kiem_sau(
@@ -1792,7 +1741,7 @@ async def hoan_tac_dieu_chinh(
                     "Không hoàn tác được: phần thuốc đã cộng thêm sau kiểm kê giờ đã"
                     " bán / xuất hết khỏi lô — xử lý bằng một lần điều chỉnh mới."
                 )
-            await _ghi_adjust(
+            await ghi_adjust(
                 conn,
                 identity,
                 t["lo"],

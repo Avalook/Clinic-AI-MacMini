@@ -29,7 +29,7 @@ function nap(duongDan: string, mock: Record<string, unknown>): Comp {
   return exports.default;
 }
 
-type DongCanDem = { khoa: string; thuoc: string; ten: string; dv: string };
+type DongCanDem = { khoa: string; thuoc: string; ten: string; dv: string; maLo?: string; dauNhom?: boolean };
 const DONG_KIEM: Record<string, unknown> = {};
 runInNewContext(
   ts.transpileModule(doc("app/(dashboard)/pharmacy/inventory/dong-kiem-ca.ts"), {
@@ -47,6 +47,8 @@ const MOCK = {
   "../../form-ui": { INPUT: "i", TBL_DIV: "d", TBL_HEAD: "h", TBL_WRAP: "w" },
   "./gui-kho": { soKho: (n: unknown) => String(n ?? 0) },
   "./dong-kiem-ca": DONG_KIEM,
+  // 02/12: danh sách dòng lệch của hộp chốt tách khỏi KiemKeCa.tsx.
+  "./DongLechChot": () => null,
   // 20/11: kiểu + lời gọi API và tự lưu nháp tách khỏi KiemKeCa.tsx.
   "./kiem-ca-kieu": { goi: () => new Promise(() => {}) },
   "./gui-dem": { dongCanGui: () => [] },
@@ -138,6 +140,30 @@ test("Kiểm ca: chỉ đếm lô QUẦY còn thuốc — bỏ lô quầy tồn 
   const kiem = doc("app/(dashboard)/pharmacy/inventory/KiemKeCa.tsx");
   assert.match(kiem, /dongCanDem\(batches, phieu\?\.dong \?\? \[\]\)/);
   assert.doesNotMatch(kiem, /donViCoTon/);
+});
+
+// 02/12: đếm theo LÔ — mỗi lô quầy còn thuốc một dòng, gom dưới tên thuốc.
+test("Kiểm ca theo lô: mỗi lô quầy một dòng, tên thuốc chỉ ở dòng đầu, lô gần hết hạn trước", () => {
+  const dongCanDem = napDongKiem();
+  const lo = (id: string, ma: string, han: string, ton: number, thuoc = "x") => ({
+    id,
+    batch_code: ma,
+    expiry_date: han,
+    drug_catalog_id: thuoc,
+    unit: "gói",
+    noi_chua: "QUAY",
+    quantity_on_hand: ton,
+    drug: { name_base: "Androgel", name_raw: "Androgel", variant: null },
+  });
+  const r = dongCanDem([lo("b", "B456", "2027-09-30", 10), lo("a", "A123", "2027-03-31", 14), lo("c", "C1", "2027-01-01", 0)], []);
+  assert.deepEqual(r.map((d) => [d.maLo, d.dauNhom]), [["A123", true], ["B456", false]]);
+  assert.deepEqual(r.map((d) => d.khoa), ["x|gói|a", "x|gói|b"]);
+  // Phiếu đã đếm lô C (nay về 0) vẫn giữ dòng C; dòng theo thuốc cũ thì nhường cho dòng lô.
+  const p = [{ drug_catalog_id: "x", don_vi: "gói", ten: "Androgel", lo: [{ drug_batch_id: "c", batch_code: "C1", expiry_date: "2027-01-01" }] }];
+  assert.deepEqual(dongCanDem([lo("a", "A123", "2027-03-31", 14)], p).map((d) => d.maLo), ["C1", "A123"]);
+  const cu = [{ drug_catalog_id: "x", don_vi: "gói", ten: "Androgel" }];
+  assert.deepEqual(dongCanDem([lo("a", "A123", "2027-03-31", 14)], cu).map((d) => d.khoa), ["x|gói|a"]);
+  assert.equal((DONG_KIEM.hanNgan as (s: string) => string)("2027-03-31"), "31/03/2027");
 });
 
 test("Chốt kiểm kê phải qua xác nhận TẠI CHỖ (XacNhanTaiCho), nút Chốt không gọi chốt ngay", () => {
