@@ -132,6 +132,11 @@ END
 $$;
 
 -- ── 4. Đóng 19 dòng prod (đọc prod 02/12/2026; DB khác: 0 dòng) ───────────
+-- `dong_no_boi` để trống: migration không có người bấm; người quyết (Tuyền) ghi
+-- trong lý do. Số dòng đã đóng in ra NOTICE — prod phải thấy 18 rồi 1.
+DO $$
+DECLARE n integer;
+BEGIN
 UPDATE public.thuoc_giao_chua_gan_lo
    SET dong_no_luc = now(),
        dong_no_ly_do = 'Đã bán, đã thu tiền, không truy được lô — hàng đã trừ bằng'
@@ -150,6 +155,8 @@ UPDATE public.thuoc_giao_chua_gan_lo
        'e9f4b6ed-6f61-4fa1-8312-265ee4a6e5c1', '66c6fea1-f62d-42d1-adfd-6f41c9535c44',
        '23666a57-c734-4616-8466-07268b4ebb5a', 'c4e4d56e-672d-46f2-bbbd-b0a088c4a17b',
        '4bf3272e-5223-439a-80f7-767b5a3cdc7a');
+GET DIAGNOSTICS n = ROW_COUNT;
+RAISE NOTICE 'Đóng nợ Androgel gói: % dòng (prod kỳ vọng 18)', n;
 
 UPDATE public.thuoc_giao_chua_gan_lo
    SET dong_no_luc = now(),
@@ -157,3 +164,7 @@ UPDATE public.thuoc_giao_chua_gan_lo
                        || ' từng có lô trong kho (Tuyền chốt 02/12/2026)'
  WHERE drug_batch_id IS NULL AND huy_luc IS NULL AND dong_no_luc IS NULL
    AND id = '6be60124-2f59-463e-9e6c-692225188c3c';
+GET DIAGNOSTICS n = ROW_COUNT;
+RAISE NOTICE 'Đóng nợ Dermolivo gel: % dòng (prod kỳ vọng 1)', n;
+END
+$$;
