@@ -631,7 +631,7 @@ export interface DongThuoc {
   luu_y: string;
   /** Mẫu cách dùng đã điền sẵn dòng này (nếu có) — để còn biết chữ từ đâu ra. */
   mau_ma: string | null;
-  /** Đơn giá KHO (máy chủ) — chỉ HIỂN THỊ; null = ngoài danh mục / chưa có giá. */
+  /** Đơn giá KHO (máy chủ) — chỉ HIỂN THỊ; null = dòng cũ chưa gắn thuốc kho / chưa có giá. */
   don_gia?: number | null;
   /** ĐVT kê mặc định, có thì chỉ hiển thị (đơn vị mẹ, nếu thiếu dùng `don_vi_ban`). */
   dvt_kho?: string | null;
@@ -660,23 +660,6 @@ export function dongTuMau(m: MauThuoc): DongThuoc {
     don_gia: m.drug_catalog_id ? (m.gia ?? null) : null,
     dvt_kho: dvtKho,
     cach_dung_ct: null, // cách dùng cố định ở Danh mục; máy chủ tự đọc khi tính
-  };
-}
-
-/** "+ Thuốc ngoài danh mục": dòng trống, bác sĩ gõ tên / ĐVT tự do. Chưa có tên
- *  thì chưa lưu (`luuDon` bỏ dòng không tên). */
-export function dongNgoaiDanhMuc(): DongThuoc {
-  return {
-    drug_catalog_id: null,
-    ten_thuoc: "",
-    duong_dung: "",
-    so_luong: "",
-    don_vi: "",
-    cach_dung: "",
-    luu_y: "",
-    mau_ma: null,
-    don_gia: null,
-    dvt_kho: null,
   };
 }
 

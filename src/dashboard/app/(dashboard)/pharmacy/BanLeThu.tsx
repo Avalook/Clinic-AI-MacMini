@@ -32,6 +32,7 @@ import type { KetQuaChia } from "../thu-ngan/ChiaHinhThuc";
 import type { GiamGiaResult } from "../thu-ngan/GiamGia";
 import NutHoanTac from "../thu-ngan/NutHoanTac";
 import { NhomThu, type ChoXacMinh, type HoaDon } from "../thu-ngan/QuayThuNgan";
+import { lyDoKhoaTheoDong } from "@/lib/dong-thuoc-khoa";
 import { CHAM } from "./DongThuoc";
 import LichSuDonThuoc, { type GoiLichSu } from "./LichSuDonThuoc";
 import { anNoiDon, useNoiDon } from "./thong-bao-noi-don";
@@ -238,6 +239,7 @@ export default function BanLeThu({ visitId }: { visitId: string }) {
         <ChinhDonQuay
           key={lanNoi}
           visitId={visitId}
+          khoa={lyDoKhoaTheoDong(doc.hoa_don?.dong)}
           theoDon={donNoi ? theoDon : undefined}
           nhacChung={donNoi ? goiDon?.nhac_chung : undefined}
           goiYThuoc={goiYThuoc}

@@ -112,6 +112,7 @@ async def test_1_ba_thuoc_mot_het_chi_thu_hai_dong(q: Quay) -> None:
     assert [(d.source_id, d.ly_do_khoa) for d in hd.dong_khoa] == [(rx_c, HET)]
     api = {d["source_id"]: d for d in hd.cho_api()["dong"]}
     assert api[rx_c]["khoa"] is True and api[rx_c]["thanh_tien"] is None
+    assert api[rx_c]["sua_so_mo_khoa"] is False  # hết hẳn: hạ số không mở
     assert api[rx_a]["khoa"] is False and api[rx_a]["ly_do_khoa"] is None
 
     kq = await _thu(q)
@@ -162,6 +163,7 @@ async def test_3_ke_bon_con_hai_khoa_dong_noi_ro(q: Quay) -> None:
     (d,) = hd.dong_khoa
     assert d.source_id == rx and d.ly_do_khoa is not None
     assert d.ly_do_khoa.startswith("Chỉ còn 2 viên")
+    assert hd.cho_api()["dong"][0]["sua_so_mo_khoa"] is True  # quầy mở ô số
     assert hd.tong == 0 and hd.dong == []
     with pytest.raises(ValidationError, match="không có khoản nào"):
         await _thu(q)

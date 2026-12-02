@@ -66,12 +66,11 @@ SELECT b.location_id::text AS co_so, b.drug_catalog_id::text AS thuoc,
 _GIU_SQL = """
 SELECT public.co_so_cua_luot(g.clinic_id, p.visit_id)::text AS co_so,
        g.drug_catalog_id::text AS thuoc, p.unit, sum(g.so_luong) AS so
-  FROM public.thuoc_giao_chua_gan_lo g
+  FROM public.thuoc_giao_no_mo g
   JOIN public.prescription p ON p.id = g.prescription_id
   /* rx:gom-ca-lich-su: thuốc đã rời kệ vẫn trừ dù dòng đơn sau đó bị bác sĩ
      đính chính */
  WHERE g.clinic_id = $1::uuid AND g.drug_catalog_id = ANY($2::uuid[])
-   AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL
  GROUP BY 1, 2, 3
 UNION ALL
 SELECT public.co_so_cua_luot(c.clinic_id, c.visit_id)::text,
@@ -176,6 +175,17 @@ def ly_do_khoa_dong(
     except ConflictError:
         return "Lô không tách lẻ đúng số này — sửa số lượng theo đơn vị của lô để thu"
     return None
+
+
+def sua_so_mo_khoa(
+    ton: TonThuoc, doi: QuyDoiDong, so: Decimal, them_giu: Giu = ()
+) -> bool:
+    """Dòng khoá có MỞ được bằng cách hạ số lượng không — đúng khi lý do là "Chỉ còn
+    N" (còn một phần). Hết hẳn, thiếu hệ số đơn vị, hay đủ số mà lô không tách lẻ:
+    hạ số không giúp gì → False. Màn quầy chỉ đọc cờ này để mở / khoá ô số lượng."""
+    if ly_do_khoa_dong(ton, doi, so, them_giu) is None:
+        return False
+    return Decimal(0) < con_ban_duoc(ton, doi, them_giu) < so
 
 
 def chon_lo_giao(
@@ -326,4 +336,5 @@ __all__ = [
     "khoa_lo_de_giao",
     "ly_do_khoa_dong",
     "ly_do_thieu",
+    "sua_so_mo_khoa",
 ]

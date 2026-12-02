@@ -56,8 +56,7 @@ class DongHoaDon:
     thanh_tien: Decimal | None
     ben_thu: str
     drug_catalog_id: str | None = None
-    # Mã ĐỊNH DANH của thứ được bán: service_code (chỉ định), mã loại khám
-    # (tiền khám). Thuốc dùng drug_catalog_id. Vào revision (review CP1 #2).
+    # Mã ĐỊNH DANH thứ được bán: service_code / mã loại khám. Vào revision (CP1 #2).
     ma: str | None = None
     # Vì sao dòng này chưa thu được (thiếu giá, mâu thuẫn giá, chưa xác định
     # thuốc kho, thiếu số lượng). Rỗng = thu được.
@@ -70,8 +69,9 @@ class DongHoaDon:
     # giữ lại để giao / khách trả không đọc nhầm hệ số đã sửa ở danh mục. Không vào
     # `revision`: đơn vị + đơn giá đã có ở đó, hệ số không đổi tiền.
     he_so: Decimal | None = None
-    # Thuốc CHƯA thu mà quầy + kho không đủ (30/11): dòng khoá, không thu được.
+    # Thuốc chưa thu, quầy + kho thiếu (30/11): khoá; sua_so_mo_khoa = "Chỉ còn N".
     ly_do_khoa: str | None = None
+    sua_so_mo_khoa: bool = False
 
 
 @dataclass

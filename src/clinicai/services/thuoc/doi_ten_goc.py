@@ -73,8 +73,8 @@ async def _kiem_khong_cho_gan(
     conn: asyncpg.Connection, clinic_id: str, thuoc: str
 ) -> None:
     n = await conn.fetchval(
-        "SELECT count(*) FROM public.thuoc_giao_chua_gan_lo WHERE clinic_id = $1::uuid"
-        " AND drug_catalog_id = $2::uuid AND drug_batch_id IS NULL AND huy_luc IS NULL",
+        "SELECT count(*) FROM public.thuoc_giao_no_mo WHERE clinic_id = $1::uuid"
+        " AND drug_catalog_id = $2::uuid",
         clinic_id,
         thuoc,
     )
