@@ -341,8 +341,7 @@ WITH hang AS (
         ON rx.id = r.prescription_id AND rx.clinic_id = r.clinic_id
      WHERE r.clinic_id = $1::uuid AND r.disposition = 'BAN_LAI'
     UNION ALL
-    -- Đã giao mà chưa gán lô: thuốc đã rời quầy, sổ kho chưa có gì. Gán xong thì
-    -- dòng này nhường chỗ cho dòng sổ GAN_LO (giờ giao ghi trong lý do của dòng ấy).
+    -- Giao chưa gán lô (kể cả nợ đã đóng, để truy); gán xong nhường dòng sổ GAN_LO.
     SELECT 'gan-' || g.id::text, g.giao_luc, 'DISPENSE', 'QUAY', NULL, 'prescription',
            NULL, NULL, NULL,
            round(-g.so_luong * coalesce(public.he_so_don_vi(
@@ -352,7 +351,9 @@ WITH hang AS (
                         THEN c.don_vi_ban
                         ELSE coalesce(nullif(btrim(p.unit), ''), c.don_vi_ban) END
               FROM public.drug_catalog c WHERE c.id = g.drug_catalog_id),
-           NULL, NULL, NULL, NULL, g.giao_boi, 'Chưa trừ kho, chờ gán lô',
+           NULL, NULL, NULL, NULL, g.giao_boi,
+           CASE WHEN g.dong_no_luc IS NULL THEN 'Chưa trừ kho, chờ gán lô'
+                ELSE 'Đã bán, không truy được lô (đóng nợ)' END,
            NULL, NULL, NULL, NULL, NULL, p.visit_id, p.clinic_patient_id,
            NULL, NULL, true
       FROM public.thuoc_giao_chua_gan_lo g
@@ -468,14 +469,13 @@ async def _dang_o_dau(
                    AS don_vi,
                sum(round(g.so_luong * coalesce(public.he_so_don_vi(
                    g.clinic_id, g.drug_catalog_id, p.unit), 1), 3)) AS so_luong
-          FROM public.thuoc_giao_chua_gan_lo g
+          FROM public.thuoc_giao_no_mo g
           /* rx:gom-ca-lich-su: thuốc ĐÃ giao vẫn phải tính dù dòng đơn sau đó bị
              bác sĩ đính chính — kệ đã thiếu thuốc ấy */
           JOIN public.prescription p
             ON p.id = g.prescription_id AND p.clinic_id = g.clinic_id
           JOIN public.drug_catalog c ON c.id = g.drug_catalog_id
          WHERE g.clinic_id = $1::uuid AND g.drug_catalog_id = $3::uuid
-           AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL
            AND coalesce(public.co_so_cua_luot(g.clinic_id, p.visit_id), $2::uuid)
                = $2::uuid
          GROUP BY 1
