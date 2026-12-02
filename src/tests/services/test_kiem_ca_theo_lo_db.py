@@ -14,9 +14,10 @@ from typing import Any
 import asyncpg
 import pytest
 
-from clinicai.api.exceptions import ValidationError
+from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kiem_ke_ca_service as kk
+from clinicai.services import lech_kiem_ke_service as lech
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_kho_quay_db import Co, _nhap_kho, co  # noqa: F401
@@ -248,3 +249,25 @@ async def test_dung_so_cuoi_ca_truoc_chep_ca_so_tung_lo(co: Co) -> None:
         "LO-A": D(10),
         "LO-B": D(20),
     }
+
+
+async def test_sua_so_sau_cung_chan_dong_dem_theo_lo(co: Co) -> None:
+    """ "Sửa số sau cùng" chia theo thuốc — với dòng đếm theo lô sẽ ghi sai lô → 409,
+    sổ không đổi."""
+    drug, a, b = await _hai_lo(co)
+    pid = await _mo(co)
+    await _dem_lo(co, pid, drug, **{a: 10, b: 17})
+    await _chot(co, pid)
+    dong_id = await co.q.pool.fetchval(
+        "SELECT id::text FROM kiem_ke_ca_dong WHERE kiem_ke_ca_id = $1::uuid", pid
+    )
+    with pytest.raises(ConflictError, match="theo từng lô"):
+        await lech.sua_so_sau_cung(
+            co.q.pool,
+            identity=co.ds,
+            nguon="CA",
+            dong_id=dong_id,
+            so_moi=30,
+            ly_do="Đếm lại",
+        )
+    assert await _ton(co, a) == 10 and await _ton(co, b) == 17

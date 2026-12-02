@@ -39,6 +39,11 @@ QUYEN_SUA_SO = ("report.view", "config.clinic.manage")
 
 TRAN_DONG = 1000
 
+DEM_THEO_LO = (
+    "Thuốc này đã đếm theo từng lô — chưa sửa số sau cùng được ở đây. Muốn sửa:"
+    " hoàn tác phiếu kiểm ca rồi đếm lại và chốt."
+)
+
 _SQL_CA = """
 SELECT 'CA' AS nguon, d.id::text AS dong_id, k.ngay, k.ca, k.loai,
        k.chot_luc AS luc, d.drug_catalog_id::text AS drug_catalog_id,
@@ -215,6 +220,16 @@ async def sua_so_sau_cung(
             da_hoan_tac = bool(g["da_hoan_tac"])
         if da_hoan_tac:
             raise ConflictError("Phiếu này đã hoàn tác — không sửa số được.")
+        # Dòng đếm theo lô (02/12/2026): sửa ở đây chia theo thuốc, sẽ ghi ADJUST vào
+        # lô khác lô đã đếm và lệch với số từng lô trong phiếu → chặn, chờ bản sửa
+        # theo lô.
+        if nguon == "CA" and await conn.fetchval(
+            "SELECT 1 FROM public.kiem_ke_ca_dong_lo l JOIN public.kiem_ke_ca_dong d"
+            " ON d.kiem_ke_ca_id = l.kiem_ke_ca_id AND d.drug_catalog_id ="
+            " l.drug_catalog_id AND d.don_vi = l.don_vi WHERE d.id = $1::uuid LIMIT 1",
+            ma,
+        ):
+            raise ConflictError(DEM_THEO_LO)
         co_sau = (
             await _co_kiem_sau(
                 conn, identity, g["phieu"], g["thuoc"], g["don_vi"], g["moc"]

@@ -46,6 +46,29 @@ async def luu_lo(
         return
     if p["phieu_truoc_id"]:
         raise ValidationError("Bản sửa sửa số theo thuốc, không theo lô.")
+    await _kiem_lo_quay(conn, identity, co_so, ghi)
+    for _i, thuoc, dv, so, gio, lo in ghi:
+        if so is None:
+            await conn.execute(
+                "DELETE FROM public.kiem_ke_ca_dong_lo WHERE kiem_ke_ca_id = $1::uuid"
+                " AND drug_batch_id = $2::uuid",
+                p["id"],
+                lo,
+            )
+            continue
+        luc = gio if gio is not None and p["tao_luc"] <= gio <= bay_gio else bay_gio
+        await _ghi_mot_lo(conn, identity.clinic_id, p["id"], thuoc, dv, lo, so, luc)
+    for thuoc, dv in sorted({(x[1], x[2]) for x in ghi}):
+        await _gop_tong_dong(conn, p["id"], thuoc, dv)
+
+
+async def _kiem_lo_quay(
+    conn: asyncpg.Connection,
+    identity: StaffIdentity,
+    co_so: str,
+    ghi: Sequence[DongLo],
+) -> None:
+    """Mỗi lô gửi lên phải là lô Ở QUẦY của đúng thuốc + đơn vị, ở cơ sở này."""
     for i, thuoc, dv, _so, _gio, lo in ghi:
         if not await conn.fetchval(
             "SELECT 1 FROM public.drug_batch WHERE id = $1::uuid"
@@ -61,64 +84,73 @@ async def luu_lo(
             raise ValidationError(
                 f"Dòng {i}: lô này không phải lô ở quầy của thuốc / đơn vị ấy."
             )
-    for _i, thuoc, dv, so, gio, lo in ghi:
-        if so is None:
-            await conn.execute(
-                "DELETE FROM public.kiem_ke_ca_dong_lo WHERE kiem_ke_ca_id = $1::uuid"
-                " AND drug_batch_id = $2::uuid",
-                p["id"],
-                lo,
-            )
-            continue
-        luc = gio if gio is not None and p["tao_luc"] <= gio <= bay_gio else bay_gio
-        await conn.execute(
-            "INSERT INTO public.kiem_ke_ca_dong (clinic_id, kiem_ke_ca_id,"
-            " drug_catalog_id, don_vi, dem, dem_luc) VALUES ($1::uuid, $2::uuid,"
-            " $3::uuid, $4, 0, $5) ON CONFLICT (kiem_ke_ca_id, drug_catalog_id,"
-            " don_vi) DO NOTHING",
-            identity.clinic_id,
-            p["id"],
-            thuoc,
-            dv,
-            luc,
-        )
-        await conn.execute(
-            "INSERT INTO public.kiem_ke_ca_dong_lo AS l (clinic_id, kiem_ke_ca_id,"
-            " drug_catalog_id, don_vi, drug_batch_id, dem, dem_luc) VALUES ($1::uuid,"
-            " $2::uuid, $3::uuid, $4, $5::uuid, $6, $7)"
-            " ON CONFLICT (kiem_ke_ca_id, drug_batch_id) DO UPDATE"
-            " SET dem = EXCLUDED.dem, dem_luc = CASE WHEN l.dem = EXCLUDED.dem"
-            " THEN l.dem_luc ELSE EXCLUDED.dem_luc END",
-            identity.clinic_id,
-            p["id"],
-            thuoc,
-            dv,
-            lo,
-            so,
-            luc,
-        )
-    for thuoc, dv in sorted({(x[1], x[2]) for x in ghi}):
-        await conn.execute(
-            "UPDATE public.kiem_ke_ca_dong d SET dem = s.dem, dem_luc = s.luc"
-            " FROM (SELECT sum(dem) AS dem, max(dem_luc) AS luc"
-            " FROM public.kiem_ke_ca_dong_lo WHERE kiem_ke_ca_id = $1::uuid"
-            " AND drug_catalog_id = $2::uuid AND don_vi = $3) s"
-            " WHERE d.kiem_ke_ca_id = $1::uuid AND d.drug_catalog_id = $2::uuid"
-            " AND d.don_vi = $3 AND s.dem IS NOT NULL",
-            p["id"],
-            thuoc,
-            dv,
-        )
-        await conn.execute(
-            "DELETE FROM public.kiem_ke_ca_dong d WHERE d.kiem_ke_ca_id = $1::uuid"
-            " AND d.drug_catalog_id = $2::uuid AND d.don_vi = $3 AND NOT EXISTS"
-            " (SELECT 1 FROM public.kiem_ke_ca_dong_lo l WHERE l.kiem_ke_ca_id ="
-            " d.kiem_ke_ca_id AND l.drug_catalog_id = d.drug_catalog_id"
-            " AND l.don_vi = d.don_vi)",
-            p["id"],
-            thuoc,
-            dv,
-        )
+
+
+async def _ghi_mot_lo(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    pid: str,
+    thuoc: str,
+    dv: str,
+    lo: str,
+    so: Decimal,
+    luc: datetime,
+) -> None:
+    """Mở dòng thuốc (dem 0, tổng gộp sau) nếu chưa có, rồi ghi số của lô. Số không
+    đổi thì giữ giờ gõ cũ — mốc sổ của lô không trôi theo mỗi lần tự lưu."""
+    await conn.execute(
+        "INSERT INTO public.kiem_ke_ca_dong (clinic_id, kiem_ke_ca_id,"
+        " drug_catalog_id, don_vi, dem, dem_luc) VALUES ($1::uuid, $2::uuid,"
+        " $3::uuid, $4, 0, $5) ON CONFLICT (kiem_ke_ca_id, drug_catalog_id,"
+        " don_vi) DO NOTHING",
+        clinic_id,
+        pid,
+        thuoc,
+        dv,
+        luc,
+    )
+    await conn.execute(
+        "INSERT INTO public.kiem_ke_ca_dong_lo AS l (clinic_id, kiem_ke_ca_id,"
+        " drug_catalog_id, don_vi, drug_batch_id, dem, dem_luc) VALUES ($1::uuid,"
+        " $2::uuid, $3::uuid, $4, $5::uuid, $6, $7)"
+        " ON CONFLICT (kiem_ke_ca_id, drug_batch_id) DO UPDATE"
+        " SET dem = EXCLUDED.dem, dem_luc = CASE WHEN l.dem = EXCLUDED.dem"
+        " THEN l.dem_luc ELSE EXCLUDED.dem_luc END",
+        clinic_id,
+        pid,
+        thuoc,
+        dv,
+        lo,
+        so,
+        luc,
+    )
+
+
+async def _gop_tong_dong(
+    conn: asyncpg.Connection, pid: str, thuoc: str, dv: str
+) -> None:
+    """Dòng thuốc = cộng các lô; không còn lô nào thì bỏ dòng."""
+    await conn.execute(
+        "UPDATE public.kiem_ke_ca_dong d SET dem = s.dem, dem_luc = s.luc"
+        " FROM (SELECT sum(dem) AS dem, max(dem_luc) AS luc"
+        " FROM public.kiem_ke_ca_dong_lo WHERE kiem_ke_ca_id = $1::uuid"
+        " AND drug_catalog_id = $2::uuid AND don_vi = $3) s"
+        " WHERE d.kiem_ke_ca_id = $1::uuid AND d.drug_catalog_id = $2::uuid"
+        " AND d.don_vi = $3 AND s.dem IS NOT NULL",
+        pid,
+        thuoc,
+        dv,
+    )
+    await conn.execute(
+        "DELETE FROM public.kiem_ke_ca_dong d WHERE d.kiem_ke_ca_id = $1::uuid"
+        " AND d.drug_catalog_id = $2::uuid AND d.don_vi = $3 AND NOT EXISTS"
+        " (SELECT 1 FROM public.kiem_ke_ca_dong_lo l WHERE l.kiem_ke_ca_id ="
+        " d.kiem_ke_ca_id AND l.drug_catalog_id = d.drug_catalog_id"
+        " AND l.don_vi = d.don_vi)",
+        pid,
+        thuoc,
+        dv,
+    )
 
 
 async def bo_lo_cua_dong(
@@ -213,43 +245,8 @@ async def ghep_lech_lo(
     )
     if not lo:
         return
-    moc = [moc_cua(r["dem_luc"]) for r in lo]
-    ps = {
-        r["lo"]: Decimal(str(r["so"]))
-        for r in await conn.fetch(
-            "WITH d AS (SELECT * FROM unnest($1::uuid[], $2::timestamptz[])"
-            " AS d(lo, moc)) SELECT d.lo::text AS lo, coalesce(sum(t.quantity), 0)"
-            " AS so FROM d LEFT JOIN public.inventory_txn t ON t.drug_batch_id = d.lo"
-            " AND t.clinic_id = $3::uuid AND t.performed_at > d.moc"
-            " AND t.txn_type = ANY($4::text[]) GROUP BY 1",
-            [r["lo_id"] for r in lo],
-            moc,
-            identity.clinic_id,
-            [x for x in loai_vat_ly if x != "ADJUST"],
-        )
-    }
-    khoa = sorted({(r["thuoc"], r["don_vi"]) for r in lo})
-    sot = await conn.fetch(
-        "SELECT c.name_raw AS ten, b.batch_code FROM public.drug_batch b"
-        " JOIN public.drug_catalog c ON c.id = b.drug_catalog_id"
-        " WHERE b.clinic_id = $1::uuid AND b.location_id = $2::uuid"
-        " AND b.noi_chua = 'QUAY' AND b.quantity_on_hand > 0"
-        " AND (b.drug_catalog_id::text, lower(btrim(b.unit)))"
-        " IN (SELECT * FROM unnest($3::text[], $4::text[]))"
-        " AND b.id <> ALL($5::uuid[]) ORDER BY 1, 2",
-        identity.clinic_id,
-        co_so,
-        [k[0] for k in khoa],
-        [k[1] for k in khoa],
-        [r["lo_id"] for r in lo],
-    )
-    if sot:
-        ds = ", ".join(f"{r['ten']} lô {r['batch_code']}" for r in sot[:5])
-        raise ValidationError(
-            f"Còn lô chưa đếm: {ds}"
-            + (f" và {len(sot) - 5} lô khác" if len(sot) > 5 else "")
-            + " — nhập số đếm (0 nếu không còn trên kệ)."
-        )
+    await _chan_lo_chua_dem(conn, identity.clinic_id, co_so, lo)
+    ps = await _so_sau_moc(conn, identity.clinic_id, lo, moc_cua, loai_vat_ly)
     theo_dong: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for r in lo:
         ton = Decimal(str(r["ton"])) - ps.get(r["lo_id"], Decimal(0))
@@ -269,6 +266,59 @@ async def ghep_lech_lo(
             x["lo"] = cac_lo
             x["ton_may"] = sum((lo["ton_may"] for lo in cac_lo), Decimal(0))
             x["lech"] = x["dem"] + x["n"] - x["ton_may"]
+
+
+async def _so_sau_moc(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    lo: Sequence[Any],
+    moc_cua: Callable[[datetime | None], datetime],
+    loai_vat_ly: Sequence[str],
+) -> dict[str, Decimal]:
+    """Cộng sổ vật lý (trừ ADJUST) của mỗi lô SAU mốc của chính lô đó — cùng định
+    nghĩa "sổ tại lúc đếm" như dòng thuốc ở `_tinh_lech`, chỉ khác mốc riêng."""
+    return {
+        r["lo"]: Decimal(str(r["so"]))
+        for r in await conn.fetch(
+            "WITH d AS (SELECT * FROM unnest($1::uuid[], $2::timestamptz[])"
+            " AS d(lo, moc)) SELECT d.lo::text AS lo, coalesce(sum(t.quantity), 0)"
+            " AS so FROM d LEFT JOIN public.inventory_txn t ON t.drug_batch_id = d.lo"
+            " AND t.clinic_id = $3::uuid AND t.performed_at > d.moc"
+            " AND t.txn_type = ANY($4::text[]) GROUP BY 1",
+            [r["lo_id"] for r in lo],
+            [moc_cua(r["dem_luc"]) for r in lo],
+            clinic_id,
+            [x for x in loai_vat_ly if x != "ADJUST"],
+        )
+    }
+
+
+async def _chan_lo_chua_dem(
+    conn: asyncpg.Connection, clinic_id: str, co_so: str, lo: Sequence[Any]
+) -> None:
+    """Thuốc đã đếm theo lô mà còn lô quầy có hàng chưa đếm → 422."""
+    khoa = sorted({(r["thuoc"], r["don_vi"]) for r in lo})
+    sot = await conn.fetch(
+        "SELECT c.name_raw AS ten, b.batch_code FROM public.drug_batch b"
+        " JOIN public.drug_catalog c ON c.id = b.drug_catalog_id"
+        " WHERE b.clinic_id = $1::uuid AND b.location_id = $2::uuid"
+        " AND b.noi_chua = 'QUAY' AND b.quantity_on_hand > 0"
+        " AND (b.drug_catalog_id::text, lower(btrim(b.unit)))"
+        " IN (SELECT * FROM unnest($3::text[], $4::text[]))"
+        " AND b.id <> ALL($5::uuid[]) ORDER BY 1, 2",
+        clinic_id,
+        co_so,
+        [k[0] for k in khoa],
+        [k[1] for k in khoa],
+        [r["lo_id"] for r in lo],
+    )
+    if sot:
+        ds = ", ".join(f"{r['ten']} lô {r['batch_code']}" for r in sot[:5])
+        raise ValidationError(
+            f"Còn lô chưa đếm: {ds}"
+            + (f" và {len(sot) - 5} lô khác" if len(sot) > 5 else "")
+            + " — nhập số đếm (0 nếu không còn trên kệ)."
+        )
 
 
 async def ap_lech_dong(
