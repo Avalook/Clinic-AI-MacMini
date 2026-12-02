@@ -458,12 +458,11 @@ async def giao_chua_gan_lo_theo_thuoc(
                sum(round(g.so_luong * coalesce(public.he_so_don_vi(
                    g.clinic_id, g.drug_catalog_id, p.unit), 1), 3))
                    AS so
-          FROM public.thuoc_giao_chua_gan_lo g
+          FROM public.thuoc_giao_no_mo g
           /* rx:gom-ca-lich-su: thuốc ĐÃ giao phải tính dù dòng đơn sau đó bị bác sĩ
              đính chính — kệ đã thiếu thuốc ấy */
           JOIN public.prescription p ON p.id = g.prescription_id
-         WHERE g.clinic_id = $1::uuid AND g.drug_batch_id IS NULL
-           AND g.huy_luc IS NULL AND g.drug_catalog_id IS NOT NULL
+         WHERE g.clinic_id = $1::uuid AND g.drug_catalog_id IS NOT NULL
            AND ($2::uuid IS NULL
                 OR coalesce(public.co_so_cua_luot(g.clinic_id, p.visit_id), $2::uuid)
                    = $2::uuid)
@@ -491,13 +490,12 @@ async def giao_chua_gan_lo_theo_don_vi(
                     ELSE lower(btrim(coalesce(p.unit, ''))) END AS don_vi,
                sum(round(g.so_luong * coalesce(public.he_so_don_vi(
                    g.clinic_id, g.drug_catalog_id, p.unit), 1), 3)) AS so
-          FROM public.thuoc_giao_chua_gan_lo g
+          FROM public.thuoc_giao_no_mo g
           /* rx:gom-ca-lich-su: thuốc ĐÃ giao phải tính dù dòng đơn đã đính chính */
           JOIN public.prescription p ON p.id = g.prescription_id
           JOIN public.drug_catalog c
             ON c.id = g.drug_catalog_id AND c.clinic_id = g.clinic_id
-         WHERE g.clinic_id = $1::uuid AND g.drug_batch_id IS NULL
-           AND g.huy_luc IS NULL AND g.drug_catalog_id IS NOT NULL
+         WHERE g.clinic_id = $1::uuid AND g.drug_catalog_id IS NOT NULL
            AND coalesce(public.co_so_cua_luot(g.clinic_id, p.visit_id), $2::uuid)
                = $2::uuid
          GROUP BY 1, 2
@@ -1051,6 +1049,7 @@ async def phat_sinh_sau_dem(
            AND g.giao_luc <= d.moc
            AND (g.gan_luc IS NULL OR g.gan_luc > d.moc)
            AND (g.huy_luc IS NULL OR g.huy_luc > d.moc)
+           AND (g.dong_no_luc IS NULL OR g.dong_no_luc > d.moc)
           JOIN public.drug_catalog c
             ON c.id = g.drug_catalog_id AND c.clinic_id = g.clinic_id
           /* rx:gom-ca-lich-su: thuốc ĐÃ giao phải tính dù dòng đơn đã đính chính */

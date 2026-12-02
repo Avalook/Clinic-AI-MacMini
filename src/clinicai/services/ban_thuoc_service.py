@@ -555,14 +555,13 @@ async def man_nha_thuoc(
             SELECT g.id::text, g.prescription_id::text, g.so_luong, g.giao_luc,
                    p.unit, c.don_vi_ban,
                    public.he_so_don_vi(g.clinic_id, g.drug_catalog_id, p.unit) AS he_so
-              FROM public.thuoc_giao_chua_gan_lo g
+              FROM public.thuoc_giao_no_mo g
               JOIN public.prescription p
                 ON p.id = g.prescription_id AND p.clinic_id = g.clinic_id
               /* rx:gom-ca-lich-su: thuốc đã giao vẫn hiện dù dòng đơn đã đính chính */
               LEFT JOIN public.drug_catalog c
                 ON c.id = g.drug_catalog_id AND c.clinic_id = g.clinic_id
              WHERE g.clinic_id = $1::uuid AND g.prescription_id = ANY($2::uuid[])
-               AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL
              ORDER BY g.giao_luc, g.id
             """,
             identity.clinic_id,

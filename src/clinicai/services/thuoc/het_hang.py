@@ -66,12 +66,11 @@ SELECT b.location_id::text AS co_so, b.drug_catalog_id::text AS thuoc,
 _GIU_SQL = """
 SELECT public.co_so_cua_luot(g.clinic_id, p.visit_id)::text AS co_so,
        g.drug_catalog_id::text AS thuoc, p.unit, sum(g.so_luong) AS so
-  FROM public.thuoc_giao_chua_gan_lo g
+  FROM public.thuoc_giao_no_mo g
   JOIN public.prescription p ON p.id = g.prescription_id
   /* rx:gom-ca-lich-su: thuốc đã rời kệ vẫn trừ dù dòng đơn sau đó bị bác sĩ
      đính chính */
  WHERE g.clinic_id = $1::uuid AND g.drug_catalog_id = ANY($2::uuid[])
-   AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL
  GROUP BY 1, 2, 3
 UNION ALL
 SELECT public.co_so_cua_luot(c.clinic_id, c.visit_id)::text,

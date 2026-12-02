@@ -378,14 +378,13 @@ class PharmacyService:
                                    / public.he_so_don_vi(g.clinic_id,
                                                          g.drug_catalog_id, b.unit), 3)
                               END)
-                         FROM public.thuoc_giao_chua_gan_lo g
+                         FROM public.thuoc_giao_no_mo g
                          JOIN public.prescription p ON p.id = g.prescription_id
                           AND p.clinic_id = g.clinic_id
                         /* rx:gom-ca-lich-su: đơn đã giao vẫn phải đối chiếu
                            tồn kho dù bác sĩ đã đính chính dòng đơn */
                         WHERE g.clinic_id = b.clinic_id
                           AND g.drug_catalog_id = b.drug_catalog_id
-                          AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL
                           AND coalesce(public.co_so_cua_luot(g.clinic_id, p.visit_id),
                                        $4::uuid) = b.location_id), 0)
                          AS da_giao_chua_doi_chieu,
@@ -1304,7 +1303,7 @@ class PharmacyService:
                        pt.patient_code,
                        public.co_so_cua_luot(g.clinic_id, p.visit_id)::text
                            AS co_so_id
-                  FROM thuoc_giao_chua_gan_lo g
+                  FROM thuoc_giao_no_mo g
                   JOIN prescription p ON p.id = g.prescription_id
                   /* rx:gom-ca-lich-su: thuốc ĐÃ giao phải gán lô dù dòng đơn
                      sau đó bị bác sĩ đính chính */
@@ -1314,8 +1313,7 @@ class PharmacyService:
                   LEFT JOIN patient pt
                     ON pt.clinic_patient_id = v.clinic_patient_id
                    AND pt.clinic_id = v.clinic_id
-                 WHERE g.clinic_id = $1::uuid AND g.drug_batch_id IS NULL
-                   AND g.huy_luc IS NULL
+                 WHERE g.clinic_id = $1::uuid
                    -- Chỉ dòng của cơ sở đang đứng ($2 NULL = không lọc).
                    AND coalesce(public.co_so_cua_luot(g.clinic_id, p.visit_id),
                                 $2::uuid)
@@ -1431,7 +1429,7 @@ class PharmacyService:
                 """
                 SELECT g.id::text AS id, g.so_luong, g.prescription_id::text AS rx,
                        g.drug_catalog_id::text AS drug_catalog_id,
-                       g.drug_batch_id, g.huy_luc, p.unit, p.visit_id
+                       g.drug_batch_id, g.huy_luc, g.dong_no_luc, p.unit, p.visit_id
                   FROM thuoc_giao_chua_gan_lo g
                   JOIN prescription p ON p.id = g.prescription_id
                   /* rx:gom-ca-lich-su: gán lô cho thuốc đã giao, kể cả dòng
@@ -1448,6 +1446,8 @@ class PharmacyService:
                 raise ConflictError("Lần giao này đã gán lô rồi — tải lại.")
             if g["huy_luc"] is not None:
                 raise ConflictError("Lần giao này đã hoàn tác — không gán lô được.")
+            if g["dong_no_luc"] is not None:
+                raise ConflictError("Lần giao này đã đóng nợ — không gán lô được.")
             lo = await conn.fetchrow(
                 """
                 SELECT id::text AS id, drug_catalog_id::text AS drug_catalog_id,
