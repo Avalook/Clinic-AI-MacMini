@@ -19,3 +19,12 @@ ALTER TABLE public.phieu_bao_loi_xu_ly
 ALTER TABLE public.phieu_bao_loi_xu_ly
     ADD CONSTRAINT phieu_bao_loi_xu_ly_clinic_fkey
     FOREIGN KEY (clinic_id) REFERENCES public.clinic (id) ON DELETE RESTRICT;
+
+-- 3. Mọi lần đọc lọc theo clinic_id → clinic_id đứng ĐẦU một chỉ mục (luật nền,
+--    multi_tenant_foundation.sql). Sổ xử lý: thay hẳn chỉ mục cũ. Bảng tệp: giữ
+--    chỉ mục (phieu_id) cũ vì trigger trần 20 tệp đếm theo phieu_id.
+DROP INDEX IF EXISTS public.ix_phieu_bao_loi_xu_ly_phieu;
+CREATE INDEX IF NOT EXISTS ix_phieu_bao_loi_xu_ly_clinic_phieu
+    ON public.phieu_bao_loi_xu_ly (clinic_id, phieu_id, luc DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_phieu_bao_loi_tep_clinic_phieu
+    ON public.phieu_bao_loi_tep (clinic_id, phieu_id);
