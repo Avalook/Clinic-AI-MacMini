@@ -25,7 +25,7 @@ import DongThuoc, { CHAM } from "./DongThuoc";
 import KhachKhongLayCaDon from "./KhachKhongLayCaDon";
 import KhachMuaThuoc from "./KhachMuaThuoc";
 import { INPUT } from "../form-ui";
-import { GIAI_DOAN, type LuotThuoc, type ManNhaThuoc } from "./ban-thuoc";
+import { GIAI_DOAN, canTheDong, type LuotThuoc, type ManNhaThuoc } from "./ban-thuoc";
 import { anNoiDon } from "./thong-bao-noi-don";
 import { sdtDoc } from "@/lib/sdt";
 
@@ -59,6 +59,8 @@ export default function PharmacyBoard({
   // Câu báo sau khi giao nằm ở đây: giao xong `DongThuoc` dựng lại theo key, câu
   // giữ trong thẻ sẽ mất trước khi người giao kịp đọc.
   const [tinGiao, setTinGiao] = useState<Record<string, string | null>>({});
+  // Lượt đang mở "Xem từng dòng thuốc" (thẻ dòng ẩn sau phiếu thu).
+  const [moDong, setMoDong] = useState<string | null>(null);
 
   const dem = useMemo(
     () => ({
@@ -296,7 +298,21 @@ export default function PharmacyBoard({
                 luot={luot}
                 coPhieuThu={phieuThu(luot, man) !== null}
               />
-              {luot.dong.map((d) => (
+              {phieuThu(luot, man) !== null && luot.dong.some((d) => !canTheDong(luot, d)) ? (
+                <Button
+                  className={CHAM}
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setMoDong((cu) => (cu === luot.visit_id ? null : luot.visit_id))}
+                >
+                  {moDong === luot.visit_id
+                    ? "Thu gọn từng dòng thuốc"
+                    : `Xem từng dòng thuốc (${luot.dong.filter((d) => !canTheDong(luot, d)).length})`}
+                </Button>
+              ) : null}
+              {luot.dong
+                .filter((d) => phieuThu(luot, man) === null || moDong === luot.visit_id || canTheDong(luot, d))
+                .map((d) => (
                 // Khoá theo trạng thái của dòng: mỗi lần ghi xong (xác định
                 // thuốc, chọn lô, giao…) dòng dựng lại với ô nhập mới — số còn
                 // cần chọn / còn phải giao đã đổi, giữ số cũ trong ô là mời sai.

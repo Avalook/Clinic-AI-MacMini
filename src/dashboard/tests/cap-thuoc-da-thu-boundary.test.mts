@@ -24,6 +24,16 @@ test("đã thu: dùng KhoiDaThuThuoc với số tiền máy chủ trả", () => 
   assert.match(khoi, /text-title font-semibold/);
 });
 
+test("có phiếu thu thì thẻ từng dòng ẩn, chỉ còn dòng phiếu thu không làm thay được (Tuyền 03/12)", () => {
+  const bt = doc("app/(dashboard)/pharmacy/ban-thuoc.ts");
+  assert.match(bt, /export const canTheDong = /);
+  assert.match(bt, /d\.drug_catalog_id === null \|\|/);
+  assert.match(bt, /!d\.xong && \(l\.giai_doan === "DA_THU"/);
+  // Không có phiếu thu (vai chỉ cấp thuốc) thì vẫn đủ thẻ như cũ.
+  assert.match(board, /phieuThu\(luot, man\) === null \|\| moDong === luot\.visit_id \|\| canTheDong\(luot, d\)/);
+  assert.match(board, /Xem từng dòng thuốc \(/);
+});
+
 test("lượt xong khi mọi dòng có cờ xong của máy chủ (đã chốt hoặc giao đủ)", () => {
   assert.match(board, /l\.dong\.every\(\(d\) => d\.xong\)/);
   assert.doesNotMatch(board, /every\(\(d\) => d\.closed\)/);

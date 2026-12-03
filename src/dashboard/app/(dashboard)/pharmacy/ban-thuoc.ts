@@ -228,6 +228,14 @@ export const GIAI_DOAN: Record<GiaiDoan, { nhan: string; tone: StatusTone; giai_
   },
 };
 
+/** Lượt có phiếu thu ngay trên màn: thẻ từng dòng chỉ hiện khi phiếu thu không
+ * làm thay được — dòng chưa gắn thuốc kho, hoặc đã thu mà máy chưa giao xong
+ * (thiếu lô / cần đối soát). Còn lại (tick, số lượng, khách không lấy, huỷ) phiếu
+ * thu làm hết — Tuyền 03/12: "xoá phần ở dưới". Cờ `xong` do máy chủ tính. */
+export const canTheDong = (l: LuotThuoc, d: DongDon) =>
+  d.drug_catalog_id === null ||
+  (!d.xong && (l.giai_doan === "DA_THU" || l.giai_doan === "CAN_DOI_SOAT" || l.giai_doan === "DA_THU_CU"));
+
 export const NHAN_CAP: Record<string, string> = {
   CHUA_CAP: "Chưa giao",
   CAP_MOT_PHAN: "Đã giao một phần",
