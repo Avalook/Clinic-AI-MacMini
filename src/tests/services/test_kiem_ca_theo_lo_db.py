@@ -265,6 +265,38 @@ async def test_ban_sua_theo_lo_lech_vao_dung_lo(co: Co) -> None:
     }
 
 
+async def test_ban_sua_lan_3_van_theo_lo(co: Co) -> None:
+    """Gốc → bản sửa 2 (B 20→18, chốt, hoàn tác) → bản sửa 3: vẫn đủ lô, lệch so
+    với sổ từng lô của bản LIỀN TRƯỚC, trừ đúng lô."""
+    drug, a, b = await _hai_lo(co)
+    sua2 = await _ban_sua(co, drug, a, b)
+    await _dem_lo(co, sua2, drug, **{a: 10, b: 18})
+    await _chot(co, sua2)
+    assert await _ton(co, b) == 18
+    await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=sua2)
+    assert await _ton(co, b) == 20
+    sua3 = str(
+        (
+            await kk.sua_so_dem(
+                co.q.pool, identity=co.ds, phieu_id=sua2, ly_do="đếm lại lần 3"
+            )
+        )["id"]
+    )
+    (dong,) = (await kk.doc_phieu(co.q.pool, identity=co.ds, phieu_id=sua3))["dong"]
+    assert {x["batch_code"]: x["dem"] for x in dong["lo"]} == {
+        "LO-A": D(10),
+        "LO-B": D(18),
+    }
+    await _dem_lo(co, sua3, drug, **{a: 10, b: 19})
+    p = await _chot(co, sua3)
+    assert await _ton(co, a) == 10 and await _ton(co, b) == 19
+    (dong,) = p["dong"]
+    assert {x["batch_code"]: x["lech"] for x in dong["lo"]} == {
+        "LO-A": D(0),
+        "LO-B": D(-1),
+    }
+
+
 async def test_ban_sua_chi_sua_lo_cua_phieu_goc(co: Co) -> None:
     drug, a, b = await _hai_lo(co)
     sua = await _ban_sua(co, drug, a, b)
