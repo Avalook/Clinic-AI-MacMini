@@ -122,8 +122,31 @@ async def test_o_rac_422_khong_ghi_gi(q: Quay, lieu: str, ngay: str) -> None:
     assert (d["quantity"], d["lieu_ngay"], d["so_ngay"]) == ("4 viên", None, None)
 
 
+async def test_xoa_trong_ca_hai_o_bo_lieu_giu_so_luong_va_co_su_kien(q: Quay) -> None:
+    rx = await _dong_co_so(q)
+    await _sua(q, rx, "2", "5")
+    await _sua(q, rx, "", "")
+    d = await _dong(q, rx)
+    assert (d["quantity"], d["lieu_ngay"], d["so_ngay"]) == ("10 viên", None, None)
+    hd = await q.pool.fetch(
+        "SELECT payload->>'hanh_dong' AS h FROM domain_event"
+        " WHERE event_type = 'medicine.counter_changed' AND aggregate_id = $1::uuid",
+        q.visit_id,
+    )
+    assert [r["h"] for r in hd].count("SUA_LIEU_NGAY") == 2
+
+
+async def test_dong_quay_them_tu_choi(q: Quay) -> None:
+    rx = await _dong_co_so(q)
+    await q.pool.execute(
+        "UPDATE prescription SET nguon = 'QUAY' WHERE id = $1::uuid", rx
+    )
+    with pytest.raises(ValidationError, match="bác sĩ kê"):
+        await _sua(q, rx, "2", "5")
+
+
 async def test_da_thu_tien_thi_khoa(q: Quay) -> None:
     rx = await _dong_co_so(q)
     await _thu(q)
-    with pytest.raises((ConflictError, ValidationError)):
+    with pytest.raises(ConflictError):
         await _sua(q, rx, "2", "5")
