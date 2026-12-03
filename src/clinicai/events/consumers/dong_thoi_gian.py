@@ -87,7 +87,6 @@ CHI_TIET_HIEN: dict[str, Sequence[str]] = {
     # Kê ↔ mua ↔ giao: đối chiếu hai bản đơn (Tuyền 24/09).
     "medicine.dispensed": ["so_ke", "so_mua", "so_da_giao"],
     "medicine.dispense_undone": ["so_luong", "so_da_giao", "ly_do"],
-    "medicine.returned": ["so_luong", "ket_cuc_tien"],
     # Nhóm 3 (24/09/2026).
     "result_file.uploaded": ["cho_xac_nhan"],
     "partner.order_received": ["service_name", "ly_do"],

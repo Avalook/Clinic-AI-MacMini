@@ -164,6 +164,8 @@ EVENT_LABELS: dict[str, str] = {
     "pharmacy.undelivered_cancelled": "Huỷ phần thuốc đã bán chưa giao",
     "pharmacy.drug_returned": "Khách trả thuốc (chưa quyết xử lý)",
     "pharmacy.drug_return_decided": "Quyết định thuốc khách trả (bán lại / huỷ)",
+    "pharmacy.khach_tra_thuoc": "Khách trả thuốc (phiếu hoàn HT-)",
+    "pharmacy.khach_tra_thuoc_hoan_tac": "Hoàn tác phiếu hoàn thuốc",
     # ── Hồ sơ bệnh nhân ─────────────────────────────────────────────────────
     "patient.created": "Tạo hồ sơ bệnh nhân",
     "patient.uu_tien_changed": "Đổi dấu khách ưu tiên",
@@ -231,10 +233,8 @@ EVENT_LABELS: dict[str, str] = {
     # ── Dịch vụ & thu ngân ──────────────────────────────────────────────────
     "service_log.created": "Thêm dịch vụ đã dùng",
     "service_log.removed": "Bỏ dịch vụ đã ghi",
-    # Hai mã này GHÉP LÚC CHẠY ở service_log.py:
-    # `f"service_log.{'started' if action == 'start' else 'finished'}"`.
-    # Bài kiểm chống lệch chỉ soi chuỗi hằng nên chúng lọt từ lúc được viết —
-    # nay bài kiểm đọc được cả f-string, xem `_FSTRING` bên đó.
+    # Hai mã GHÉP LÚC CHẠY bằng f-string ở service_log.py (bài kiểm đọc qua
+    # `_FSTRING`).
     "service_log.started": "Bắt đầu làm dịch vụ",
     "service_log.finished": "Xong dịch vụ",
     # Tên cũ (trước 22/09/2026) — giữ để đọc lịch sử.

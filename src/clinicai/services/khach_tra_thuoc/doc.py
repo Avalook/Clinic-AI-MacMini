@@ -121,11 +121,14 @@ SELECT pk.id::text, pk.ma_phieu, pk.tao_luc, pk.noi_ve, pk.ly_do,
                       'visit_id', r.visit_id, 'giao_luc', x.performed_at)
                   ORDER BY c.name_base, b.batch_code)
              FROM public.drug_return r
-             JOIN public.drug_batch b ON b.id = r.drug_batch_id
-             JOIN public.inventory_txn x ON x.id = r.original_dispense_txn_id
+             JOIN public.drug_batch b
+               ON b.id = r.drug_batch_id AND b.clinic_id = r.clinic_id
+             JOIN public.inventory_txn x
+               ON x.id = r.original_dispense_txn_id AND x.clinic_id = r.clinic_id
              LEFT JOIN public.drug_catalog c ON c.id = b.drug_catalog_id
              LEFT JOIN public.tien_hoan_thuoc t
                ON t.drug_return_id = r.id AND t.phieu_kho_id = r.phieu_kho_id
+              AND t.clinic_id = r.clinic_id
             WHERE r.clinic_id = pk.clinic_id
               AND r.phieu_kho_id = coalesce(pk.hoan_tac_cua, pk.id)
        ), '[]'::jsonb) AS dong

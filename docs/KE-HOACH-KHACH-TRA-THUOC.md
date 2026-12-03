@@ -59,10 +59,11 @@ Các phần này chuyển sang module mới `src/clinicai/services/khach_tra_thu
    có sẵn, chuyển phần vừa nhận sang lô cùng mã ở nơi chọn. Lý do vẫn theo khuôn.
    Lý do dùng chuyển kho thay vì ghi thẳng vào lô ở kho: FK của `drug_return` buộc lô trả
    phải là lô đã xuất.
-5. Bảng mới **`thuoc_hoan_tien`** (migration) ghi tiền:
-   - các cột `clinic_id`, `drug_return_id`, `patient_id`, `so_tien numeric(12,0)`,
+5. Bảng mới **`tien_hoan_thuoc`** (migration `20261203200000`) ghi tiền, **chỉ thêm
+   dòng** (trigger chặn UPDATE/DELETE):
+   - các cột `clinic_id`, `drug_return_id`, `phieu_kho_id`, `so_tien numeric(12,0)`,
      `tao_boi`, `tao_luc`;
-   - cột hoàn tác `huy_luc`, `huy_boi`, `ly_do_huy`;
+   - hoàn tác = dòng tiền ÂM gắn phiếu hoàn tác (không có cột `huy_*` — luật 4);
    - chưa nối vào `payment_refund` hay báo cáo nào.
 
 **Tiền trả lại**:
@@ -76,7 +77,7 @@ Các phần này chuyển sang module mới `src/clinicai/services/khach_tra_thu
 - Có nút "Hoàn tác khách trả" ở danh sách phiếu hoàn thuốc, bắt lý do.
 - Bấm vào thì:
   - ghi dòng sổ kho đảo (trừ lại đúng lô, đúng nơi);
-  - đóng dòng `thuoc_hoan_tien` (`huy_*`).
+  - ghi phiếu HOAN mới (`hoan_tac_cua`) + dòng tiền âm ở `tien_hoan_thuoc`.
 - Không xoá, không sửa bản cũ.
 - Thuốc đã bán mất thì chặn, báo 409 bằng câu tiếng Việt.
 
@@ -101,7 +102,7 @@ Các phần này chuyển sang module mới `src/clinicai/services/khach_tra_thu
 | `POST /pharmacy/khach-tra` + `PharmacyService.khach_tra_thuoc` + `_hoan_phan_tra` (hoàn thẳng vào hoá đơn, `GIU_LAI` → nợ) | Xoá. Lõi lô/chặn chuyển sang module mới |
 | `DongThuoc.tsx:626-716` ô "Khách trả" + proxy `khach-tra` cũ | Xoá |
 | Màn `ThuocTraChoKiem.tsx`, `thuoc_tra_cho_kiem`, `xu_ly_thuoc_tra` | Xoá. Thuốc trả bán lại ngay. Cột `disposition` giữ, không migration xoá cột |
-| Sự kiện `medicine.returned` → nợ `TRA_THUOC` (`so_no_service.py:75`) | Gỡ nhánh nợ trả thuốc. Sự kiện mới cho đường mới: `medicine.customer_returned` (chưa ai nghe) |
+| Sự kiện `medicine.returned` → nợ `TRA_THUOC` (`so_no_service.py:75`) | Gỡ nhánh nợ trả thuốc và gỡ hẳn sự kiện `medicine.returned` khỏi danh mục (không còn nơi phát). Đường mới không thêm sự kiện (chưa ai nghe) — chỉ ghi nhật ký `pharmacy.khach_tra_thuoc` / `pharmacy.khach_tra_thuoc_hoan_tac` |
 | `KhoiKetTienMat.tsx`, `KetTienMatNgay`, `ket_tien_mat_service.py`, cửa `reports.py:222-250`, nhánh đọc két trong `bao_cao_cuoi_ngay_service.py` (~1360-1523), `"ket_tien_mat_ca"` trong `RealtimeRefresher.tsx` | Xoá code. **Giữ bảng `ket_tien_mat_ca` và 1 dòng dữ liệu.** Ảnh chụp chốt ca cũ có `ket_tien_mat` thì màn bỏ qua |
 
 Vật tư trả lại (`thu-ngan/HoanTien.tsx`, `vat_tu_ban_service.py`) **không đụng** — đó là
@@ -109,10 +110,13 @@ Vật tư trả lại (`thu-ngan/HoanTien.tsx`, `vat_tu_ban_service.py`) **khôn
 
 ## 5. Chia PR (mỗi PR một nhánh, gom đợt lên staging)
 
+> **Đã đổi 03/12:** Tuyền chốt làm A + B + C trong **một PR duy nhất** ("cho cùng 1 PR
+> duy nhất thôi") — vượt ngưỡng ~400 dòng là chủ ý, ghi trong thân PR.
+
 | PR | Mức | Gồm | Migration |
 |---|---|---|---|
 | **A** Tắt Tiền mặt két | 2 | Xoá code ở mục 4 dòng cuối + test liên quan | Không |
-| **B** Lõi khách trả mới | 3 | Module `khach_tra_thuoc/`, bảng `thuoc_hoan_tien`, 4 API, hoàn tác; xoá đường cũ ở backend (router, service, nhánh nợ, chờ kiểm) | Có, 1 tệp |
+| **B** Lõi khách trả mới | 3 | Module `khach_tra_thuoc/`, bảng `tien_hoan_thuoc`, 4 API, hoàn tác; xoá đường cũ ở backend (router, service, nhánh nợ, chờ kiểm) | Có, 1 tệp |
 | **C** Popup ở Nhập thuốc | 2 | `KhachTraThuoc.tsx` (mới, ≤ 400 dòng), nút gạt trong `PhieuNhap.tsx` (đang ở trần 424 — phải gọt bù cho đủ chỗ), nút gạt lọc ở "Phiếu nhập đã lưu", trang in phiếu hoàn, nút "Phiếu hoàn thuốc" ở `customers/ThanhLuotKham.tsx`, xoá ô Khách trả ở `DongThuoc.tsx`, xoá màn chờ kiểm, sửa `SITEMAP.md` | Không |
 
 - A độc lập, làm song song được.
