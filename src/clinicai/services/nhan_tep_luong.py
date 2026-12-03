@@ -27,6 +27,7 @@ import hashlib
 import os
 import shutil
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
@@ -92,9 +93,17 @@ def _mo_ghi(duong: Path) -> IO[bytes]:
 
 
 async def nhan_multipart(
-    request: Request, *, truong_tep: str = "file"
+    request: Request,
+    *,
+    truong_tep: str = "file",
+    luat_kieu: Callable[[bytes], int] | None = None,
 ) -> tuple[dict[str, str], TepDaNhan]:
     """Đọc thân multipart: trả (các trường chữ, tệp đã ghi xong trên kho).
+
+    ``luat_kieu`` (phiếu báo lỗi, 03/12/2026): luật kiểu tệp RIÊNG của nơi gọi —
+    nhận byte đầu, ném ``ValidationError`` nếu không nhận kiểu ấy, trả trần byte
+    của tệp. Có nó thì bỏ qua luật tệp kết quả (cờ video kết quả, trần theo loại
+    trong biến môi trường); trần vẫn ép TRONG LÚC nhận, không đợi nhận hết.
 
     Lỗi ở bất kỳ bước nào → tệp `.part` bị xoá trước khi ném lỗi ra ngoài.
     """
@@ -190,6 +199,7 @@ async def nhan_multipart(
     dau = bytearray()
     da_nhan_kieu = False
     loai = ""
+    tran_rieng = [0]
     tep: IO[bytes] | None = None
 
     async def ghi_ra(het: bool) -> None:
@@ -202,11 +212,15 @@ async def nhan_multipart(
         if not da_nhan_kieu and (len(dau) >= SO_BYTE_DAU or het):
             # Nhận kiểu NGAY KHI có đủ byte đầu: tệp rác bị từ chối trước khi
             # kịp chiếm vài GB trên kho.
-            _mime, _ext, loai = sniff_ket_qua(bytes(dau))
-            if loai == "VIDEO" and not KET_QUA_VIDEO_UPLOAD_ENABLED:
-                raise ValidationError(
-                    "Video kết quả chưa được bật. Hiện chỉ nhận ảnh hoặc phiếu PDF."
-                )
+            if luat_kieu is not None:
+                tran_rieng[0] = luat_kieu(bytes(dau))
+                loai = "RIENG"
+            else:
+                _mime, _ext, loai = sniff_ket_qua(bytes(dau))
+                if loai == "VIDEO" and not KET_QUA_VIDEO_UPLOAD_ENABLED:
+                    raise ValidationError(
+                        "Video kết quả chưa được bật. Hiện chỉ nhận ảnh hoặc phiếu PDF."
+                    )
             da_nhan_kieu = True
         if not het and not da_nhan_kieu:
             return
@@ -216,7 +230,12 @@ async def nhan_multipart(
         cho_ghi.clear()
         h.update(khuc)
         so_byte += len(khuc)
-        if loai:
+        if luat_kieu is not None:
+            if so_byte > tran_rieng[0]:
+                raise ValidationError(
+                    f"Tệp quá lớn. Tối đa {tran_rieng[0] // 1024 // 1024}MB một tệp."
+                )
+        elif loai:
             tran = vuot_tran(loai, so_byte)
             if tran is not None:
                 raise ValidationError(

@@ -990,6 +990,8 @@ MODULE: dict[str, Module] = {
             ma="van_hanh",
             ten="Vận hành, báo cáo, lịch sử thao tác",
             quyen=["report.view", "ops.view", "audit.view", "giamsat.view"],
+            # Phiếu báo lỗi của nhân viên (03/12/2026, services/bao_loi_service.py).
+            bang=["phieu_bao_loi", "phieu_bao_loi_xu_ly", "phieu_bao_loi_tep"],
         ),
         Module(
             ma="ke_toan",

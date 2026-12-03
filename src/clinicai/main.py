@@ -27,6 +27,7 @@ from clinicai.api.runaway_guard import runaway_guard_khong_chan_vai
 from clinicai.api.v1.health import router as health_router
 from clinicai.api.v1.patients import router as patients_router
 from clinicai.api.v1.routers.audit_log import router as audit_log_router
+from clinicai.api.v1.routers.bao_loi import router as bao_loi_router
 from clinicai.api.v1.routers.booking import router as booking_router
 from clinicai.api.v1.routers.cashier import router as cashier_router
 from clinicai.api.v1.routers.catalog import router as catalog_router
@@ -373,6 +374,8 @@ app.include_router(
     lieu_trinh_router, prefix="/api/v1", tags=["lieu-trinh"], dependencies=_GUARDED
 )
 app.include_router(theo_doi_thu_thuat_router, prefix="/api/v1", dependencies=_GUARDED)
+# Phiếu báo lỗi của nhân viên — nút nổi mọi màn (03/12/2026).
+app.include_router(bao_loi_router, prefix="/api/v1", dependencies=_GUARDED)
 app.include_router(
     ultrasound_router, prefix="/api/v1", tags=["ultrasound"], dependencies=_GUARDED
 )

@@ -120,6 +120,8 @@ BANG_TEP: tuple[str, ...] = (
     "anh_chuyen_khoan",
     "anh_chuyen_khoan_thu_ho",
     "drive_tep",
+    # Ảnh/video kèm phiếu báo lỗi của nhân viên (mig 20261203400000).
+    "phieu_bao_loi_tep",
 )
 
 
@@ -526,6 +528,7 @@ async def mot_vong(
             ("day_anh_ck", "anh_chuyen_khoan"),
             ("day_anh_ck_thu_ho", "anh_chuyen_khoan_thu_ho"),
             ("day_tep_gmail", "drive_tep"),
+            ("day_tep_bao_loi", "phieu_bao_loi_tep"),
         ):
             try:
                 ket[khoa] = await day_mot_lo(
