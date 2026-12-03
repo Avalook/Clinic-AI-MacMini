@@ -12,6 +12,14 @@ import * as datetime from "../lib/datetime.ts";
 // Giao diện tách KHO / QUẦY (G7-2, 14/10/2026): màn chỉ vẽ + gửi lệnh, luật ở máy chủ.
 
 const doc = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+// Nhóm lô theo thuốc (03/12) — bảng lô dùng bản thật, không giả.
+const NHOM: Record<string, unknown> = {};
+runInNewContext(
+  ts.transpileModule(doc("app/(dashboard)/pharmacy/inventory/nhom-thuoc.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText,
+  { exports: NHOM },
+);
 const proxy = doc("app/api/pharmacy/[action]/route.ts");
 const guiKhoSrc = doc("app/(dashboard)/pharmacy/inventory/gui-kho.ts");
 const dongThuoc = doc("app/(dashboard)/pharmacy/DongThuoc.tsx");
@@ -30,7 +38,7 @@ function nap(duongDan: string, mock: Record<string, unknown>): Comp {
     exports,
     crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000000" },
     fetch: () => new Promise(() => {}),
-    require: (p: string) => (p in mock ? mock[p] : require(p)),
+    require: (p: string) => (p in mock ? mock[p] : p === "./nhom-thuoc" ? NHOM : require(p)),
   });
   assert.ok(exports.default, `không nạp được ${duongDan}`);
   return exports.default;

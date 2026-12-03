@@ -165,7 +165,7 @@
     "src/dashboard/app/(dashboard)/patients/new/NewPatientForm.tsx": 1866,
     "src/dashboard/app/(dashboard)/pharmacy/DongThuoc.tsx": 830,
     "src/dashboard/app/(dashboard)/pharmacy/LichSuDonThuoc.tsx": 420,
-    "src/dashboard/app/(dashboard)/pharmacy/inventory/InventoryBoard.tsx": 419,
+    "src/dashboard/app/(dashboard)/pharmacy/inventory/InventoryBoard.tsx": 416,
     "src/dashboard/app/(dashboard)/pharmacy/inventory/KiemKeCa.tsx": 727,
     "src/dashboard/app/(dashboard)/pharmacy/inventory/PhieuNhap.tsx": 424,
     "src/dashboard/app/(dashboard)/pharmacy/inventory/TheoDoiThuoc.tsx": 503,

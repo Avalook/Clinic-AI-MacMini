@@ -11,6 +11,7 @@ import { INPUT, LABEL, TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
 import ODonVi from "../../ODonVi";
 import DonViCon, { type LuuDonViCon } from "./DonViCon";
 import { guiKho, soKho, tienVnd, tonTheoDonVi } from "./gui-kho";
+import { soTen } from "./nhom-thuoc";
 import { type DongDonVi } from "./SuaDonViBan";
 import XoaThuoc from "./XoaThuoc";
 
@@ -133,6 +134,7 @@ export default function DanhMucKho({
 
   const hang = useMemo(() => {
     const q = tim.trim().toLowerCase();
+    // A→Z trộn chung, thuốc đã tắt không dồn xuống cuối (Tuyền 03/12).
     return thuoc.filter((t) => {
       if (loc === "dang_dung" && !t.dang_dung) return false;
       if (loc === "sap_het" && !t.sap_het_hang) return false;
@@ -140,7 +142,7 @@ export default function DanhMucKho({
       if (loc === "da_tat" && t.dang_dung) return false;
       if (!q) return true;
       return [t.ten, t.ma_hang, t.biet_duoc].some((x) => x?.toLowerCase().includes(q));
-    });
+    }).sort((a, b) => soTen(a.ten, b.ten));
   }, [thuoc, loc, tim]);
 
   const mo = (t: ThuocKho | null) => {
@@ -328,13 +330,11 @@ export default function DanhMucKho({
                         type="button"
                         onClick={() => onXemThe(t.id)}
                         title="Theo dõi thuốc"
-                        className="text-left font-medium text-brand-700 hover:underline"
+                        className="text-left text-emph font-medium text-brand-700 hover:underline"
                       >
                         {t.ten}
                       </button>
-                    ) : (
-                      <span className="font-medium text-ink">{t.ten}</span>
-                    )}
+                    ) : <span className="text-emph font-medium text-ink">{t.ten}</span>}
                     <span className="block text-meta text-ink-muted">
                       {[t.ma_hang, t.biet_duoc].filter(Boolean).join(" · ")}
                     </span>

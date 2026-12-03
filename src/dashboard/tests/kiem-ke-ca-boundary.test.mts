@@ -23,19 +23,26 @@ function nap(duongDan: string, mock: Record<string, unknown>): Comp {
   runInNewContext(code, {
     exports,
     fetch: () => new Promise(() => {}),
-    require: (p: string) => (p in mock ? mock[p] : require(p)),
+    require: (p: string) => (p in mock ? mock[p] : p === "./nhom-thuoc" ? NHOM : require(p)),
   });
   assert.ok(exports.default, `không nạp được ${duongDan}`);
   return exports.default;
 }
 
 type DongCanDem = { khoa: string; thuoc: string; ten: string; dv: string; maLo?: string; dauNhom?: boolean };
+const NHOM: Record<string, unknown> = {};
+runInNewContext(
+  ts.transpileModule(doc("app/(dashboard)/pharmacy/inventory/nhom-thuoc.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText,
+  { exports: NHOM },
+);
 const DONG_KIEM: Record<string, unknown> = {};
 runInNewContext(
   ts.transpileModule(doc("app/(dashboard)/pharmacy/inventory/dong-kiem-ca.ts"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText,
-  { exports: DONG_KIEM },
+  { exports: DONG_KIEM, require: () => NHOM },
 );
 
 const Nut = (p: { children?: React.ReactNode }) => React.createElement("button", { type: "button" }, p.children);
