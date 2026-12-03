@@ -24,8 +24,9 @@ import asyncpg
 
 from clinicai.api.exceptions import ValidationError
 from clinicai.api.identity import StaffIdentity
-from clinicai.services.kiem_ca_ban_sua import kiem_lo_ban_sua
 from clinicai.services.kiem_ke_ap_lech import KHONG_DU_TON, ap_lech_chia, ghi_adjust
+
+LO_ROI_QUAY = "Lô đã chuyển khỏi quầy — chỉnh tồn lô này ở Kho, không theo phiếu ca."
 
 #: (stt dòng gửi lên, thuốc, đơn vị, số đếm | None = bỏ, giờ gõ, lô)
 DongLo = tuple[int, str, str, Decimal | None, datetime | None, str]
@@ -46,9 +47,7 @@ async def luu_lo(
     tổng của dòng thuốc = cộng các lô. Lô bị xoá hết số → bỏ cả dòng thuốc."""
     if not ghi:
         return
-    if p["phieu_truoc_id"]:
-        await kiem_lo_ban_sua(conn, p["phieu_truoc_id"], ghi)
-    else:
+    if not p["phieu_truoc_id"]:  # bản sửa: `kiem_ca_ban_sua.kiem_ghi_ban_sua`
         await _kiem_lo_quay(conn, identity, co_so, ghi)
     for _i, thuoc, dv, so, gio, lo in ghi:
         if so is None:
@@ -346,22 +345,20 @@ async def ap_lech_dong(
     theo_lo: dict[str, Decimal] = {}
     for lo in x["lo"]:
         can: Decimal = lo["lech"]
-        ap = can
-        if can < 0:
-            hien = Decimal(
-                str(
-                    await conn.fetchval(
-                        "SELECT quantity_on_hand FROM public.drug_batch"
-                        " WHERE id = $1::uuid",
-                        lo["drug_batch_id"],
-                    )
-                )
-            )
-            ap = -min(max(hien, Decimal(0)), -can)
+        b = await conn.fetchrow(
+            "SELECT quantity_on_hand AS ton, noi_chua FROM public.drug_batch"
+            " WHERE id = $1::uuid",
+            lo["drug_batch_id"],
+        )
+        # Lô đã rời quầy (bản sửa chốt sau khi chuyển kho): không sửa sổ kho từ đây.
+        o_quay = b["noi_chua"] == "QUAY"
+        ap = can if o_quay and can > 0 else Decimal(0)
+        if o_quay and can < 0:
+            ap = -min(max(Decimal(str(b["ton"])), Decimal(0)), -can)
         if ap != 0:
             await ghi_adjust(conn, identity, lo["drug_batch_id"], ap, pid, ly)
         if ap != can:
-            thieu = KHONG_DU_TON
+            thieu = KHONG_DU_TON if o_quay else LO_ROI_QUAY
         theo_lo[lo["drug_batch_id"]] = ap
         da_ap += ap
     du = x["lech"] - sum((lo["lech"] for lo in x["lo"]), Decimal(0))

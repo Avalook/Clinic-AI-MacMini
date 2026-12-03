@@ -307,6 +307,31 @@ async def test_ban_sua_chi_sua_lo_cua_phieu_goc(co: Co) -> None:
         await _dem_lo(co, sua, drug, **{lo_moi: 5})
     with pytest.raises(ValidationError, match="giữ các dòng"):
         await _dem_lo(co, sua, drug, **{a: None})
+    # Ghi theo THUỐC sẽ xoá lô rồi chia lệch theo luật gần hạn — chặn.
+    with pytest.raises(ValidationError, match="đếm theo lô"):
+        await kk.luu_dem(
+            co.q.pool,
+            identity=co.ds,
+            phieu_id=sua,
+            dong=[{"drug_catalog_id": drug, "don_vi": "viên", "dem": 30}],
+        )
+    (dong,) = (await kk.doc_phieu(co.q.pool, identity=co.ds, phieu_id=sua))["dong"]
+    assert len(dong["lo"]) == 2
+
+
+async def test_ban_sua_lo_da_ve_kho_khong_sua_so_kho(co: Co) -> None:
+    """Lô B chuyển về kho sau phiếu gốc: bản sửa chốt lệch +2 ở B thì không cộng vào
+    sổ kho, phần đó nằm ở `chua_ap` kèm câu chỉ cách xử lý."""
+    drug, a, b = await _hai_lo(co)
+    sua = await _ban_sua(co, drug, a, b)
+    await _dem_lo(co, sua, drug, **{a: 10, b: 22})
+    await co.q.pool.execute(
+        "UPDATE drug_batch SET noi_chua = 'KHO' WHERE id = $1::uuid", b
+    )
+    p = await _chot(co, sua)
+    assert await _ton(co, a) == 10 and await _ton(co, b) == 20
+    (dong,) = p["dong"]
+    assert dong["chua_ap"] == 2 and "chuyển khỏi quầy" in dong["chua_ap_ly_do"]
 
 
 async def test_dung_so_cuoi_ca_truoc_chep_ca_so_tung_lo(co: Co) -> None:

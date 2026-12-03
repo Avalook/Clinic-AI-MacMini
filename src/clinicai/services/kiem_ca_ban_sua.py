@@ -33,7 +33,43 @@ async def chep_lo_ban_sua(conn: asyncpg.Connection, goc: str, moi: str) -> None:
     )
 
 
-async def kiem_lo_ban_sua(
+async def kiem_ghi_ban_sua(
+    conn: asyncpg.Connection,
+    goc: str,
+    ghi: Sequence[tuple[Any, ...]],
+    ghi_lo: Sequence[tuple[Any, ...]],
+) -> None:
+    """Bản sửa chỉ sửa đúng các dòng phiếu trước đã đếm, không bỏ dòng nào, và thuốc
+    phiếu trước đếm theo lô thì phải sửa theo lô — ghi theo thuốc sẽ xoá lô rồi chia
+    lệch theo luật gần hạn (đúng lỗi 03/12)."""
+    co_lo = {
+        (r["thuoc"], r["don_vi"])
+        for r in await conn.fetch(
+            "SELECT DISTINCT drug_catalog_id::text AS thuoc, don_vi"
+            " FROM public.kiem_ke_ca_dong_lo WHERE kiem_ke_ca_id = $1::uuid",
+            goc,
+        )
+    }
+    for i, thuoc, dv, so, *_ in [*ghi, *ghi_lo]:
+        if not await conn.fetchval(
+            "SELECT 1 FROM public.kiem_ke_ca_dong WHERE kiem_ke_ca_id=$1::uuid"
+            " AND drug_catalog_id=$2::uuid AND don_vi=$3",
+            goc,
+            thuoc,
+            dv,
+        ):
+            raise ValidationError(
+                "Phiếu sửa chỉ sửa thuốc đã đếm; kiểm thuốc khác bằng phiếu mới."
+            )
+        if so is None:
+            raise ValidationError("Bản sửa phải giữ các dòng đã đếm; nhập lại số đúng.")
+    for i, thuoc, dv, *_ in ghi:
+        if (thuoc, dv) in co_lo:
+            raise ValidationError(f"Dòng {i}: thuốc này đếm theo lô — sửa số từng lô.")
+    await _kiem_lo_ban_sua(conn, goc, ghi_lo)
+
+
+async def _kiem_lo_ban_sua(
     conn: asyncpg.Connection, goc: str, ghi: Sequence[tuple[Any, ...]]
 ) -> None:
     """Bản sửa chỉ sửa lô phiếu gốc đã đếm; lô khác → kiểm bằng phiếu mới."""
@@ -57,7 +93,9 @@ async def lech_ban_sua(
     conn: asyncpg.Connection, p: Any, dong: Sequence[Any]
 ) -> list[dict[str, Any]]:
     """Lệch của bản sửa = số đếm mới − sổ phiếu gốc đã chụp lúc chốt (tổng và từng
-    lô). Cùng khuôn kết quả với `_tinh_lech` để `chot` / `xem_lech` dùng chung."""
+    lô). Cùng khuôn kết quả với `_tinh_lech` để `chot` / `xem_lech` dùng chung.
+    Khác `ghep_lech_lo` ở câu hỏi: ở đây sổ = sổ phiếu trước đã chụp, ở đó sổ = tồn
+    hiện tại lùi về mốc đếm."""
     goc = p["phieu_truoc_id"]
     cu = {
         (r["thuoc"], r["don_vi"]): r

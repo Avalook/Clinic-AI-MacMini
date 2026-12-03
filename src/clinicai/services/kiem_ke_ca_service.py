@@ -43,7 +43,11 @@ from clinicai.core.tran import canh_bao_neu_day
 from clinicai.events import emit_event, nguoi
 from clinicai.events.catalogue import KiemKeLech
 from clinicai.services.don_vi_thuoc import chuan
-from clinicai.services.kiem_ca_ban_sua import chep_lo_ban_sua, lech_ban_sua
+from clinicai.services.kiem_ca_ban_sua import (
+    chep_lo_ban_sua,
+    kiem_ghi_ban_sua,
+    lech_ban_sua,
+)
 from clinicai.services.kiem_ca_theo_lo import (
     ap_lech_dong,
     bo_lo_cua_dong,
@@ -904,21 +908,9 @@ async def luu_dem(
             ghi.append((i, thuoc, dv, so, gio))
     async with pool.acquire() as conn, conn.transaction():
         p = await _khoa_phieu_nhap(conn, identity, pid)
+        if p["phieu_truoc_id"]:
+            await kiem_ghi_ban_sua(conn, p["phieu_truoc_id"], ghi, ghi_lo)
         for i, thuoc, dv, so, _gio in ghi + [x[:5] for x in ghi_lo]:
-            if p["phieu_truoc_id"] and not await conn.fetchval(
-                "SELECT 1 FROM public.kiem_ke_ca_dong WHERE kiem_ke_ca_id=$1::uuid"
-                " AND drug_catalog_id=$2::uuid AND don_vi=$3",
-                p["phieu_truoc_id"],
-                thuoc,
-                dv,
-            ):
-                raise ValidationError(
-                    "Phiếu sửa chỉ sửa thuốc đã đếm; kiểm thuốc khác bằng phiếu mới."
-                )
-            if p["phieu_truoc_id"] and so is None:
-                raise ValidationError(
-                    "Bản sửa phải giữ các dòng đã đếm; nhập lại số đúng."
-                )
             if so is not None:
                 await _kiem_don_vi_co_that(conn, identity, i, thuoc, dv)
         bay_gio = await conn.fetchval("SELECT now()")
