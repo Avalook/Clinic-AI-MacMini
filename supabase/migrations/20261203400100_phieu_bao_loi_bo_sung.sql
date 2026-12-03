@@ -13,6 +13,9 @@ GRANT UPDATE (id) ON public.phieu_bao_loi TO service_role;
 -- 2. Sổ xử lý có `clinic_id` thì phải có khoá ngoại thẳng tới `clinic`
 --    (supabase/tests/multi_tenant_foundation.sql canh mọi bảng). Khoá ngoại ghép
 --    (phieu_id, clinic_id) → phiếu đã đúng phòng khám, đây là luật chung của nền.
+--    Bỏ-rồi-thêm để chạy lại được (CI áp mọi migration hai lần).
+ALTER TABLE public.phieu_bao_loi_xu_ly
+    DROP CONSTRAINT IF EXISTS phieu_bao_loi_xu_ly_clinic_fkey;
 ALTER TABLE public.phieu_bao_loi_xu_ly
     ADD CONSTRAINT phieu_bao_loi_xu_ly_clinic_fkey
     FOREIGN KEY (clinic_id) REFERENCES public.clinic (id) ON DELETE RESTRICT;
