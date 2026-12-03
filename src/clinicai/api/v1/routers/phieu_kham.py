@@ -34,6 +34,7 @@ from clinicai.services.phieu_kham_service import (
     kiem_quyen_core,
 )
 from clinicai.services.thuoc.cach_dung import CachDung
+from clinicai.services.thuoc.cach_dung_db import gan_cach_tinh
 
 router = APIRouter()
 
@@ -223,11 +224,11 @@ async def don_thuoc(
     pool: asyncpg.Pool = Depends(get_db_pool),
     kiem_quyen: KiemQuyen = Depends(lay_kiem_quyen),
 ) -> dict[str, Any]:
-    return {
-        "dong": await PhieuKhamService(pool, kiem_quyen=kiem_quyen).doc_don_thuoc(
-            visit_id=str(visit_id), identity=identity
-        )
-    }
+    dong = await PhieuKhamService(pool, kiem_quyen=kiem_quyen).doc_don_thuoc(
+        visit_id=str(visit_id), identity=identity
+    )
+    # + câu "2 viên × 30 ngày = 60 viên → 1 hộp (1 hộp = 60 viên)" mỗi dòng (03/12).
+    return {"dong": await gan_cach_tinh(pool, identity.clinic_id, dong)}
 
 
 @router.put("/phieu-kham/luot/{visit_id}/don-thuoc")
