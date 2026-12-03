@@ -28,3 +28,14 @@ test("lượt xong khi mọi dòng có cờ xong của máy chủ (đã chốt h
   assert.match(board, /l\.dong\.every\(\(d\) => d\.xong\)/);
   assert.doesNotMatch(board, /every\(\(d\) => d\.closed\)/);
 });
+
+test("phiếu thu có Huỷ đơn thì ẩn 'Khách không mua đơn này', giữ 'Mở lại cả đơn' (Tuyền 03/12)", () => {
+  const k = doc("app/(dashboard)/pharmacy/KhachKhongLayCaDon.tsx");
+  assert.match(k, /const hienKhongLay = luot\.khong_lay_ca_don && !coPhieuThu;/);
+  assert.match(k, /\{hienKhongLay \? \(/);
+  assert.match(k, /\{luot\.mo_lai_ca_don \? \(/);
+  // Một điều kiện "có phiếu thu" cho cả khung thu lẫn ẩn nút cũ — không lệch nhau.
+  assert.match(board, /coPhieuThu=\{phieuThu\(luot, man\) !== null\}/);
+  assert.match(board, /phieuThu\(luot, man\) === "ban-le"/);
+  assert.match(board, /phieuThu\(luot, man\) === "kham"/);
+});

@@ -15,7 +15,13 @@ import pytest
 from clinicai.services import ban_thuoc_service as bt
 from clinicai.services.ban_le_service import BanLeService
 from clinicai.services.pharmacy_service import PharmacyService
-from tests.services.test_tien_thuoc_cp1_db import Quay, _nhap_lo, q  # noqa: F401
+from tests.services.test_tien_thuoc_cp1_db import (  # noqa: F401
+    Quay,
+    _don,
+    _nhap_lo,
+    _thuoc,
+    q,
+)
 from tests.services.test_tien_thuoc_cp3_db import _dong_da_xac_dinh, _thu
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
@@ -67,12 +73,60 @@ async def test_giao_du_tu_hom_truoc_roi_khoi_cap_thuoc(q: Quay) -> None:
     await _nhap_lo(q, drug, 20)
     await _thu(q)
     await _giao(q, rx, 5)
+    await _lui_ngay_giao(q, rx)
+    assert await _dong(q, rx) is None, "giao đủ từ hôm trước = hết việc, không treo"
+
+
+async def _lui_ngay_giao(q: Quay, rx: str) -> None:
     await q.pool.execute(
         "UPDATE prescription SET dispensed_at = now() - interval '2 days'"
         " WHERE id = $1::uuid",
         rx,
     )
-    assert await _dong(q, rx) is None, "giao đủ từ hôm trước = hết việc, không treo"
+
+
+async def test_giao_mot_phan_tu_hom_truoc_van_hien(q: Quay) -> None:
+    """Ngoài CAP_DU không đổi nghĩa: dòng chưa chốt, còn phải giao thì hiện mãi."""
+    rx, drug = await _dong_da_xac_dinh(q, 5)
+    await _nhap_lo(q, drug, 20)
+    await _thu(q)
+    await _giao(q, rx, 2)
+    await _lui_ngay_giao(q, rx)
+    d = await _dong(q, rx)
+    assert d is not None and d["xong"] is False
+
+
+async def test_luot_co_dong_giao_du_cu_va_dong_con_viec(q: Quay) -> None:
+    du, thuoc_du = await _dong_da_xac_dinh(q, 3)
+    con = await _don(q, 4, ten="dong con viec")
+    thuoc_con = await _thuoc(q, ten=f"Còn việc {q.duoi}")
+    await PharmacyService(q.pool).xac_dinh_thuoc(
+        identity=q.duoc_si, prescription_id=con, drug_catalog_id=thuoc_con
+    )
+    await _nhap_lo(q, thuoc_du, 20)
+    await _nhap_lo(q, thuoc_con, 20)
+    await _thu(q)
+    await _giao(q, du, 3)
+    await _lui_ngay_giao(q, du)
+    assert await _dong(q, du) is None, "dòng giao đủ hôm trước ẩn"
+    d = await _dong(q, con)
+    assert d is not None and d["xong"] is False, "lượt còn dòng chưa giao"
+
+
+async def test_hoan_tac_giao_dong_giao_du_quay_lai_dang_xu_ly(q: Quay) -> None:
+    rx, drug = await _dong_da_xac_dinh(q, 5)
+    await _nhap_lo(q, drug, 20)
+    await _thu(q)
+    await _giao(q, rx, 5)
+    d = await _dong(q, rx)
+    assert d is not None and d["xong"] is True
+    await PharmacyService(q.pool).hoan_tac_giao(
+        identity=q.duoc_si,
+        dispense_txn_id=d["xuat"][0]["dispense_txn_id"],
+        ly_do="Giao nhầm",
+    )
+    d = await _dong(q, rx)
+    assert d is not None and d["xong"] is False
 
 
 async def test_phieu_da_thu_tra_so_tien_va_hinh_thuc(q: Quay) -> None:

@@ -1187,7 +1187,7 @@ export function NhomThu({
   onXacMinh,
   onDoi,
 }: {
-  /** Nút "In" đơn chưa thu + "Huỷ đơn" cạnh Tạo bill — chỉ đơn bác sĩ kê (03/12). */
+  /** Nút "In" đơn chưa thu + "Huỷ đơn" cạnh Tạo bill — phiếu thu tiền thuốc (03/12). */
   huyIn?: boolean;
   /** Đơn vừa chỉnh, tổng đang nạp lại — che số cũ và khoá Tạo bill. */
   dangTinhLai?: boolean;

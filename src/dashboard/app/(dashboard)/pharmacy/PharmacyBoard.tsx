@@ -35,6 +35,9 @@ type Tab = "dang_lam" | "xong";
 // là true, đừng để nó rơi sang tab "Xong". `xong` của dòng do máy chủ tính: đã
 // chốt hoặc đã giao đủ (Tuyền 03/12: đã thu + đã giao mà còn ở "Đang xử lý" là thừa).
 const xongHet = (l: LuotThuoc) => l.dong.length > 0 && l.dong.every((d) => d.xong);
+/** Khung có phiếu thu tiền thuốc (`BanLeThu`) không — theo cờ máy chủ trả. */
+const phieuThu = (l: LuotThuoc, m: ManNhaThuoc): "ban-le" | "kham" | null =>
+  l.ban_le ? (m.duoc_mo_ban_le ? "ban-le" : null) : m.duoc_thu_thuoc && l.dong.length > 0 ? "kham" : null;
 
 export default function PharmacyBoard({
   man,
@@ -274,7 +277,7 @@ export default function PharmacyBoard({
               </Button>
               {xemLuot ? <XemLuot visitId={xemLuot} onDong={() => setXemLuot(null)} /> : null}
               {/* Lượt bán lẻ: kê thêm + thu tiền thuốc ngay tại quầy (V8). */}
-              {luot.ban_le && man.duoc_mo_ban_le ? (
+              {phieuThu(luot, man) === "ban-le" ? (
                 // KEY CÓ TIỀN TỐ RIÊNG (16/11/2026): `KhachKhongLayCaDon` bên dưới là anh
                 // em cùng thẻ — trùng key `visit_id` thì React so con theo key lạc một
                 // fiber: khung bán lẻ bị GẮN LẠI và bản cũ nằm lại thành DOM mồ côi (prod:
@@ -282,13 +285,17 @@ export default function PharmacyBoard({
                 <BanLeThu key={`ban-le:${luot.visit_id}`} visitId={luot.visit_id} />
               ) : null}
               {/* Lượt KHÁM có đơn: người có quyền thu tiền thuốc thu ngay ở đây (Tuyền 03/12). */}
-              {!luot.ban_le && man.duoc_thu_thuoc && luot.dong.length > 0 ? (
+              {phieuThu(luot, man) === "kham" ? (
                 <BanLeThu key={`kham-thu:${luot.visit_id}`} visitId={luot.visit_id} kham />
               ) : null}
               {/* Ô "Quét hộp thuốc / tem lô" đã gỡ (Tuyền 03/12: thừa — máy tự chọn lô
                   hết hạn sớm nhất khi giao; chọn lô tay vẫn ở từng dòng). */}
               {/* Khách không mua cả đơn / mở lại cả đơn — máy chủ quyết nút nào hiện. */}
-              <KhachKhongLayCaDon key={`khong-lay:${luot.visit_id}`} luot={luot} />
+              <KhachKhongLayCaDon
+                key={`khong-lay:${luot.visit_id}`}
+                luot={luot}
+                coPhieuThu={phieuThu(luot, man) !== null}
+              />
               {luot.dong.map((d) => (
                 // Khoá theo trạng thái của dòng: mỗi lần ghi xong (xác định
                 // thuốc, chọn lô, giao…) dòng dựng lại với ô nhập mới — số còn

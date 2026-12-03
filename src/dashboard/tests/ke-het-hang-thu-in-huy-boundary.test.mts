@@ -55,6 +55,7 @@ test("bản in đơn chưa thu: ghi CHƯA THU TIỀN, đọc đúng một đư�
 });
 
 test("/pharmacy: lượt KHÁM có đơn hiện khối thu cho người có quyền thu thuốc", () => {
-  assert.match(board, /!luot\.ban_le && man\.duoc_thu_thuoc/);
+  assert.match(board, /l\.ban_le \? \(m\.duoc_mo_ban_le \? "ban-le" : null\) : m\.duoc_thu_thuoc && l\.dong\.length > 0 \? "kham"/);
+  assert.match(board, /phieuThu\(luot, man\) === "kham" \? \(\s*<BanLeThu[^>]*kham \/>/);
   assert.match(banLe, /kham\b/);
 });

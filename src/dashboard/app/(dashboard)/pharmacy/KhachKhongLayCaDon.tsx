@@ -15,14 +15,23 @@ import { dinhDanhThaoTac, khoaThaoTac, xongThaoTac } from "../customers/khoa-mot
 import { CHAM } from "./DongThuoc";
 import type { LuotThuoc } from "./ban-thuoc";
 
-export default function KhachKhongLayCaDon({ luot }: { luot: LuotThuoc }) {
+export default function KhachKhongLayCaDon({
+  luot,
+  coPhieuThu = false,
+}: {
+  luot: LuotThuoc;
+  /** Phiếu thu đang hiện (có nút "Huỷ đơn" cùng lệnh) → ẩn "Khách không mua đơn
+   *  này", chỉ giữ "Mở lại cả đơn" (Tuyền 03/12: hai nút một việc là thừa). */
+  coPhieuThu?: boolean;
+}) {
   const router = useRouter();
   const [lyDo, setLyDo] = useState("");
   const [dangGui, setDangGui] = useState(false);
   const [loi, setLoi] = useState<string | null>(null);
   const [tin, setTin] = useState<string | null>(null);
 
-  if (!luot.khong_lay_ca_don && !luot.mo_lai_ca_don) return null;
+  const hienKhongLay = luot.khong_lay_ca_don && !coPhieuThu;
+  if (!hienKhongLay && !luot.mo_lai_ca_don && !tin) return null;
 
   async function goi(action: string, body: Record<string, unknown>, xong: (n: number) => string) {
     setDangGui(true);
@@ -56,7 +65,7 @@ export default function KhachKhongLayCaDon({ luot }: { luot: LuotThuoc }) {
 
   return (
     <div className="space-y-2 rounded-card border border-line bg-surface-muted p-3">
-      {luot.khong_lay_ca_don ? (
+      {hienKhongLay ? (
         <div className="flex flex-wrap items-end gap-2">
           <label className="block min-w-0 flex-1 text-xs text-ink-muted">
             Khách không mua thuốc nào trong đơn — ghi lý do (bắt buộc)
