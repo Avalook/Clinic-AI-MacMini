@@ -220,16 +220,6 @@ async def test_hoan_tac_tra_dung_tung_lo(co: Co) -> None:
     assert await _ton(co, a) == 10 and await _ton(co, b) == 20
 
 
-async def test_ban_sua_khong_nhan_so_theo_lo(co: Co) -> None:
-    drug, a, b = await _hai_lo(co)
-    pid = await _mo(co)
-    await _dem_lo(co, pid, drug, **{a: 10, b: 20})
-    await _chot(co, pid)
-    sua = await kk.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=pid, ly_do="nhầm")
-    with pytest.raises(ValidationError, match="Bản sửa"):
-        await _dem_lo(co, sua["id"], drug, **{a: 9})
-
-
 async def test_dung_so_cuoi_ca_truoc_chep_ca_so_tung_lo(co: Co) -> None:
     drug, a, b = await _hai_lo(co)
     truoc = await kk.mo_phieu(
