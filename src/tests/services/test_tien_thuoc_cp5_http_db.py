@@ -21,12 +21,10 @@ from clinicai.api.identity import StaffIdentity, _resolve_identity
 from clinicai.core.database import get_db_pool
 from clinicai.main import app
 from tests.services.test_tien_thuoc_cp1_db import Quay, q  # noqa: F401
-from tests.services.test_tien_thuoc_cp3_db import _ton
 from tests.services.test_tien_thuoc_cp5_db import (
     _da_thu_giao,
     _dong_thuoc,
     _ql,
-    _xuat,
 )
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
@@ -101,37 +99,3 @@ async def test_hoan_tien_mat_gui_lai_cung_khoa_chi_mot_khoan(
     # Khoá KHÁC = thao tác mới, hợp lệ (hoàn thêm lần nữa).
     c = await _gui(api, _ql(q), "/payments/hoan-tien", body, khoa + "-2")
     assert c.status_code == 200 and c.json()["refund_id"] != a.json()["refund_id"]
-
-
-async def test_khach_tra_gui_lai_cung_khoa_chi_mot_lan_tra(
-    q: Quay, api: httpx.AsyncClient
-) -> None:
-    rx, lo, _ = await _da_thu_giao(q, 4)
-    ton = await _ton(q, lo)
-    body = {
-        "dispense_txn_id": await _xuat(q, rx),
-        "so_luong": 1,
-        "ly_do": "Khách dị ứng",
-        "ket_cuc_tien": "GIU_LAI",
-        "ly_do_tien": "Khách để lại, trừ lần mua sau",
-    }
-    khoa = "cp5-tra-" + uuid.uuid4().hex
-    a = await _gui(api, q.duoc_si, "/pharmacy/khach-tra", body, khoa)
-    b = await _gui(api, q.duoc_si, "/pharmacy/khach-tra", body, khoa)
-    assert a.status_code == b.status_code == 200, (a.text, b.text)
-    assert a.json()["drug_return_id"] == b.json()["drug_return_id"]
-    assert (
-        await q.pool.fetchval(
-            "SELECT count(*) FROM drug_return WHERE prescription_id = $1::uuid", rx
-        )
-        == 1
-    )
-    assert (
-        await q.pool.fetchval(
-            "SELECT count(*) FROM inventory_txn WHERE txn_type = 'RETURN_RECEIVED'"
-            " AND drug_batch_id = $1::uuid",
-            lo,
-        )
-        == 1
-    )
-    assert await _ton(q, lo) == ton + 1

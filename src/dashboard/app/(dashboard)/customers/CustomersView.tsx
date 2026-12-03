@@ -242,11 +242,9 @@ export interface LuotKham {
   doctor_name: string | null;
   /** Bác sĩ của CHÍNH LƯỢT NÀY không còn ca khám vào ngày khám.
    *
-   *  TÍNH THEO LƯỢT, KHÔNG THEO "LỊCH ĐẠI DIỆN". Bản trước chỉ tính cho lịch
-   *  đại diện rồi vẽ khi `luotDangXem.id === selectedAppt.id` — một phép so
-   *  giữa HAI NGUỒN dữ liệu khác nhau, và nó im lặng khi hai bên không trỏ
-   *  cùng một lịch. Người trực mở một lượt cụ thể; câu hỏi của họ là về LƯỢT
-   *  ẤY, nên câu trả lời phải đi kèm chính nó. */
+   *  TÍNH THEO LƯỢT, KHÔNG THEO "LỊCH ĐẠI DIỆN": bản trước so `luotDangXem.id
+   *  === selectedAppt.id` — HAI NGUỒN dữ liệu, im lặng khi không trỏ cùng
+   *  lịch. Người trực hỏi về LƯỢT ẤY, nên câu trả lời đi kèm chính nó. */
   mat_bac_si?: boolean;
   /** Bác sĩ bị gỡ ĐÃ CÓ CA KHÁM TRỞ LẠI hôm đó — đổi câu cảnh báo: việc nội
    *  bộ (gán lại bác sĩ), không phải lý do gọi khách. */
@@ -257,6 +255,8 @@ export interface LuotKham {
   nhan_luot?: NhanLuot | null;
   /** `visit.exam_completed_at` — giờ khám xong thật. */
   kham_xong_luc?: string | null;
+  /** Lượt có phiếu khách trả thuốc còn hiệu lực → nút "Phiếu hoàn thuốc". */
+  co_phieu_hoan?: boolean;
   /** Lý do huỷ CỦA CHÍNH LƯỢT NÀY — mã chọn sẵn và chữ tự viết. */
   ly_do_huy_ma: string | null;
   cancellation_reason: string | null;

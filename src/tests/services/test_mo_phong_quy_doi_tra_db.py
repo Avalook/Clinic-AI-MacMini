@@ -8,14 +8,12 @@ Mỗi bước chọn một lệnh ngẫu nhiên (theo hạt), tự tính ĐÁP �
 
   * luật từ chối → sổ kho KHÔNG đổi dòng nào;
   * luật nhận → lô mới đúng đơn vị bán, đúng số đã đổi, đúng giá vốn làm tròn;
-  * BAN_LAI: tồn giữ, bán được +số trả;
-    HUY: tồn −số trả, bán được giữ, đúng MỘT dòng DISCARD;
-  * quyết lần hai: bị từ chối, không đổi gì;
+  * khách trả (03/12: phiếu HOAN, bán lại NGAY): tồn và bán được cùng +số trả;
   * sau MỖI bước: R1–R5 của bộ mô phỏng #495 (`kiem_tat_ca`: tồn = cộng sổ,
     xuất–nhập–tồn, tồn theo ca, thẻ kho, giao chưa gắn lô) và R7–R9 bên dưới.
 
   R7  mọi lô của thuốc có đơn vị bán đều tính đúng đơn vị bán (không còn "hộp" lẻ loi);
-  R8  lần trả đã HUY có đúng một DISCARD khớp số · BAN_LAI không có DISCARD;
+  R8  mọi lần trả đều BAN_LAI ngay và không có DISCARD (không còn bước xử lý thuốc trả);
   R9  dòng phiếu nhập có số gốc: số đã đổi = số gốc × hệ số (làm tròn 3 số lẻ).
 """
 
@@ -34,6 +32,7 @@ from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationErro
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_kho_quay_db import (  # noqa: F401
     Co,
@@ -123,6 +122,20 @@ async def _ton_kd(co: Co, lo: str) -> tuple[D, D]:
     return D(str(r["quantity_on_hand"])), D(str(r["kd"]))
 
 
+async def _ton_kd_thuoc(co: Co, lo: str) -> tuple[D, D]:
+    """Tổng (tồn, bán được) của MỌI lô cùng thuốc với `lo` ở cơ sở này."""
+    r = await co.q.pool.fetchrow(
+        "SELECT coalesce(sum(b.quantity_on_hand), 0) AS ton,"
+        " coalesce(sum(drug_batch_kha_dung($2::uuid, b.id)), 0) AS kd"
+        " FROM drug_batch b WHERE b.location_id = $3::uuid AND b.drug_catalog_id ="
+        " (SELECT drug_catalog_id FROM drug_batch WHERE id = $1::uuid)",
+        lo,
+        co.ds.clinic_id,
+        co.loc,
+    )
+    return D(str(r["ton"])), D(str(r["kd"]))
+
+
 async def kiem_moi(co: Co, thuoc: list[str], trace: tuple[str, ...]) -> None:
     pool = co.q.pool
     dau = " | ".join(trace)
@@ -135,22 +148,17 @@ async def kiem_moi(co: Co, thuoc: list[str], trace: tuple[str, ...]) -> None:
     assert not sai, f"R7: lô lệch đơn vị bán {[dict(r) for r in sai]}\n{dau}"
     # R8
     for r in await pool.fetch(
-        "SELECT id::text, returned_qty, disposition, disposition_txn_id::text AS txn"
-        " FROM drug_return WHERE drug_batch_id IN (SELECT id FROM drug_batch"
-        " WHERE drug_catalog_id = ANY($1::uuid[]))",
+        "SELECT id::text, disposition FROM drug_return WHERE drug_batch_id IN"
+        " (SELECT id FROM drug_batch WHERE drug_catalog_id = ANY($1::uuid[]))",
         thuoc,
     ):
-        dc = await pool.fetch(
-            "SELECT id::text, quantity FROM inventory_txn WHERE txn_type = 'DISCARD'"
+        assert r["disposition"] == "BAN_LAI", f"R8: lần trả {r['disposition']}\n{dau}"
+        dc = await pool.fetchval(
+            "SELECT count(*) FROM inventory_txn WHERE txn_type = 'DISCARD'"
             " AND ref_type = 'drug_return' AND ref_id = $1::uuid",
             r["id"],
         )
-        if r["disposition"] == "HUY":
-            assert len(dc) == 1, f"R8: lần trả HUY có {len(dc)} dòng DISCARD\n{dau}"
-            assert D(str(dc[0]["quantity"])) == -D(str(r["returned_qty"]))
-            assert dc[0]["id"] == r["txn"]
-        else:
-            assert not dc, f"R8: lần trả {r['disposition']} có DISCARD\n{dau}"
+        assert not dc, f"R8: lần trả có DISCARD\n{dau}"
     # R9
     for r in await pool.fetch(
         "SELECT so_luong, so_luong_goc, he_so FROM phieu_kho_dong"
@@ -177,10 +185,6 @@ _LENH = (
     "tra",
     "tra",
     "tra",
-    "xu_ly",
-    "xu_ly",
-    "xu_ly",
-    "xu_ly_lai",
     "huy",
     "dieu_chinh",
     "kiem",
@@ -208,7 +212,7 @@ _GIA = (None, 1_000, 2_500, 45_000, 99_999, 100_000, 450_000)
 
 
 @pytest.mark.parametrize("seed", range(120))
-async def test_nhap_quy_doi_va_xu_ly_thuoc_tra_bam_ngau_nhien(
+async def test_nhap_quy_doi_va_khach_tra_thuoc_bam_ngau_nhien(
     co: Co, seed: int
 ) -> None:
     rng = random.Random(seed)
@@ -225,7 +229,6 @@ async def test_nhap_quy_doi_va_xu_ly_thuoc_tra_bam_ngau_nhien(
     nho = {(d, dv): D(10) for d in thuoc for dv in ("hộp", "vỉ")}
     ghi: Counter[str] = Counter()
     tu_choi: Counter[str] = Counter()
-    quyet: Counter[str] = Counter()
     trace: tuple[str, ...] = (f"seed={seed} mở đầu",)
     await kiem_tat_ca_moi(co, thuoc, trace)
 
@@ -359,70 +362,27 @@ async def test_nhap_quy_doi_va_xu_ly_thuoc_tra_bam_ngau_nhien(
                 dong_tra = [d for d in dong_tra if d["con"] > 0]
                 if dong_tra:
                     dong_duoc_tra = rng.choice(dong_tra)
-                    await svc.khach_tra_thuoc(
-                        identity=co.ds,
-                        dispense_txn_id=dong_duoc_tra["id"],
-                        so_luong=rng.randint(1, int(dong_duoc_tra["con"])),
-                        ly_do="Khách trả mô phỏng",
-                        ket_cuc_tien="HOAN",
+                    so_tra = D(rng.randint(1, int(dong_duoc_tra["con"])))
+                    lo_tra = await pool.fetchval(
+                        "SELECT drug_batch_id::text FROM inventory_txn"
+                        " WHERE id = $1::uuid",
+                        dong_duoc_tra["id"],
                     )
-            elif lenh == "xu_ly":
-                cac_tra = await pool.fetch(
-                    "SELECT id::text, drug_batch_id::text AS lo, returned_qty"
-                    " FROM drug_return WHERE disposition IS NULL AND drug_batch_id IN"
-                    " (SELECT id FROM drug_batch WHERE location_id = $1::uuid)",
-                    co.loc,
-                )
-                if cac_tra:
-                    r_tra = rng.choice(cac_tra)
-                    qd = rng.choice(("BAN_LAI", "HUY", "HUY"))
-                    ly = rng.choice(("Hỏng nắp", "Hết hạn", "ab", "", None))
-                    qty = D(str(r_tra["returned_qty"]))
-                    ton0, kd0 = await _ton_kd(co, r_tra["lo"])
-                    thieu_ly = qd == "HUY" and len((ly or "").strip()) < 3
-                    try:
-                        kq = await svc.xu_ly_thuoc_tra(
-                            identity=co.ds,
-                            drug_return_id=r_tra["id"],
-                            quyet_dinh=qd,
-                            ly_do=ly,
-                        )
-                    except ValidationError:
-                        assert thieu_ly, f"từ chối oan: {trace}"
-                        assert (await _ton_kd(co, r_tra["lo"])) == (ton0, kd0), trace
-                        assert await _so_dong_so(co) == truoc
-                        tu_choi[lenh] += 1
-                    except ConflictError:
-                        assert qd == "HUY" and ton0 < qty, f"Conflict oan: {trace}"
-                        assert (await _ton_kd(co, r_tra["lo"])) == (ton0, kd0), trace
-                        tu_choi[lenh] += 1
-                    else:
-                        assert not thieu_ly, f"nhận mà thiếu lý do: {trace}"
-                        ton1, kd1 = await _ton_kd(co, r_tra["lo"])
-                        quyet[qd] += 1
-                        if qd == "BAN_LAI":
-                            assert (ton1, kd1) == (ton0, kd0 + qty), (trace, kq)
-                        else:
-                            assert (ton1, kd1) == (ton0 - qty, kd0), (trace, kq)
-            elif lenh == "xu_ly_lai":
-                da_xu_ly = await pool.fetch(
-                    "SELECT id::text, drug_batch_id::text AS lo FROM drug_return"
-                    " WHERE disposition IS NOT NULL AND drug_batch_id IN"
-                    " (SELECT id FROM drug_batch WHERE location_id = $1::uuid)",
-                    co.loc,
-                )
-                if da_xu_ly:
-                    da_tra = rng.choice(da_xu_ly)
-                    ton0, kd0 = await _ton_kd(co, da_tra["lo"])
-                    with pytest.raises(ConflictError):
-                        await svc.xu_ly_thuoc_tra(
-                            identity=co.ds,
-                            drug_return_id=da_tra["id"],
-                            quyet_dinh=rng.choice(("BAN_LAI", "HUY")),
-                            ly_do="Quyết lần hai",
-                        )
-                    assert (await _ton_kd(co, da_tra["lo"])) == (ton0, kd0), trace
-                    assert await _so_dong_so(co) == truoc
+                    ton0, kd0 = await _ton_kd_thuoc(co, lo_tra)
+                    await tra_thuoc(
+                        pool,
+                        co.ds,
+                        dong_duoc_tra["id"],
+                        so_tra,
+                        noi_ve=rng.choice(["QUAY", "KHO"]),
+                    )
+                    # 03/12: về lô, bán lại NGAY — tồn và bán được của cả thuốc cùng
+                    # +số trả (lô ở nơi khác nơi nhập về thì kèm phiếu chuyển sang lô
+                    # nơi kia: tổng thuốc không đổi vì chuyển).
+                    assert await _ton_kd_thuoc(co, lo_tra) == (
+                        ton0 + so_tra,
+                        kd0 + so_tra,
+                    )
             elif lenh == "huy":
                 ds = await lo_co_ton()
                 if ds:
@@ -462,7 +422,4 @@ async def test_nhap_quy_doi_va_xu_ly_thuoc_tra_bam_ngau_nhien(
         if await _so_dong_so(co) > truoc:
             ghi[lenh] += 1
         await kiem_tat_ca_moi(co, thuoc, trace)
-    print(
-        f"MOPHONG2 seed={seed} ghi={dict(ghi)} tu_choi={dict(tu_choi)} "
-        f"quyet={dict(quyet)}"
-    )
+    print(f"MOPHONG2 seed={seed} ghi={dict(ghi)} tu_choi={dict(tu_choi)}")

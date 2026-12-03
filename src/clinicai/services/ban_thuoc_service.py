@@ -525,9 +525,7 @@ async def man_nha_thuoc(
             """
             SELECT t.id::text, t.ref_id::text AS prescription_id, b.batch_code,
                    b.unit AS don_vi, -t.quantity AS so_luong, t.performed_at,
-                   coalesce((SELECT sum(r.returned_qty) FROM public.drug_return r
-                              WHERE r.clinic_id = t.clinic_id
-                                AND r.original_dispense_txn_id = t.id), 0) AS da_tra,
+                   public.so_da_tra(t.clinic_id, t.id) AS da_tra,
                    -- Lô đã "Huỷ phần chưa giao": không giao lại được → không hoàn tác.
                    EXISTS (SELECT 1 FROM public.inventory_txn s
                              JOIN public.payment_cycle c
@@ -637,9 +635,8 @@ async def man_nha_thuoc(
                 "luc": x["performed_at"],
                 "da_tra": _so(x["da_tra"]),
                 "con_tra": con_tra,
-                # Chỉ là "thuốc đã quay lại quầy" — không quyết xử lý (HOLD J1/J2).
+                # Khách trả thuốc làm ở Kho → Nhập thuốc (phiếu HT, 03/12).
                 "thao_tac": {
-                    "tra": co_quyen_ghi and con_tra > 0,
                     "hoan_tac_giao": co_quyen_ghi
                     and con_tra > 0
                     and not x["lo_da_huy_ban"],

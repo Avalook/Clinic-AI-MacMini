@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 
 # ruff: noqa: F811 — fixture q / co được import từ CP1 / G7.
-import inspect
 import random
 import uuid
 from datetime import timedelta
@@ -35,6 +34,7 @@ from clinicai.services.bao_cao_cuoi_ngay_service import BaoCaoCuoiNgayService
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_kho_quay_db import Co, _nhap_kho, co  # noqa: F401
 from tests.services.test_tien_thuoc_cp1_db import Quay, q  # noqa: F401
@@ -605,16 +605,8 @@ async def test_bao_cao_dich_vu_khong_co_khoi_kho(co: Co) -> None:
 
 
 async def _tra_thuoc(svc: PharmacyService, co: Co, txn: str) -> None:
-    kw: dict[str, Any] = {}
-    if "ket_cuc_tien" in inspect.signature(svc.khach_tra_thuoc).parameters:
-        kw["ket_cuc_tien"] = "HOAN"  # luật R3 #430: bắt buộc chọn kết cục tiền
-    await svc.khach_tra_thuoc(
-        identity=co.ds,
-        dispense_txn_id=txn,
-        so_luong=1,
-        ly_do="Khách trả mô phỏng",
-        **kw,
-    )
+    # noi_ve chỉ có nghĩa khi cơ sở bật tách kho/quầy (không bật thì bị bỏ qua).
+    await tra_thuoc(co.q.pool, co.ds, txn, 1, noi_ve="QUAY")
 
 
 async def _bat_bien(co: Co, thuoc: list[str], trace: tuple[str, ...]) -> None:

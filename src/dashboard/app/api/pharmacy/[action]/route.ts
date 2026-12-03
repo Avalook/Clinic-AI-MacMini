@@ -34,9 +34,8 @@ const ACTIONS: Record<string, string> = {
   "phan-lo": "/api/v1/pharmacy/phan-lo",
   "bo-phan-lo": "/api/v1/pharmacy/bo-phan-lo",
   "doi-lo": "/api/v1/pharmacy/doi-lo",
-  // CP5: huỷ phần đã bán chưa giao (cần căn cứ), khách trả thuốc (chưa xử lý).
+  // CP5: huỷ phần đã bán chưa giao (cần căn cứ).
   "huy-phan-chua-giao": "/api/v1/pharmacy/huy-phan-chua-giao",
-  "khach-tra": "/api/v1/pharmacy/khach-tra",
   // 25/09: Kho thuốc — thêm / sửa thuốc trong danh mục (tên, giá, hướng dẫn).
   "luu-thuoc": "/api/v1/pharmacy/danh-muc",
   // 26/11 (PR C): đổi TÊN đơn vị gốc ("hộp 60 viên" → "viên" + hộp = 60) · hoàn tác.
@@ -63,13 +62,15 @@ const ACTIONS: Record<string, string> = {
   "hoan-tac-kiem-kho": "/api/v1/pharmacy/hoan-tac-kiem-kho",
   "sua-so-kiem-ke": "/api/v1/pharmacy/sua-so-kiem-ke",
   "tach-kho-quay": "/api/v1/pharmacy/tach-kho-quay",
-  // 17/10 (việc B): quyết định thuốc khách trả chờ kiểm — nhập lại bán được / huỷ (một lần).
-  "xu-ly-thuoc-tra": "/api/v1/pharmacy/xu-ly-thuoc-tra",
   // 09/10: bán theo đơn khám cũ — nối / gỡ nối đơn gốc của lượt Bán lẻ.
   "ban-le-theo-don": "/api/v1/pharmacy/ban-le/theo-don",
   "ban-le-go-don": "/api/v1/pharmacy/ban-le/go-don",
   // Từ khung chọn khách: mở lượt + nối đơn + thêm dòng trong một giao dịch.
   "ban-le-mo-theo-don": "/api/v1/pharmacy/ban-le/mo-theo-don",
+  // Khách trả thuốc ở Nhập thuốc (03/12/2026): xem trước tiền · ghi phiếu HT- · hoàn tác.
+  "khach-tra-xem-truoc": "/api/v1/pharmacy/khach-tra-thuoc/xem-truoc",
+  "khach-tra-ghi": "/api/v1/pharmacy/khach-tra-thuoc/ghi",
+  "khach-tra-hoan-tac": "/api/v1/pharmacy/khach-tra-thuoc/hoan-tac",
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -126,6 +127,26 @@ const DOC: Record<string, (q: URLSearchParams) => string | null> = {
       ids: q.get("ids") ?? "",
       phieu: q.get("phieu") ?? "",
     })}`,
+  "khach-tra-tim": (q) =>
+    `/api/v1/pharmacy/khach-tra-thuoc/tim-khach?${new URLSearchParams({ q: q.get("q") ?? "" })}`,
+  "khach-tra-don": (q) => {
+    const id = q.get("clinic_patient_id") ?? "";
+    return UUID_RE.test(id)
+      ? `/api/v1/pharmacy/khach-tra-thuoc/don?${new URLSearchParams({ clinic_patient_id: id })}`
+      : null;
+  },
+  "khach-tra-phieu": () => "/api/v1/pharmacy/khach-tra-thuoc/phieu",
+  "khach-tra-phieu-cua-khach": (q) => {
+    const id = q.get("clinic_patient_id") ?? "";
+    return UUID_RE.test(id) ? `/api/v1/pharmacy/khach-tra-thuoc/phieu-cua-khach?clinic_patient_id=${id}` : null;
+  },
+  "khach-tra-phieu-in": (q) => {
+    const phieu = q.get("phieu_id") ?? "";
+    const luot = q.get("visit_id") ?? "";
+    if (UUID_RE.test(phieu)) return `/api/v1/pharmacy/khach-tra-thuoc/phieu-in?phieu_id=${phieu}`;
+    if (UUID_RE.test(luot)) return `/api/v1/pharmacy/khach-tra-thuoc/phieu-in?visit_id=${luot}`;
+    return null;
+  },
   // 09/10: chọn khách cũ → lịch sử đơn thuốc theo trang (chưa mở lượt).
   "lich-su-don": (q) => {
     const id = q.get("clinic_patient_id") ?? "";

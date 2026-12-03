@@ -11,7 +11,7 @@ Hai cửa, một đường ghi:
 Sổ kho chỉ thêm: mỗi lần giao đảo bằng ĐÚNG MỘT dòng `DISPENSE_REVERSAL` trên
 đúng lô đã giao (ép ở Postgres: `uq_inventory_txn_dao_giao_mot_lan`, trigger
 `inventory_txn_ban_hop_le`). Phần khách đã trả đã về quầy bằng `RETURN_RECEIVED`
-nên không đảo lại; thuốc trả chờ kiểm giữ nguyên.
+nên không đảo lại.
 
 Hai lối khác nhau một điểm: Hoàn tác giao giữ lần thu, nên phần khách đã trả vẫn
 tính vào `dispensed_qty` (đã bán, đã giao một lần) — số còn phải giao = số đảo.
@@ -60,9 +60,7 @@ async def cac_lan_giao(
         SELECT t.id::text, t.ref_id::text AS prescription_id,
                t.drug_batch_id::text, t.allocation_id::text,
                t.payment_cycle_id::text, -t.quantity AS da_xuat,
-               coalesce((SELECT sum(r.returned_qty) FROM public.drug_return r
-                          WHERE r.clinic_id = t.clinic_id
-                            AND r.original_dispense_txn_id = t.id), 0) AS da_tra
+               public.so_da_tra(t.clinic_id, t.id) AS da_tra
           FROM public.inventory_txn t
          WHERE t.clinic_id = $1::uuid AND t.txn_type = 'DISPENSE'
            AND t.ref_type = 'prescription' AND t.ref_id = ANY($2::uuid[])

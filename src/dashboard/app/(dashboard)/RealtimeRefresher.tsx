@@ -114,8 +114,6 @@ const LIVE_TABLES = [
   "drive_tep",
   "drive_nhip",
   "xet_nghiem_dong",
-  // Kiểm kê tiền mặt két theo ca (31/10/2026).
-  "ket_tien_mat_ca",
   "payment_refund_line",
   "phieu_kham_luot",
   "lab_result",

@@ -70,7 +70,6 @@ const KHO_MOCK = {
   "./KiemKho": rong,
   "./PhieuNhap": rong,
   "./TheoDoiThuoc": rong,
-  "./ThuocTraChoKiem": rong,
   "./XuatNhapTon": rong,
   "./ThuocDaXoa": rong,
 };

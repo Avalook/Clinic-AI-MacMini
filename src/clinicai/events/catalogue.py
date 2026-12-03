@@ -362,21 +362,6 @@ class ThuocHoanTacGiao(PayloadSuKien):
     ly_do: str | None = None
 
 
-class ThuocKhachTra(PayloadSuKien):
-    """`medicine.returned` — khách mang thuốc đã nhận trả lại quầy (G4d · R3).
-
-    Tiền phần trả là ``ket_cuc_tien`` (HOAN / DOI có ``refund_id``; GIU_LAI vẫn
-    là nợ khách). Sổ nợ nghe để ghi ngay — khách thường trả SAU check-out, lúc
-    sổ đã ghi xong lần về."""
-
-    visit_id: str
-    prescription_id: str
-    drug_return_id: str
-    so_luong: str
-    ket_cuc_tien: str
-    refund_id: str | None = None
-
-
 class DonViGocDaDoiTen(PayloadSuKien):
     """`drug_unit.base_renamed` / `drug_unit.base_rename_undone` — đổi TÊN đơn vị gốc
     (kho đếm) của một thuốc, số tồn giữ nguyên nghĩa: "hộp 60 viên" → "viên" + đơn vị
@@ -2415,16 +2400,6 @@ DANH_MUC: dict[str, SuKien] = {
             source_module="pharmacy",
             payload=ThuocHoanTacGiao,
             nhan="Hoàn tác giao thuốc",
-            consumers=[DONG_THOI_GIAN_LUOT, SO_NO],
-            is_public=False,
-        ),
-        SuKien(
-            ten="medicine.returned",
-            version=1,
-            aggregate_type="prescription",
-            source_module="pharmacy",
-            payload=ThuocKhachTra,
-            nhan="Khách trả thuốc",
             consumers=[DONG_THOI_GIAN_LUOT, SO_NO],
             is_public=False,
         ),

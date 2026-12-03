@@ -426,7 +426,6 @@ MODULE: dict[str, Module] = {
                 "cong_no.da_thu",
                 "medicine.dispensed",
                 "medicine.dispense_undone",
-                "medicine.returned",
                 "result_file.uploaded",
                 "result_file.confirmed",
                 "result_file.revoked",
@@ -892,7 +891,6 @@ MODULE: dict[str, Module] = {
                 "medicine.dispense_undone",
                 "medicine.counter_changed",
                 "pharmacy.expiry_checked",
-                "medicine.returned",
                 "pharmacy.stocktake_mismatch",
                 "drug_unit.base_renamed",
                 "drug_unit.base_rename_undone",
@@ -943,9 +941,8 @@ MODULE: dict[str, Module] = {
                 "visit.exam_service_changed",
                 "medicine.dispensed",
                 "medicine.dispense_undone",
-                # G4d · R3: khách trả thuốc (thường SAU check-out) + đính chính
-                # dòng đơn đã thu.
-                "medicine.returned",
+                # Đính chính dòng đơn đã thu. Khách trả thuốc (03/12) ghi sổ riêng
+                # tien_hoan_thuoc, không vào sổ nợ.
                 "prescription.saved",
             ],
             ben_nhan=["so_no"],

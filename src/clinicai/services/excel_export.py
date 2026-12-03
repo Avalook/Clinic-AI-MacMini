@@ -220,7 +220,6 @@ def xlsx_theo_doi_thuoc(report: Mapping[str, Any]) -> bytes:
                     "Đơn vị",
                     "Ở kho",
                     "Ở quầy",
-                    "Khách trả chờ kiểm",
                     "Đã huỷ",
                 ],
                 [
@@ -230,7 +229,6 @@ def xlsx_theo_doi_thuoc(report: Mapping[str, Any]) -> bytes:
                         d["don_vi"],
                         d["o_kho"],
                         d["o_quay"],
-                        d["cho_kiem"],
                         d["da_huy"],
                     ]
                     for d in lo

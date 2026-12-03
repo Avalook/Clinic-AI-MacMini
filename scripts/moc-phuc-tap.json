@@ -5,7 +5,6 @@
     "src/clinicai/events/consumers/chuong.py::bao_chuong": 21,
     "src/clinicai/events/consumers/hanh_trinh.py::xu_ly_hanh_trinh": 17,
     "src/clinicai/phieu_kham/kiem_khung_mau.py::kiem_khung_mau": 43,
-    "src/clinicai/services/bao_cao_cuoi_ngay_service.py::csv_bao_cao": 17,
     "src/clinicai/services/bao_cao_cuoi_ngay_service.py::gom_bao_cao": 32,
     "src/clinicai/services/booking_service.py::_build_patch": 17,
     "src/clinicai/services/booking_service.py::_hanh_dong_trong_gd": 22,

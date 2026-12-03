@@ -36,6 +36,7 @@ from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.quay_thuoc_service import QuayThuocService
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import Quay, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import _huy_phieu
@@ -179,16 +180,8 @@ async def _xuat(q: Quay, rx: str) -> list[Any]:
     )
 
 
-async def _tra(q: Quay, txn: str, so: Any, ket_cuc: str = "HOAN") -> dict[str, Any]:
-    return await PharmacyService(q.pool).khach_tra_thuoc(
-        identity=q.duoc_si,
-        dispense_txn_id=txn,
-        so_luong=so,
-        ly_do="Khách trả",
-        ket_cuc_tien=ket_cuc,
-        ly_do_tien="Để lại trừ lần sau" if ket_cuc == "GIU_LAI" else None,
-        hinh_thuc="CASH",
-    )
+async def _tra(q: Quay, txn: str, so: Any) -> dict[str, Any]:
+    return await tra_thuoc(q.pool, q.duoc_si, txn, so)
 
 
 async def _dong_rx(q: Quay, rx: str) -> Any:
@@ -318,7 +311,7 @@ async def test_doi_he_so_sau_khi_thu_giao_va_tra_van_theo_30(q: Quay) -> None:
 
     assert await _ton(q, lo) == 30, "giao theo hệ số lúc bán, không theo 28"
     kq = await _tra(q, (await _xuat(q, rx))[0]["id"], 15)
-    assert kq["hoan"]["amount"] == 1_200_000, "hoàn theo giá và hệ số đã chụp"
+    assert kq["tong_tien"] == 1_200_000, "hoàn theo giá và hệ số đã chụp"
 
 
 async def test_doi_gia_truoc_khi_thu_thi_hoa_don_doi_dau(q: Quay) -> None:
@@ -379,7 +372,7 @@ async def test_huy_phieu_sau_khi_doi_he_so_thuoc_ve_du_so_da_tru(q: Quay) -> Non
     assert await _ton(q, lo) == 60, "trừ 30 thì về đủ 30, không phải 28"
     assert (await _dong_rx(q, rx))["dispensed_qty"] == 0
     with pytest.raises(ConflictError, match="đã hoàn tác"):
-        await _tra(q, (await _xuat(q, rx))[0]["id"], 15, ket_cuc="GIU_LAI")
+        await _tra(q, (await _xuat(q, rx))[0]["id"], 15)
 
 
 async def test_doi_don_vi_goc_khi_con_ton_bi_chan_khong_doi_nghia_so_ton(
@@ -455,12 +448,12 @@ async def test_tra_5_goi_cua_hop_hoan_dung_tien_khong_lam_tron_mat(q: Quay) -> N
 
     kq = await _tra(q, txn, 5)
 
-    assert kq["hoan"]["amount"] == 400_000
-    assert kq["tom_tat"] == ("Khách trả 5 gói (≈ 0,167 hộp đã bán) — hoàn 400.000đ.")
+    assert kq["tong_tien"] == 400_000
     assert await _ton(q, lo) == 5, "thuốc trả về đúng lô, theo đơn vị lô"
     r = await q.pool.fetchrow(
-        "SELECT returned_qty, so_luong_ban FROM drug_return WHERE id = $1::uuid",
-        kq["drug_return_id"],
+        "SELECT returned_qty, so_luong_ban FROM drug_return"
+        " WHERE phieu_kho_id = $1::uuid",
+        kq["id"],
     )
     assert r["returned_qty"] == 5
     assert abs(r["so_luong_ban"] - Decimal(5) / 30) < Decimal("0.000001")
@@ -474,10 +467,10 @@ async def test_tra_le_nhieu_lan_tong_hoan_dung_bang_so_da_thu(q: Quay) -> None:
     await _giao(q, rx, 1)
     txn = (await _xuat(q, rx))[0]["id"]
 
-    tien = [(await _tra(q, txn, so))["hoan"]["amount"] for so in (7, 7, 7, 9)]
+    tien = [(await _tra(q, txn, so))["tong_tien"] for so in (7, 7, 7, 9)]
 
     assert sum(tien) == 2_400_000, "không dư, không vượt"
-    with pytest.raises(ValidationError, match="chỉ còn trả được 0"):
+    with pytest.raises(ConflictError, match="vượt số còn trả được"):
         await _tra(q, txn, 1)
 
 
@@ -498,23 +491,9 @@ async def test_tra_le_co_giam_gia_khong_vuot_so_da_thu(q: Quay) -> None:
     await _giao(q, rx, 1)
     txn = (await _xuat(q, rx))[0]["id"]
 
-    tien = [(await _tra(q, txn, so))["hoan"]["amount"] for so in (10, 20)]
+    tien = [(await _tra(q, txn, so))["tong_tien"] for so in (10, 20)]
 
     assert tien[0] == 666_667 and sum(tien) == 2_000_000
-
-
-async def test_giu_lai_tien_so_no_tinh_theo_don_vi_da_ban(q: Quay) -> None:
-    drug = await _thuoc_goi(q)
-    await _lo(q, drug, 30)
-    rx = await _ban(q, drug, "1 hộp")
-    await _thu(q)
-    await _giao(q, rx, 1)
-    await _tra(q, (await _xuat(q, rx))[0]["id"], 15, ket_cuc="GIU_LAI")
-    from clinicai.core.clock import now_vn
-    from clinicai.services.so_no_service import _THUOC_PHAI_TRA_SQL
-
-    r = await q.pool.fetchrow(_THUOC_PHAI_TRA_SQL, CLINIC, q.visit_id, now_vn())
-    assert r["con"] == Decimal("0.5"), "nợ khách nửa hộp, không phải 15 hộp"
 
 
 # ── Mục 5: giao một phần ──────────────────────────────────────────────────

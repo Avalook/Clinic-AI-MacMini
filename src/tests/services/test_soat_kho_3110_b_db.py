@@ -17,6 +17,7 @@ from clinicai.services import lech_kiem_ke_service as lech
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.quay_thuoc_service import QuayThuocService
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_check_in_lai_sau_hoan_tac_db import CLINIC, pool  # noqa: F401
 from tests.services.test_nhieu_don_vi_ban_db import (
     _ban,
@@ -252,29 +253,18 @@ async def test_g_kho_ui_lech_khac_may_chu(q: Quay) -> None:
     assert await _ton(q, a) + await _ton(q, b) - 5 == 70
 
 
-async def test_h_thuoc_tra_cho_kiem_dem_ca_khay(q: Quay) -> None:
-    """Thuốc khách trả chờ kiểm vẫn nằm trong sổ quầy, nên kiểm ca đếm cả khay ấy; huỷ thì sổ và kệ cùng bớt."""
+async def test_h_thuoc_khach_tra_nam_trong_so_quay_kiem_ca_dem_du(q: Quay) -> None:
+    """Thuốc khách trả về lô và nằm trong sổ quầy ngay (không còn hàng chờ kiểm 03/12), nên kiểm ca đếm cả số vừa trả."""
     drug = await _luu(q, f"Thuoc {uuid.uuid4().hex[:6]}", gia=1000, don_vi_ban="viên")
     lo = await _lo(q, drug, 50, don_vi="viên")
     rx = await _ban(q, drug, "10 viên")
     await _thu(q)
     await _giao(q, rx, 10)
     (x,) = await _xuat(q, rx)
-    kq = await PharmacyService(q.pool).khach_tra_thuoc(
-        identity=q.duoc_si,
-        dispense_txn_id=x["id"],
-        so_luong=3,
-        ly_do="Khách trả",
-        ket_cuc_tien="HOAN",
-    )
+    await tra_thuoc(q.pool, q.duoc_si, x["id"], 3)
     await _kiem(q, drug, 43)
-    await PharmacyService(q.pool).xu_ly_thuoc_tra(
-        identity=q.duoc_si,
-        drug_return_id=kq["drug_return_id"],
-        quyet_dinh="HUY",
-        ly_do="Hỏng bao bì",
-    )
-    assert await _ton(q, lo) == 40
+    # Đường cũ còn bước HUY rồi sổ về 40; đường mới thuốc trả bán lại ngay nên sổ giữ 43.
+    assert await _ton(q, lo) == 43
 
 
 async def test_i_hoan_tac_giao_vat_tu_khi_da_giao_du(pool: asyncpg.Pool) -> None:  # noqa: F811

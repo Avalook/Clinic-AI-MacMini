@@ -92,13 +92,8 @@ export default function DongThuoc({
   // Khách mua 1 hộp, giao trước 15 gói: gõ theo đơn vị nào, máy chủ đổi.
   const [donViGiao, setDonViGiao] = useState(dong.unit ?? "");
   const [lyDo, setLyDo] = useState("");
-  const [soTra, setSoTra] = useState<Record<string, string>>({});
   // Lần giao đang hỏi "Hoàn tác giao?" (xác nhận tại chỗ).
   const [hoiHoanTac, setHoiHoanTac] = useState<string | null>(null);
-  // Tiền phần khách trả (G4d · R3, Tuyền chốt E): BẮT chọn — máy chủ quyết số tiền.
-  const [ketCuc, setKetCuc] = useState<Record<string, string>>({});
-  const [hinhThucHoan, setHinhThucHoan] = useState<Record<string, string>>({});
-  const [lyDoGiu, setLyDoGiu] = useState<Record<string, string>>({});
   const [dangGui, setDangGui] = useState(false);
   const [loi, setLoi] = useState<string | null>(null);
   // Câu máy chủ nói sau khi giao không chỉ định lô: lô nào đã trừ, phần nào chờ gán lô.
@@ -138,7 +133,6 @@ export default function DongThuoc({
       setLyDo("");
       setSoCu("");
       setSoGiao({});
-      setSoTra({});
       xongThaoTac(thaoTac);
       router.refresh();
     } finally {
@@ -148,7 +142,7 @@ export default function DongThuoc({
 
   const khongCoNutNao =
     !Object.values(tt).some(Boolean) &&
-    !dong.xuat.some((x) => x.thao_tac.tra || x.thao_tac.hoan_tac_giao) &&
+    !dong.xuat.some((x) => x.thao_tac.hoan_tac_giao) &&
     !dong.cho_gan.some((x) => x.thao_tac.hoan_tac_giao) &&
     !dong.phan_lo.some((p) => p.thao_tac.bo || p.thao_tac.doi || p.thao_tac.giao);
 
@@ -629,91 +623,6 @@ export default function DongThuoc({
                   Lô {x.batch_code} · giao {fmtSo(x.so_luong)} {x.don_vi ?? ""}
                   {x.da_tra > 0 ? ` · khách đã trả ${fmtSo(x.da_tra)}` : ""}
                 </span>
-                {x.thao_tac.tra ? (
-                  <>
-                    <label className={`${NHAN} w-24`}>
-                      Khách trả{x.don_vi ? ` (${x.don_vi})` : ""}
-                      <input
-                        type="number"
-                        min="0"
-                        max={x.con_tra}
-                        step="any"
-                        value={soTra[x.dispense_txn_id] ?? ""}
-                        onChange={(e) =>
-                          setSoTra((s) => ({ ...s, [x.dispense_txn_id]: e.target.value }))
-                        }
-                        className={O_NHAP}
-                      />
-                    </label>
-                    <label className={`${NHAN} w-44`}>
-                      Tiền phần trả
-                      <OChon
-                        value={ketCuc[x.dispense_txn_id] ?? ""}
-                        onChange={(e) =>
-                          setKetCuc((s) => ({ ...s, [x.dispense_txn_id]: e.target.value }))
-                        }
-                        aria-label="Tiền phần khách trả"
-                      >
-                        <option value="">Chọn…</option>
-                        <option value="HOAN">Hoàn tiền</option>
-                        <option value="DOI">Đổi thuốc khác</option>
-                        <option value="GIU_LAI">Giữ lại tiền</option>
-                      </OChon>
-                    </label>
-                    {ketCuc[x.dispense_txn_id] === "HOAN" || ketCuc[x.dispense_txn_id] === "DOI" ? (
-                      <label className={`${NHAN} w-44`}>
-                        Hình thức hoàn
-                        <OChon
-                          value={hinhThucHoan[x.dispense_txn_id] ?? ""}
-                          onChange={(e) =>
-                            setHinhThucHoan((s) => ({ ...s, [x.dispense_txn_id]: e.target.value }))
-                          }
-                          aria-label="Hình thức hoàn tiền thuốc trả"
-                        >
-                          <option value="">Như khách đã trả</option>
-                          <option value="CASH">Tiền mặt</option>
-                          <option value="TRANSFER">Chuyển khoản</option>
-                        </OChon>
-                      </label>
-                    ) : null}
-                    {ketCuc[x.dispense_txn_id] === "GIU_LAI" ? (
-                      <label className={`${NHAN} min-w-48 flex-1`}>
-                        Vì sao giữ lại tiền
-                        <input
-                          value={lyDoGiu[x.dispense_txn_id] ?? ""}
-                          onChange={(e) =>
-                            setLyDoGiu((s) => ({ ...s, [x.dispense_txn_id]: e.target.value }))
-                          }
-                          maxLength={500}
-                          placeholder="vd: khách để lại trừ lần mua sau"
-                          className={O_NHAP}
-                        />
-                      </label>
-                    ) : null}
-                    <Button className={CHAM}
-                      disabled={
-                        dangGui ||
-                        !soTra[x.dispense_txn_id] ||
-                        lyDo.trim().length < 3 ||
-                        !ketCuc[x.dispense_txn_id] ||
-                        (ketCuc[x.dispense_txn_id] === "GIU_LAI" &&
-                          (lyDoGiu[x.dispense_txn_id] ?? "").trim().length < 3)
-                      }
-                      onClick={() =>
-                        goi("khach-tra", {
-                          dispense_txn_id: x.dispense_txn_id,
-                          so_luong: Number(soTra[x.dispense_txn_id]),
-                          ly_do: lyDo,
-                          ket_cuc_tien: ketCuc[x.dispense_txn_id],
-                          hinh_thuc: hinhThucHoan[x.dispense_txn_id] || null,
-                          ly_do_tien: lyDoGiu[x.dispense_txn_id] ?? null,
-                        })
-                      }
-                    >
-                      Ghi nhận khách trả
-                    </Button>
-                  </>
-                ) : null}
                 {x.thao_tac.hoan_tac_giao ? (
                   hoiHoanTac === x.dispense_txn_id ? (
                     <XacNhanTaiCho
@@ -741,14 +650,6 @@ export default function DongThuoc({
               </li>
             ))}
           </ul>
-          {dong.xuat.some((x) => x.da_tra > 0) ? (
-            <p className="mt-1 text-meta text-ink-faint">
-              Thuốc khách trả đã về quầy nhưng CHƯA bán lại được — chờ quyết định xử lý của phòng
-              khám. Tiền phần trả theo lựa chọn lúc ghi nhận: hoàn tiền / đổi thuốc (tạo khoản
-              hoàn, chuyển khoản là khoản “Chờ chuyển”) hoặc giữ lại (vẫn là tiền phòng khám nợ
-              khách).
-            </p>
-          ) : null}
         </div>
       ) : null}
 
@@ -777,11 +678,10 @@ export default function DongThuoc({
       {tt.tu_choi ||
       tt.chot ||
       tt.huy_chua_giao ||
-      dong.xuat.some((x) => x.thao_tac.tra) ||
       dong.phan_lo.some((p) => p.thao_tac.bo || p.thao_tac.doi) ? (
         <div className="flex flex-wrap items-end gap-2 border-t border-line pt-3">
           <label className={`${NHAN} flex-1`}>
-            Lý do (bắt buộc khi khách không lấy, bỏ lô, đổi lô, khách trả, huỷ phần chưa giao)
+            Lý do (bắt buộc khi khách không lấy, bỏ lô, đổi lô, huỷ phần chưa giao)
             <input
               value={lyDo}
               onChange={(e) => setLyDo(e.target.value)}
