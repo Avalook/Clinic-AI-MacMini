@@ -17,8 +17,6 @@ import StatCard, { StatRow } from "@/components/ui/StatCard";
 import StatusChip from "@/components/ui/StatusChip";
 import { getCallerAuthHeaders } from "@/lib/backend-proxy";
 
-import FeedbackBox from "./FeedbackBox";
-
 export const metadata = { title: "Bảng điều khiển · ClinicAI" };
 export const dynamic = "force-dynamic";
 
@@ -235,14 +233,17 @@ export default async function ConsolePage() {
         </div>
       </section>
 
-      <FeedbackBox role={null} />
-
-      {/* --- phản hồi đã gửi --- */}
+      {/* --- phản hồi CŨ (chỉ đọc) — khung gửi đã gỡ 03/12/2026: báo lỗi nay đi
+          nút nổi ở mọi màn, xem ở /ops?tab=bao-loi. --- */}
       <section className="rounded-card border border-line bg-surface shadow-card">
         <header className="border-b border-line px-5 py-3">
-          <h2 className="font-medium text-ink">Đã báo</h2>
+          <h2 className="font-medium text-ink">Đã báo (khung cũ)</h2>
           <p className="text-xs text-ink-muted">
-            Đọc lại bằng <code className="text-ink-soft">scripts/read-feedback.sh</code>
+            Báo lỗi mới: bấm nút con bọ ở góc màn; xem ở{" "}
+            <Link href="/ops?tab=bao-loi" className="underline">
+              Vận hành hệ thống → Báo lỗi nhân viên
+            </Link>
+            .
           </p>
         </header>
         {!failed && data.feedback?.length ? (
@@ -274,7 +275,7 @@ export default async function ConsolePage() {
           </ul>
         ) : (
           <p className="px-5 py-6 text-sm text-ink-muted">
-            Chưa có phản hồi nào. Dùng khung bên trên khi thấy gì đó sai.
+            Chưa có phản hồi nào ở khung cũ.
           </p>
         )}
       </section>
