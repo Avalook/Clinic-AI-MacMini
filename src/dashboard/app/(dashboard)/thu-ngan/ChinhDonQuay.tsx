@@ -12,7 +12,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
-import { useNgayHetDong } from "@/components/NgayHetThuoc";
 import { donTuDong, tienVn, type MauThuoc } from "@/lib/phieu-kham";
 import { taoMotLuot } from "@/lib/mot-luot";
 import { khoNhapLayThem, NHAP_RONG } from "@/lib/nhap-lay-them";
@@ -125,7 +124,6 @@ export default function ChinhDonQuay({
     luu: (d, so) =>
       lenh({ thao_tac: "so-luong", du_lieu: { prescription_id: d.id, so_luong: so } }, `Đã đổi số lượng “${d.ten}”.`),
   });
-  const het = useNgayHetDong(visitId, (dong ?? []).map((d) => ({ id: d.id, drug_catalog_id: d.mua && !khoa[d.id] ? d.drug_catalog_id : null, so_luong: soNhap[d.id] ?? d.so_mua ?? d.so_ke ?? "", don_vi: d.don_vi ?? d.don_vi_goi_y ?? "", chu: d.cach_dung ?? "" }))); // ngày hết thuốc theo số đang bán (26/11)
   const chay = useDemDangChay(); // ô số tự lưu → hai lệnh có thể chen nhau
   const dang = chay.dang;
   const khungThem = useRef<HTMLDivElement>(null);
@@ -312,7 +310,6 @@ export default function ChinhDonQuay({
                   {d.nguon === "QUAY" ? "Quầy thêm" : "Bác sĩ kê"}
                 </Chip>
                 {/* Dòng khoá: không bán được → không đơn giá, không ngày hết thuốc. */}
-                {het[d.id] && !khoa[d.id] ? <Chip tone="success">Dự kiến hết thuốc: {het[d.id]}</Chip> : null}
                 {khoa[d.id] ? null : <span className="text-meta text-ink-muted">{d.gia !== null ? tienVn(d.gia) : "chưa có giá"}</span>}
               </div>
               <LyDoKhoaDong lyDo={khoa[d.id]?.lyDo} />

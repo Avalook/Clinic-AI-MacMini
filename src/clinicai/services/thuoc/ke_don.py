@@ -25,7 +25,7 @@ import asyncpg
 from clinicai.api.identity import StaffIdentity
 from clinicai.services.don_vi_thuoc import BangDonVi, QuyDoiDong, doc_bang, so_dep
 from clinicai.services.pharmacy_service import PharmacyService
-from clinicai.services.thuoc.cach_dung_db import gan_mac_dinh_ke_don
+from clinicai.services.thuoc.cach_dung_db import don_vi_lieu, gan_mac_dinh_ke_don
 from clinicai.services.thuoc.het_hang import TonThuoc, con_ban_duoc, doc_hang_ban_duoc
 from clinicai.services.thuoc.me_con import chu_me_con
 from clinicai.services.vat_tu_trung_ma import thuoc_la_vat_tu
@@ -146,8 +146,8 @@ async def gan_ton_ke_don(
     co_lo = {str(r["id"]) for r in dm if r.get("don_vi_lo")}
     async with pool.acquire() as conn:  # cách dùng mặc định có cấu trúc (PR E)
         await gan_mac_dinh_ke_don(conn, identity.clinic_id, mau)
-        qc = {
-            str(r["id"]): chu_quy_cach(dict(r))
+        con = {
+            str(r["id"]): dict(r)
             for r in await conn.fetch(
                 "SELECT id::text, don_vi_con, so_lieu_moi_don_vi_goc AS so_con"
                 " FROM public.drug_catalog"
@@ -167,7 +167,14 @@ async def gan_ton_ke_don(
         # người tìm "ecanix" không thấy, tưởng kho lỗi). Nhãn phiếu vẫn tìm được.
         ma = str(m.get("drug_catalog_id") or "")
         m["ten_kho"] = ten.get(ma)
-        m["quy_cach"] = qc.get(ma)
+        c = con.get(ma, {})
+        m["quy_cach"] = chu_quy_cach(c) if c else None
+        # Ô "Liều dùng" ghi theo đơn vị nào (viên / hộp) — cùng hàm đường lưu dùng.
+        m["don_vi_lieu"] = (
+            don_vi_lieu(bang[ma], c.get("don_vi_con"), c.get("so_con")).lieu
+            if ma in bang
+            else None
+        )
         m["het_ca_kho_quay"] = ma in het
         m["co_o_kho_quay"] = ma in co_lo
     return ra
