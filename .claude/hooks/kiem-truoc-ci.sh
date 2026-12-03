@@ -13,7 +13,8 @@
 # - Bỏ qua: gán BO_KIEM_TRUOC_CI=1 ngay trước lệnh (chỉ khi Tuyền cho phép, ghi lý do).
 set -u
 
-quyet="$(python3 -c '
+vao="$(cat)"
+quyet="$(printf '%s' "$vao" | python3 -c '
 import json, re, shlex, sys
 try:
     cmd = (json.load(sys.stdin).get("tool_input") or {}).get("command", "")
@@ -45,7 +46,17 @@ print("BO" if (not chay or bo_qua) else "KIEM")
 
 [ "$quyet" = "KIEM" ] || exit 0
 
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || root="${CLAUDE_PROJECT_DIR:-}"
+# Kiểm ĐÚNG cây ci-may.sh sẽ chạy: thư mục của lệnh (`cwd` hook nhận; lệnh mở đầu
+# bằng `cd <thư mục>` thì lấy thư mục đó). Bản cũ lấy thư mục của chính hook = checkout
+# CHÍNH → chạy CI trong worktree thì kiểm nhầm cây, lỗi tĩnh lọt tới CI (03/12: hai lượt
+# CI đỏ oan — tenant-scope, đọc đơn thuốc thiếu removed_at).
+noi="$(printf '%s' "$vao" | python3 -c '
+import json, re, sys
+d = json.load(sys.stdin)
+m = re.match(r"\s*cd\s+(\"[^\"]+\"|\S+)\s*(;|&&)", (d.get("tool_input") or {}).get("command", ""))
+print(m.group(1).strip("\"") if m else d.get("cwd", ""))
+' 2>/dev/null)"
+root="$(git -C "${noi:-.}" rev-parse --show-toplevel 2>/dev/null)" || root="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$root" ] && [ -f "$root/scripts/ci-may.sh" ] || exit 0
 cd "$root" || exit 0
 V="$root/.venv/bin"
@@ -66,6 +77,10 @@ chay "bản đồ code (--kiem)"     python3 scripts/ban-do-code.py --kiem
 [ -f scripts/tests/tenant-scope-audit.py ] && \
   chay "tenant-scope-audit"     python3 scripts/tests/tenant-scope-audit.py --check
 chay "mypy src/"                "$V/mypy" src/
+chay "thước đo (thuoc-do --kiem)" "$V/python" scripts/thuoc-do.py --kiem
+# Test tĩnh (đọc mã, không cần DB, ~1 giây) mà CI hay đỏ vì quên.
+chay "đọc đơn thuốc nói rõ hiện hành/lịch sử" "$V/python" -m pytest -q -p no:cacheprovider \
+  src/tests/test_doc_don_thuoc_hien_hanh.py
 
 if [ -n "$loi" ]; then
   {

@@ -58,7 +58,7 @@ async def sua_lieu_ngay(
         )  # fmt: skip
         cu = await conn.fetchrow(
             "SELECT lieu_ngay, so_ngay FROM prescription"
-            " WHERE id = $1::uuid AND clinic_id = $2::uuid",
+            " WHERE id = $1::uuid AND clinic_id = $2::uuid AND removed_at IS NULL",
             prescription_id,
             identity.clinic_id,
         )
