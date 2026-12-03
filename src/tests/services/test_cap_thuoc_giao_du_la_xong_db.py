@@ -23,7 +23,7 @@ from tests.services.test_tien_thuoc_cp1_db import (  # noqa: F401
     _thuoc,
     q,
 )
-from tests.services.test_tien_thuoc_cp3_db import _dong_da_xac_dinh, _thu
+from tests.services.test_tien_thuoc_cp3_db import _dong_da_xac_dinh, _huy_phieu, _thu
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -183,6 +183,17 @@ async def test_khach_khong_mua_thu_tu_hom_truoc_roi_khoi_man(q: Quay) -> None:
     await _lui_ngay_giao(q, mua)
     assert await _dong(q, bo) is None
     assert await _dong(q, mua) is None
+
+
+async def test_khach_khong_mua_hoan_tac_lan_thu_quay_lai_con_viec(q: Quay) -> None:
+    """Hoàn tác lần thu = lượt về chưa thu: dòng bỏ tick lại còn việc."""
+    _mua, bo = await _hai_dong_bo_tick_mot(q)
+    cyc = (await _thu(q))["payment_cycle_id"]
+    d = await _dong(q, bo)
+    assert d is not None and d["xong"] is True
+    await _huy_phieu(q, cyc)
+    d = await _dong(q, bo)
+    assert d is not None and (d["xong"], d["khong_mua"]) == (False, False)
 
 
 async def test_phieu_da_thu_tra_so_tien_va_hinh_thuc(q: Quay) -> None:

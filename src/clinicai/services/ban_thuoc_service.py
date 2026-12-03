@@ -889,7 +889,13 @@ def _dong(
                 }
             )
     # Lượt đã thu, dòng khách không mua (bỏ tick ở quầy): hết việc — cùng luật CON_VIEC.
-    khong_mua = gd in (DA_THU, DA_THU_CU, CAN_DOI_SOAT) and ban == 0 and da_giao == 0
+    # Dòng đính chính (lịch sử) theo nhánh riêng của CON_VIEC — không gắn nhãn này.
+    khong_mua = (
+        not lich_su
+        and gd in (DA_THU, DA_THU_CU, CAN_DOI_SOAT)
+        and ban == 0
+        and da_giao == 0
+    )
     xong = da_chot or r["dispense_status"] == "CAP_DU" or khong_mua
     return {
         "id": r["id"],
