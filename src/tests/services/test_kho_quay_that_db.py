@@ -39,6 +39,7 @@ from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.so_no_service import so_du_hien_tai
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.services.khach_tra_moi import chay_lai_giu_ham_moi, tra_thuoc
 from tests.services.test_http_quy_doi_va_thuoc_tra_db import (
     _chi_xem_kho,
     _khong_quyen,
@@ -166,16 +167,9 @@ async def _giao_tu_chon(q: Quay, identity: Any, rx: str, so: Any) -> dict[str, A
     )
 
 
-async def _tra(q: Quay, xuat: str, so: Any, ket_cuc: str = "HOAN") -> dict[str, Any]:
-    kw: dict[str, Any] = {"ly_do_tien": "Khách để lại"} if ket_cuc == "GIU_LAI" else {}
-    return await PharmacyService(q.pool).khach_tra_thuoc(
-        identity=q.duoc_si,
-        dispense_txn_id=xuat,
-        so_luong=so,
-        ly_do="Khách dị ứng",
-        ket_cuc_tien=ket_cuc,
-        **kw,
-    )
+async def _tra(q: Quay, xuat: str, so: Any, _ket_cuc: str = "") -> dict[str, Any]:
+    # 03/12: không còn "kết cục tiền" HOAN/GIU_LAI; thuốc trả bán lại ngay.
+    return await tra_thuoc(q.pool, q.duoc_si, xuat, so)
 
 
 async def _hoan_tac(q: Quay, cycle: str) -> dict[str, Any]:
@@ -764,9 +758,9 @@ async def test_khach_tra_mot_phan_roi_hoan_tac_chi_ve_phan_chua_tra(co: Co) -> N
         " WHERE original_dispense_txn_id = $1::uuid",
         xuat,
     )
-    assert tra is not None and tra["returned_qty"] == 2 and tra["disposition"] is None
-    # Thuốc trả chờ kiểm vẫn bị giữ, không lọt vào số bán được.
-    assert await _kd(co.q, lo) == 8
+    assert tra is not None and tra["returned_qty"] == 2
+    assert tra["disposition"] == "BAN_LAI"  # 03/12: bán lại ngay, không chờ kiểm
+    assert await _kd(co.q, lo) == 10
     await _bat_bien_so(co.q, [lo])
 
 
@@ -784,7 +778,7 @@ async def test_khach_tra_het_roi_hoan_tac_phan_lo(q: Quay) -> None:
     assert await _so_dao(q, rx) == 0
     assert (await _rx(q, rx))["dispensed_qty"] == 0
     assert await _ton(q, lo) == 10
-    assert await _kd(q, lo) == 5  # 5 viên trả còn chờ kiểm
+    assert await _kd(q, lo) == 10  # 5 viên trả bán lại ngay (03/12)
 
 
 async def test_da_hoan_tien_roi_hoan_tac_chi_tra_phan_con_lai(co: Co) -> None:
@@ -793,12 +787,27 @@ async def test_da_hoan_tien_roi_hoan_tac_chi_tra_phan_con_lai(co: Co) -> None:
     lan = (await _thu(co.q))["payment_cycle_id"]
     await _giao_tu_chon(co.q, co.ds, rx, 5)
     [xuat] = await _xuat(co.q, rx)
-    await _tra(co.q, xuat, 2, "HOAN")  # hoàn 2 viên tiền mặt
+    # Đã hoàn tiền 2 viên: ở thu ngân (đường hoàn thường). Tiền "khách trả" mới nằm ở
+    # sổ riêng `tien_hoan_thuoc`, không đi vào lần thu nên bài này dùng hoàn thường.
+    line = await co.q.pool.fetchval(
+        "SELECT id::text FROM payment_bill_line WHERE payment_cycle_id = $1::uuid"
+        " AND source_type = 'prescription'",
+        lan,
+    )
+    await HoanTienService(co.q.pool).tao(
+        identity=dataclasses.replace(co.q.thu_ngan),
+        payment_cycle_id=lan,
+        visit_id=co.q.visit_id,
+        kind="thuoc",
+        dong=[{"payment_bill_line_id": line, "so_luong": 2}],
+        method="CASH",
+        reason="Hoàn 2 viên",
+    )
     svc = PaymentService(co.q.pool)
     xem = await svc.xem_truoc_hoan_tac(payment_cycle_id=lan, identity=co.q.thu_ngan)
     assert xem["da_thu"] > 0 and xem["da_hoan"] > 0
     assert xem["phai_tra"] == xem["da_thu"] - xem["da_hoan"]
-    assert xem["thuoc_ve_quay"] == 3
+    assert xem["thuoc_ve_quay"] == 5
     await _hoan_tac(co.q, lan)
     # Hoàn tác xong không còn hoàn thêm được — đã trả khách phần còn lại.
     line = await co.q.pool.fetchval(
@@ -849,12 +858,7 @@ async def test_thu_lai_sau_hoan_tac_khong_tinh_lan_tra_cu_vao_no_khach(co: Co) -
     [xuat] = await _xuat(co.q, rx)
     await _tra(co.q, xuat, 2, "GIU_LAI")
     await _hoan_tac(co.q, lan)
-    await co.q.pool.execute(
-        "UPDATE drug_return SET disposition = 'BAN_LAI', disposition_by = $2::uuid,"
-        " disposition_at = now() WHERE original_dispense_txn_id = $1::uuid",
-        xuat,
-        co.ds.staff_id,
-    )
+    # (03/12: lần trả đã BAN_LAI sẵn — không còn bước "quyết định" thủ công.)
     await _thu(co.q)
     await _giao_tu_chon(co.q, co.ds, rx, 5)
     async with co.q.pool.acquire() as conn:
@@ -1085,18 +1089,6 @@ async def test_quay_ve_kho_khong_rut_phan_da_ban_chua_giao(co: Co) -> None:
     await _chuyen(co, lo, 2, "QUAY_KHO", ly_do="Dư")
 
 
-async def test_quay_ve_kho_khong_rut_thuoc_tra_cho_kiem(co: Co) -> None:
-    rx, drug = await _dong_da_xac_dinh(co.q, 3)
-    lo = await _nhap_kho(co, drug, 3)
-    await _thu(co.q)
-    await _giao_tu_chon(co.q, co.ds, rx, 3)
-    [xuat] = await _xuat(co.q, rx)
-    await _tra(co.q, xuat, 2, "GIU_LAI")
-    await _bat(co)
-    with pytest.raises(ConflictError):
-        await _chuyen(co, lo, 1, "QUAY_KHO", ly_do="Rút thuốc trả")
-
-
 async def test_hai_nguoi_chuyen_nguoc_chieu_khong_khoa_cheo(co: Co) -> None:
     drug = await _thuoc_moi(co.q)
     await _bat(co)
@@ -1277,7 +1269,7 @@ async def test_nguoi_chi_xem_khong_thay_nut_thu_ngan_van_hoan_tac_duoc(
     monkeypatch.setattr(ban_thuoc_service, "can", khong_quyen)
     man = await ban_thuoc_service.man_nha_thuoc(co.q.pool, identity=co.ds)
     dong = next(d for g in man["luot"] for d in g["dong"] if d["id"] == rx)
-    assert dong["xuat"][0]["thao_tac"] == {"tra": False, "hoan_tac_giao": False}
+    assert dong["xuat"][0]["thao_tac"] == {"hoan_tac_giao": False}  # cờ "tra" đã gỡ
     # Người thu không có khối Nhà thuốc vẫn hoàn tác lần thu: thuốc tự về quầy.
     await _hoan_tac(co.q, lan)
     assert (await _hang(co, lo))["quantity_on_hand"] == 5
@@ -1328,33 +1320,8 @@ async def test_migration_chay_lai_khong_doi_du_lieu(co: Co) -> None:
         Path(__file__).resolve().parents[3]
         / "supabase/migrations/20261101100000_kho_quay_that.sql"
     )
-    await _chay_lai_giu_ham_moi(co.q.pool, mig.read_text())
+    await chay_lai_giu_ham_moi(co.q.pool, mig.read_text())
     assert (await _hang(co, lo))["quantity_on_hand"] == 9
-
-
-_DINH_NGHIA_HAM = (
-    "SELECT p.oid::regprocedure::text, pg_get_functiondef(p.oid) FROM pg_proc p"
-    " JOIN pg_namespace n ON n.oid = p.pronamespace"
-    " WHERE n.nspname = 'public' AND p.prokind IN ('f', 'p')"
-)
-
-
-async def _chay_lai_giu_ham_moi(pool: asyncpg.Pool, sql: str) -> None:
-    """Chạy lại một migration CŨ rồi trả mọi hàm nó viết đè về bản hiện hành.
-
-    Migration cũ còn định nghĩa bản cũ của hàm mà migration sau đã thay (vd
-    `gac_ban_tu_quay`, thay ở 20261101400000). Để nguyên thì DB của worker xdist
-    mang hàm cũ cho mọi bài chạy sau: test_ghep_don_vi_hoan_tac_db đỏ "Lô này
-    đang ở KHO" ở lượt CI nào xếp nó sau bài này (09–13/11).
-    """
-    truoc = {r[0]: r[1] for r in await pool.fetch(_DINH_NGHIA_HAM)}
-    try:
-        await pool.execute(sql)
-    finally:
-        sau = {r[0]: r[1] for r in await pool.fetch(_DINH_NGHIA_HAM)}
-        for ten, dinh_nghia in truoc.items():
-            if sau.get(ten) != dinh_nghia:
-                await pool.execute(dinh_nghia)
 
 
 # ── Bấm ngẫu nhiên ────────────────────────────────────────────────────────

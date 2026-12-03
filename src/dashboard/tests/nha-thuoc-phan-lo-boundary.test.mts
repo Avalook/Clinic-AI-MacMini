@@ -152,15 +152,9 @@ test("CP5: màn hoàn tiền không tự tính tiền và chỉ hiện nút khi 
   }
 });
 
-test("CP5: khách trả / huỷ phần chưa giao theo cờ máy chủ, đủ proxy", () => {
-  assert.match(dong, /x\.thao_tac\.tra/);
+test("CP5: huỷ phần chưa giao theo cờ máy chủ, đủ proxy", () => {
   assert.match(dong, /tt\.huy_chua_giao/);
-  for (const [a, p] of [
-    ["huy-phan-chua-giao", "huy-phan-chua-giao"],
-    ["khach-tra", "khach-tra"],
-  ]) {
-    assert.match(proxy, new RegExp(`"${a}":\\s*"/api/v1/pharmacy/${p}"`));
-  }
-  // Khách trả KHÔNG có nút "đưa lại bán / huỷ / cách ly" (HOLD J1/J2).
+  assert.match(proxy, /"huy-phan-chua-giao":\s*"\/api\/v1\/pharmacy\/huy-phan-chua-giao"/);
+  // Ô "Khách trả" cũ đã bỏ (03/12/2026) — đường mới là popup ở Nhập thuốc.
   assert.doesNotMatch(dong, /disposition|Đưa lại bán|Nhập lại kho/);
 });

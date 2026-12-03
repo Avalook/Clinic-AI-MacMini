@@ -236,8 +236,10 @@ BEGIN
     -- xoá để khôi phục — CHỈ SELECT cho authenticated theo phòng khám).
     -- 137 → 138 (02/12/2026): kiem_ke_ca_dong_lo (20261203100000, số đếm kiểm ca theo
     -- từng lô — CHỈ SELECT cho authenticated theo phòng khám).
-    IF scoped_count <> 138 THEN
-        RAISE EXCEPTION 'expected 138 tenant-scoped read policies, found %', scoped_count;
+    -- 138 → 139 (03/12/2026): tien_hoan_thuoc (20261203200000, sổ tiền trả lại khách
+    -- khi khách trả thuốc — CHỈ SELECT cho authenticated theo phòng khám).
+    IF scoped_count <> 139 THEN
+        RAISE EXCEPTION 'expected 139 tenant-scoped read policies, found %', scoped_count;
     END IF;
 END
 $every_tenant_table_is_scoped$;

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
 import asyncpg
@@ -37,6 +37,7 @@ from clinicai.services.lieu_trinh_tien import loi_tien_lieu_trinh
 from clinicai.services.payment_access_service import head_money_grant
 from clinicai.services.phan_lo_service import so
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu, doc_id
+from clinicai.services.thuoc.tien_hoan import tien_hoan_theo_so_luong
 from clinicai.services.vat_tu_ban_service import (
     dong_bo_ban_vat_tu,
     dong_la_vat_tu,
@@ -388,24 +389,15 @@ async def _tao_trong(
                 f"{so(da_hoan_sl)} — chỉ còn hoàn được "
                 f"{so(con_hoan_sl)}."
             )
-        con_hoan_tien = max(0, int(r["line_total"]) - int(r["da_hoan_tien"] or 0))
-        # Hoàn nốt số lượng cuối thì lấy hết phần còn lại — không để dư vài đồng do
-        # làm tròn (dòng có giảm giá; thuốc bán hộp trả lẻ từng gói).
-        if sl == con_hoan_sl:
-            tien = con_hoan_tien
-        elif int(r["discount_allocated"] or 0) == 0:
-            tien = int((sl * r["don_gia"]).quantize(Decimal(1), rounding=ROUND_HALF_UP))
-        else:
-            # Dòng có giảm giá: ``line_total`` đã là số SAU giảm = số thật đã
-            # thu. Hoàn theo tỉ lệ số lượng.
-            tien = min(
-                con_hoan_tien,
-                int(
-                    (sl * Decimal(int(r["line_total"])) / so_luong_tong).quantize(
-                        Decimal(1), rounding=ROUND_HALF_UP
-                    )
-                ),
-            )
+        tien = tien_hoan_theo_so_luong(
+            sl,
+            so_luong_tong=so_luong_tong,
+            con_sl=con_hoan_sl,
+            con_tien=max(0, int(r["line_total"]) - int(r["da_hoan_tien"] or 0)),
+            don_gia=r["don_gia"],
+            line_total=int(r["line_total"]),
+            giam=int(r["discount_allocated"] or 0),
+        )
 
         if tien <= 0:
             raise ValidationError(f"“{r['ten']}” thu 0đ — không có tiền để hoàn.")

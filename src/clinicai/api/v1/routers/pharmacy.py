@@ -24,6 +24,7 @@ from clinicai.api.idempotency import (
     tra_khoa_neu_bi_tu_choi,
 )
 from clinicai.api.identity import StaffIdentity
+from clinicai.api.v1.routers.khach_tra_thuoc import router as khach_tra_thuoc_router
 from clinicai.api.v1.routers.thuoc_don_vi import router as thuoc_don_vi_router
 from clinicai.core.clock import doc_ngay, hom_nay_vn
 from clinicai.core.database import get_db_pool
@@ -50,6 +51,7 @@ from clinicai.services.thuoc.don_vi_nhap import xem_truoc_quy_doi
 
 router = APIRouter()
 router.include_router(thuoc_don_vi_router)
+router.include_router(khach_tra_thuoc_router)
 
 # ĐỌC mở rộng hơn GHI. Thu ngân thuốc cần thấy đơn để thu tiền, Trưởng ca và
 # Quản lý cần thấy tồn để biết sắp hết gì — nhưng chỉ người giữ khối "Nhà thuốc"
@@ -1570,42 +1572,6 @@ async def huy_phan_chua_giao(
     return kq
 
 
-@router.get("/pharmacy/thuoc-tra-cho-kiem")
-async def thuoc_tra_cho_kiem(
-    identity: StaffIdentity = Depends(_DOC),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-) -> dict[str, Any]:
-    """Thuốc khách đã trả mà chưa quyết xử lý (nhập lại bán được / huỷ)."""
-    dong = await PharmacyService(pool).thuoc_tra_cho_kiem(identity=identity)
-    return {"dong": jsonable_encoder(dong)}
-
-
-class XuLyThuocTraRequest(BaseModel):
-    drug_return_id: UUID
-    #: BAN_LAI | HUY — máy chủ báo câu tiếng Việt khi thiếu / sai.
-    quyet_dinh: str | None = None
-    ly_do: str | None = Field(default=None, max_length=500)
-
-
-@router.post("/pharmacy/xu-ly-thuoc-tra")
-async def xu_ly_thuoc_tra(
-    body: XuLyThuocTraRequest,
-    identity: StaffIdentity = Depends(_GHI),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-) -> dict[str, Any]:
-    """Quyết định MỘT LẦN cho thuốc khách trả: nhập lại bán được, hoặc huỷ (ghi
-    DISCARD cùng giao dịch). Gửi lại → "đã xử lý rồi" (không cần Idempotency-Key)."""
-    kq: dict[str, Any] = jsonable_encoder(
-        await PharmacyService(pool).xu_ly_thuoc_tra(
-            identity=identity,
-            drug_return_id=str(body.drug_return_id),
-            quyet_dinh=body.quyet_dinh,
-            ly_do=body.ly_do,
-        )
-    )
-    return kq
-
-
 class HoanTacGiaoRequest(BaseModel):
     dispense_txn_id: UUID
     ly_do: str | None = Field(default=None, max_length=300)
@@ -1668,48 +1634,4 @@ async def huy_cho_gan_lo(
             identity=identity, dong_id=str(body.dong_id), ly_do=body.ly_do
         )
     )
-    return kq
-
-
-class KhachTraRequest(BaseModel):
-    dispense_txn_id: UUID
-    so_luong: float = Field(gt=0)
-    ly_do: str
-    #: G4d · R3 (Tuyền chốt E): HOAN | DOI | GIU_LAI — bắt buộc, máy chủ báo câu
-    #: tiếng Việt khi thiếu. Hình thức hoàn bỏ trống = theo lần thu gốc.
-    ket_cuc_tien: str | None = None
-    hinh_thuc: str | None = None
-    ly_do_tien: str | None = Field(default=None, max_length=500)
-
-
-@router.post("/pharmacy/khach-tra")
-async def khach_tra_thuoc(
-    body: KhachTraRequest,
-    identity: StaffIdentity = Depends(_GHI),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-    idem: IdempotencyGuard = Depends(idempotency_guard),
-) -> dict[str, Any]:
-    """Ghi nhận thuốc khách trả lại quầy (CP5) — thuốc chưa quyết xử lý (HOLD
-    J1/J2); TIỀN phần trả bắt chọn hoàn / đổi / giữ lại (G4d · R3).
-
-    CHỐNG GỬI TRÙNG (review CP5 P1-A): trả nhiều lần là hợp lệ, DB chỉ chặn tổng
-    trả ≤ số đã giao — nên gửi lại sau khi mất phản hồi sẽ thành "khách trả
-    thêm". Cùng `Idempotency-Key` → không có lần trả / RETURN_RECEIVED thứ hai.
-    """
-    idem = await idem.acquire(pool, actor_id=identity.auth_user_id)
-    if idem.is_replay:
-        return idem.cached_response  # type: ignore[return-value]
-    async with tra_khoa_neu_bi_tu_choi(idem, pool):
-        kq: dict[str, Any] = jsonable_encoder(
-            await PharmacyService(pool).khach_tra_thuoc(
-                identity=identity,
-                dispense_txn_id=str(body.dispense_txn_id),
-                so_luong=body.so_luong,
-                ly_do=body.ly_do,
-                ket_cuc_tien=body.ket_cuc_tien,
-                hinh_thuc=body.hinh_thuc,
-                ly_do_tien=body.ly_do_tien,
-            )
-        )
-        await idem.save(pool, kq, status_code=200)
     return kq

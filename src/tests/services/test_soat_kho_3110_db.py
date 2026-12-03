@@ -18,6 +18,7 @@ from clinicai.services.don_vi_thuoc import kiem_doi_don_vi_goc
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_nhieu_don_vi_ban_db import (
     _ban,
     _dong_rx,
@@ -105,13 +106,7 @@ async def test_4_void_sau_hoan_bao_cao_tru_hai_lan(q: Quay) -> None:
     lan = await _thu(q)
     await _giao(q, rx, 10)
     (x,) = await _xuat(q, rx)
-    await PharmacyService(q.pool).khach_tra_thuoc(
-        identity=q.duoc_si,
-        dispense_txn_id=x["id"],
-        so_luong=3,
-        ly_do="Khách dị ứng",
-        ket_cuc_tien="HOAN",
-    )
+    await tra_thuoc(q.pool, q.duoc_si, x["id"], 3)
     xem = await PaymentService(q.pool).xem_truoc_hoan_tac(
         payment_cycle_id=lan["payment_cycle_id"], identity=q.thu_ngan
     )

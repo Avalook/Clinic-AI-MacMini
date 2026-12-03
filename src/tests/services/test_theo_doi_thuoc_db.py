@@ -29,6 +29,7 @@ from clinicai.services import theo_doi_thuoc_service as td
 from clinicai.services.excel_export import xlsx_theo_doi_thuoc
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_kho_quay_db import (  # noqa: F401
     Co,
@@ -130,7 +131,7 @@ async def _vong_doi(co: Co) -> Vong:
         pool, identity=co.ds, inventory_txn_id=huy["inventory_txn_id"]
     )
 
-    # Giao 3, trả 3 lần: một bán lại, một huỷ, một còn chờ kiểm.
+    # Giao 3, khách trả 3 lần (03/12: về lô, bán lại ngay — không còn chờ kiểm / huỷ).
     await svc.cap_phat(
         identity=co.ds, prescription_id=rx, drug_batch_id=quay, so_luong=3
     )
@@ -139,25 +140,8 @@ async def _vong_doi(co: Co) -> Vong:
         " AND txn_type = 'DISPENSE'",
         rx,
     )
-    tra = [
-        (
-            await svc.khach_tra_thuoc(
-                identity=co.ds,
-                dispense_txn_id=txn,
-                so_luong=1,
-                ly_do="Khách đổi ý",
-                ket_cuc_tien="GIU_LAI",
-                ly_do_tien="Giữ lại tiền thuốc",
-            )
-        )["drug_return_id"]
-        for _ in range(3)
-    ]
-    await svc.xu_ly_thuoc_tra(
-        identity=co.ds, drug_return_id=tra[0], quyet_dinh="BAN_LAI", ly_do="Còn nguyên"
-    )
-    await svc.xu_ly_thuoc_tra(
-        identity=co.ds, drug_return_id=tra[1], quyet_dinh="HUY", ly_do="Đã mở hộp"
-    )
+    for _ in range(3):
+        await tra_thuoc(pool, co.ds, txn, 1, noi_ve="QUAY")
 
     # Rút phần bán được về kho (trừ 2 viên đã giao chờ gán — đã rời kệ quầy); gán
     # một lần giao chờ ở đầu vào lô kho.
@@ -203,7 +187,6 @@ async def test_vong_doi_day_du(co: Co) -> None:
         "DISPENSE",
         "GAN_LO",
         "RETURN_RECEIVED",
-        "NHAP_LAI_BAN",
         "DISCARD",
         "HOAN_TAC_HUY",
         "HOAN_TAC_KIEM_KE",
@@ -250,8 +233,9 @@ async def test_vong_doi_day_du(co: Co) -> None:
     [t] = kq["dang_o_dau"]["tong"]
     assert (t["don_vi"], t["o_kho"], t["o_quay"]) == ("viên", ton["KHO"], ton["QUAY"])
     assert t["tong"] == ton["KHO"] + ton["QUAY"]
-    assert (t["cho_gan_lo"], t["cho_kiem"], t["da_huy"]) == (1, 1, 2)
-    # Chờ kiểm đã nằm trong tồn; chờ gán chưa trừ nên trên kệ = tồn − chờ gán.
+    # 03/12: không còn hàng chờ kiểm (cho_kiem 0), không còn huỷ thuốc trả (da_huy 1).
+    assert (t["cho_gan_lo"], t["cho_kiem"], t["da_huy"]) == (1, 0, 1)
+    # Chờ gán chưa trừ nên trên kệ = tồn − chờ gán.
     assert t["tren_ke"] == t["tong"] - t["cho_gan_lo"]
     lo = kq["dang_o_dau"]["lo"]
     assert sum(x["o_kho"] for x in lo) == ton["KHO"]
@@ -278,15 +262,11 @@ async def test_vong_doi_day_du(co: Co) -> None:
     )
     assert mot("HOAN_TAC_KIEM_KE")["ma_phieu"].startswith("Kiểm cuối ca tối ")
     tra = mot("RETURN_RECEIVED")
-    assert (tra["tu"], tra["den"]) == ("Khách", "Chờ kiểm")
+    assert tra["tu"] == "Khách"
     assert tra["khach"] and tra["ma_bn"] and tra["visit_id"] == co.q.visit_id
-    assert tra["ly_do"] == "Khách đổi ý"
-    bl = mot("NHAP_LAI_BAN")
-    assert bl["ton_sau"] is None and bl["so_luong"] == 1
-    assert (bl["tu"], bl["den"]) == ("Chờ kiểm", "Quầy")
-    assert bl["ly_do"] == "Còn nguyên" and bl["khach"] == tra["khach"]
-    huy_tra = next(d for d in dong if d["ma"] == "DISCARD" and d["tu"] == "Chờ kiểm")
-    assert huy_tra["den"] == "Đã huỷ" and "Đã mở hộp" in huy_tra["ly_do"]
+    assert "hoàn trả thuốc" in (tra["ly_do"] or "")  # khuôn lý do 03/12
+    # Trả qua phiếu HOAN: bán lại ngay, không có dòng ảo "nhập lại".
+    assert not [d for d in dong if d["ma"] == "NHAP_LAI_BAN"]
     assert mot("HOAN_TAC_HUY")["tu"] == "Đã huỷ"
 
     # ── Chờ gán lô hiện dù chưa có dòng sổ; đã gán thì thành dòng sổ, giữ giờ giao ──
@@ -664,10 +644,9 @@ def test_loai_la_van_co_ten_de_hieu() -> None:
     assert td.tu_den("LOAI_MOI_CHUA_KHAI", "QUAY") == ("Quầy", None)
     assert td.tu_den("DISPENSE_REVERSAL", "QUAY") == ("Khách", "Quầy")
     assert td.tu_den("HOAN_TAC_CHUYEN", "KHO", huong="QUAY_KHO") == ("Quầy", "Kho")
-    assert td.tu_den("DISCARD", "QUAY", ref_type="drug_return") == (
-        "Chờ kiểm",
-        "Đã huỷ",
-    )
+    # 03/12: khách trả về thẳng lô, không còn "Chờ kiểm" ở hai đầu.
+    assert td.tu_den("RETURN_RECEIVED", "QUAY") == ("Khách", "Quầy")
+    assert td.tu_den("DISCARD", "QUAY") == ("Quầy", "Đã huỷ")
     assert td.tu_den("ADJUST", None) == ("—", None)
 
 

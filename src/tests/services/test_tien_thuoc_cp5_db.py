@@ -27,6 +27,7 @@ from clinicai.services.cashier_board_service import CashierBoardService
 from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import Quay, _nhap_lo, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import (
@@ -115,15 +116,8 @@ async def _xuat(q: Quay, rx: str) -> str:
 
 
 async def _tra(q: Quay, xuat: str, so: Any) -> dict[str, Any]:
-    # G4d · R3: tiền phần trả bắt chọn — bài CP5 giữ nghĩa cũ (không tạo hoàn).
-    return await PharmacyService(q.pool).khach_tra_thuoc(
-        identity=q.duoc_si,
-        dispense_txn_id=xuat,
-        so_luong=so,
-        ly_do="Khách dị ứng",
-        ket_cuc_tien="GIU_LAI",
-        ly_do_tien="Khách để lại, trừ lần mua sau",
-    )
+    # Đường mới 03/12: một phiếu HOAN, thuốc bán lại ngay; không tạo payment_refund.
+    return await tra_thuoc(q.pool, q.duoc_si, xuat, so)
 
 
 # ══ R — HOÀN TIỀN ═════════════════════════════════════════════════════════
@@ -442,11 +436,12 @@ async def test_u4_man_nha_thuoc_bao_con_can_hoan_roi_mo_nut(q: Quay) -> None:
 # ══ T — KHÁCH TRẢ THUỐC ═══════════════════════════════════════════════════
 
 
-async def test_t1_tra_tang_vat_ly_khong_tang_ban_duoc_khong_tu_hoan(q: Quay) -> None:
+async def test_t1_tra_tang_ton_va_ban_duoc_ngay_khong_tu_hoan(q: Quay) -> None:
     rx, lo, _ = await _da_thu_giao(q, 4)
     assert (await _ton(q, lo), await _kd(q, lo)) == (96, 90)
     await _tra(q, await _xuat(q, rx), 2)
-    assert (await _ton(q, lo), await _kd(q, lo)) == (98, 90)
+    # 03/12: thuốc trả bán lại được NGAY (trước đây chờ kiểm nên bán được giữ 90).
+    assert (await _ton(q, lo), await _kd(q, lo)) == (98, 92)
     assert (
         await q.pool.fetchval(
             "SELECT count(*) FROM inventory_txn WHERE txn_type = 'RETURN_RECEIVED'"
@@ -474,14 +469,14 @@ async def test_t1_tra_tang_vat_ly_khong_tang_ban_duoc_khong_tu_hoan(q: Quay) -> 
         " WHERE prescription_id = $1::uuid",
         rx,
     )
-    assert r["disposition"] is None and r["co_pl"]
+    assert r["disposition"] == "BAN_LAI" and r["co_pl"]
 
 
 async def test_t2_tra_vuot_so_da_xuat_bi_chan_ca_o_db(q: Quay) -> None:
     rx, _, _ = await _da_thu_giao(q, 4)
     x = await _xuat(q, rx)
     await _tra(q, x, 3)
-    with pytest.raises(ValidationError, match="chỉ còn trả được 1"):
+    with pytest.raises(ConflictError, match="vượt số còn trả được"):
         await _tra(q, x, 2)
     with pytest.raises(asyncpg.CheckViolationError, match="vượt"):
         await q.pool.execute(
@@ -528,10 +523,10 @@ async def test_t3_db_chan_tra_sai_nguon_va_thieu_dong_kho(q: Quay) -> None:
             q.visit_id,
             q.duoc_si.staff_id,
         )
-    # Quyết định xử lý thuốc trả chỉ có BAN_LAI | HUY (17/10, test_xu_ly_thuoc_tra_db);
-    # giá trị khác vẫn bị chặn.
+    # Lần trả đã BAN_LAI sẵn (03/12): DB cấm sửa lại quyết định (trước khi tới CHECK
+    # "chỉ BAN_LAI | HUY" của cột).
     await _tra(q, await _xuat(q, rx), 1)
-    with pytest.raises(asyncpg.CheckViolationError, match="BAN_LAI hoặc HUY"):
+    with pytest.raises(asyncpg.InsufficientPrivilegeError, match="không sửa lại"):
         await q.pool.execute(
             "UPDATE drug_return SET disposition = 'RESTOCK',"
             " disposition_by = returned_by, disposition_at = now()"
@@ -556,18 +551,7 @@ async def test_t4_tra_thuoc_giao_theo_luong_cu(q: Quay) -> None:
     )
     await _giao(q, rx, lo, 3)
     await _tra(q, await _xuat(q, rx), 3)
-    assert (await _ton(q, lo), await _kd(q, lo)) == (100, 97)
-
-
-async def test_t5_man_nha_thuoc_liet_ke_lan_giao_de_tra(q: Quay) -> None:
-    rx, _, _ = await _da_thu_giao(q, 4)
-    await _tra(q, await _xuat(q, rx), 1)
-    man = await bt.man_nha_thuoc(q.pool, identity=q.duoc_si)
-    d = next(x for x in man["luot"] if x["visit_id"] == q.visit_id)["dong"][0]
-    assert [
-        (x["so_luong"], x["da_tra"], x["con_tra"], x["thao_tac"]["tra"])
-        for x in d["xuat"]
-    ] == [(Decimal(4), Decimal(1), Decimal(3), True)]
+    assert (await _ton(q, lo), await _kd(q, lo)) == (100, 100)  # bán lại ngay (03/12)
 
 
 async def test_t6_chuyen_khoan_xac_minh_roi_tra_khong_ban_lan_hai(q: Quay) -> None:
@@ -578,7 +562,7 @@ async def test_t6_chuyen_khoan_xac_minh_roi_tra_khong_ban_lan_hai(q: Quay) -> No
     await _giao(q, rx, lo, 10)
     await _tra(q, await _xuat(q, rx), 10)
     assert await _so_dong(q, "SALE", lo) == 1
-    assert (await _ton(q, lo), await _kd(q, lo)) == (100, 90)
+    assert (await _ton(q, lo), await _kd(q, lo)) == (100, 100)  # bán lại ngay (03/12)
 
 
 # ══ Review CP5 — P1-B: sổ hoàn không tự lệch sau commit; lineage lần trả ══

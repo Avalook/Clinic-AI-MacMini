@@ -1,10 +1,8 @@
 "use client";
 
-// Phiếu nhập nhiều dòng kiểu KiotViet (Tuyền 29/09/2026: "toàn quyền điều
-// chỉnh thuốc, không lo hết thuốc"). [Lưu phiếu nhập] → `POST /api/pharmacy/
-// phieu-nhap` → `POST /api/v1/pharmacy/phieu-nhap` kèm Idempotency-Key: bấm
-// hai lần / mạng chập = MỘT phiếu. Máy chủ đọc số, ngày, bắt dòng thiếu và
-// cộng tồn qua sổ kho — ở đây chỉ gom ô nhập và hiện câu máy chủ trả.
+// Phiếu nhập nhiều dòng kiểu KiotViet. [Lưu phiếu nhập] → `POST /api/v1/pharmacy/
+// phieu-nhap` kèm Idempotency-Key: bấm hai lần = MỘT phiếu. Máy chủ đọc số, bắt
+// dòng thiếu, cộng tồn; ở đây chỉ gom ô nhập. Khách trả thuốc: `KhachTraThuoc`.
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -19,9 +17,10 @@ import {
 } from "@/lib/validation";
 import { INPUT, LABEL } from "../../form-ui";
 import ChonDonViNhap from "./ChonDonViNhap";
-import DanhSachPhieu from "./DanhSachPhieu";
 import { type ThuocKho } from "./DanhMucKho";
 import { guiKho, tienVnd } from "./gui-kho";
+import { NguonNhap } from "./KhachTraThuoc";
+import PhieuNhapDaLuu from "./PhieuNhapDaLuu";
 import OQuetMa, { type KetQuaQuet } from "./OQuetMa";
 import QuyDoiNhap from "./QuyDoiNhap";
 
@@ -75,12 +74,9 @@ export default function PhieuNhap({ thuoc, ghiDuoc }: { thuoc: ThuocKho[]; ghiDu
   const [phieuVuaLuu, setPhieuVuaLuu] = useState<string | null>(null);
   const [lanTai, setLanTai] = useState(0);
 
-  // Quét hộp / tem → điền một dòng. Thuốc đã có trong phiếu thì CHỈ nhảy tới
-  // dòng đó, không cộng số lượng: máy quét đọc dội hay quét nhầm thì phiếu
-  // không đổi số; số lượng gõ tay (một phiếu nhập thường ghi cả thùng).
+  // Quét → điền một dòng; thuốc đã có thì CHỈ nhảy tới (quét dội không cộng số).
   const tieuDiem = useRef<number | null>(null);
   const [baoQuet, setBaoQuet] = useState<string | null>(null);
-  // Mỗi lần quét tăng bộ đếm để vẽ lại (thông báo giống lần trước vẫn nhảy ô).
   const [lanQuet, setLanQuet] = useState(0);
   useEffect(() => {
     if (tieuDiem.current === null) return;
@@ -125,8 +121,7 @@ export default function PhieuNhap({ thuoc, ghiDuoc }: { thuoc: ThuocKho[]; ghiDu
       ds.map((d) => {
         if (d.k !== k) return d;
         const moi = { ...d, ...doi };
-        // Chọn đúng thuốc → điền sẵn ĐƠN VỊ CỦA LÔ ĐANG CÓ (máy chủ trả
-        // `don_vi_lo`); chưa có lô mới lấy đơn vị bán. Sửa được.
+        // Điền sẵn đơn vị của lô đang có (`don_vi_lo`), chưa có lô → đơn vị bán.
         if (doi.ten !== undefined && !d.don_vi) {
           const t = dangDung.find((x) => x.ten === doi.ten);
           const dv = t?.don_vi_lo?.[0] ?? t?.don_vi_ban;
@@ -136,10 +131,8 @@ export default function PhieuNhap({ thuoc, ghiDuoc }: { thuoc: ThuocKho[]; ghiDu
       }),
     );
 
-  // Cảnh báo nhỏ, KHÔNG chặn: đơn vị gõ khác mọi đơn vị lô đang có của thuốc
-  // → tồn sẽ tách thành hai dòng đơn vị. Trả chuỗi đơn vị lô để hiện, hoặc null.
-  // Thuốc đã có đơn vị bán thì kho luôn ghi theo đơn vị bán (quy đổi lúc nhập,
-  // QuyDoiNhap) — không còn tồn riêng nên khỏi cảnh báo.
+  // Cảnh báo KHÔNG chặn: đơn vị gõ khác mọi đơn vị lô đang có → tồn tách hai dòng.
+  // Thuốc đã có đơn vị bán thì kho quy đổi lúc nhập (QuyDoiNhap) — khỏi cảnh báo.
   const khacDonViLo = (d: Dong): string | null => {
     const t = dangDung.find((x) => x.ten === d.ten);
     if (t?.don_vi_ban) return null;
@@ -224,7 +217,14 @@ export default function PhieuNhap({ thuoc, ghiDuoc }: { thuoc: ThuocKho[]; ghiDu
         >
           <h3 className="text-title text-ink">Phiếu nhập hàng</h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {oDau("nha_cung_cap", "Nhà cung cấp")}
+            <NguonNhap onDaGhi={() => setLanTai((n) => n + 1)}>
+              <input
+                aria-label="Nhà cung cấp"
+                value={dau.nha_cung_cap}
+                onChange={(e) => setDau({ ...dau, nha_cung_cap: e.target.value })}
+                className={INPUT}
+              />
+            </NguonNhap>
             {oDau("so_hoa_don", "Số hoá đơn")}
             {oDau("ngay", "Ngày chứng từ", "date")}
             {oDau("ghi_chu", "Ghi chú")}
@@ -418,7 +418,7 @@ export default function PhieuNhap({ thuoc, ghiDuoc }: { thuoc: ThuocKho[]; ghiDu
         </section>
       ) : null}
 
-      <DanhSachPhieu loai="NHAP" lanTai={lanTai} />
+      <PhieuNhapDaLuu lanTai={lanTai} ghiDuoc={ghiDuoc} />
     </div>
   );
 }

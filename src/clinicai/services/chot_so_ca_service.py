@@ -119,8 +119,7 @@ async def kiem_ca(
     co_so: object,
 ) -> tuple[date, str, str, dict[str, Any]]:
     """Một ngày + một ca + một cơ sở hợp lệ, và người gọi xem được tài chính
-    của đúng ca ấy. Rác → 422; không có quyền → 403. Dùng chung cho chốt ca và
-    kiểm kê tiền mặt két (``ket_tien_mat_service``)."""
+    của đúng ca ấy. Rác → 422; không có quyền → 403. Dùng cho chốt ca."""
     d = ngay_hop_le(ngay if isinstance(ngay, str) else None)
     if d is None:
         raise ValidationError("Chọn đúng ngày của ca (YYYY-MM-DD).")

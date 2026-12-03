@@ -188,11 +188,6 @@ async def test_khach_tra_thuoc_duoc_vi_lan_giao_nao_cung_co_lo(q: Quay) -> None:
     await _thu(q)
     await _giao(q, rx, 8)
 
-    man = await bt.man_nha_thuoc(q.pool, identity=q.duoc_si)
-    luot = next(g for g in man["luot"] if g["visit_id"] == q.visit_id)
-    dong = next(d for d in luot["dong"] if d["id"] == rx)
-    assert dong["xuat"][0]["thao_tac"]["tra"] is True
-
     xuat = str(
         await q.pool.fetchval(
             "SELECT id::text FROM inventory_txn WHERE txn_type = 'DISPENSE'"
@@ -201,4 +196,4 @@ async def test_khach_tra_thuoc_duoc_vi_lan_giao_nao_cung_co_lo(q: Quay) -> None:
         )
     )
     await _tra(q, xuat, 3)
-    assert await _ton(q, lo) == 25, "trả 3: tồn vật lý +3 (chờ kiểm, chưa bán lại)"
+    assert await _ton(q, lo) == 25, "trả 3: tồn vật lý +3 về đúng lô"

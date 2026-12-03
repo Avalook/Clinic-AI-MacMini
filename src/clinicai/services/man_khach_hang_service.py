@@ -35,9 +35,8 @@ from clinicai.core.trang_thai_lich import trang_thai_hien_thi
 from clinicai.services.hanh_trinh_khach_service import dang_o_cac_luot
 from clinicai.services.nhan_luot import doc_nhan_luot, tra_nhan
 
-# Trần số dòng GIỮ NGUYÊN từ bản PostgREST — không phải số thiêng, chỉ là không
-# đổi hai thứ trong một lần vá. Phân trang 50 khách khiến các trần này gần như
-# không bao giờ chạm.
+# Trần số dòng giữ từ bản PostgREST (không phải số thiêng). Phân trang 50 khách
+# khiến các trần này gần như không bao giờ chạm.
 _TRAN_LICH = 3000
 _TRAN_TEP = 300
 _TRAN_TUONG_TAC = 1000
@@ -84,7 +83,8 @@ class ManKhachHangService:
                        lv.visit_id::text AS luot_id, lv.status AS trang_thai_luot,
                        lv.checked_in_at AS den_luc, lv.closed_at AS ve_luc,
                        (lv.exam_completed_at IS NOT NULL) AS kham_xong,
-                       lv.exam_completed_at AS kham_xong_luc
+                       lv.exam_completed_at AS kham_xong_luc,
+                       public.co_phieu_hoan(a.clinic_id, lv.visit_id) AS co_phieu_hoan
                   FROM appointment a
                   LEFT JOIN service_type st ON st.id = a.service_type_id
                   LEFT JOIN staff bs ON bs.id = a.doctor_id

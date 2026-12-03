@@ -64,7 +64,6 @@ HANH_DONG: dict[str, str] = {
     "GAN_LO": "Gán lô, trừ kho",
     "DISPENSE_REVERSAL": "Hoàn tác giao thuốc",
     "RETURN_RECEIVED": "Khách trả",
-    "NHAP_LAI_BAN": "Nhập lại bán được",
     "DISCARD": "Huỷ",
     "HOAN_TAC_HUY": "Hoàn tác huỷ",
     "KIEM_KE_LECH": "Kiểm kê lệch",
@@ -74,7 +73,7 @@ HANH_DONG: dict[str, str] = {
 HANH_DONG_LA = "Thay đổi kho khác"
 
 _NOI = {"KHO": "Kho", "QUAY": "Quầy"}
-_NHA_CC, _KHACH, _CHO_KIEM, _DA_HUY = "Nhà cung cấp", "Khách", "Chờ kiểm", "Đã huỷ"
+_NHA_CC, _KHACH, _DA_HUY = "Nhà cung cấp", "Khách", "Đã huỷ"
 #: Từ đâu → đến đâu theo mã; None = nơi của dòng (Kho / Quầy).
 _TU_DEN: dict[str, tuple[str | None, str | None]] = {
     "RECEIVE": (_NHA_CC, None),
@@ -84,8 +83,8 @@ _TU_DEN: dict[str, tuple[str | None, str | None]] = {
     "DISPENSE": (None, _KHACH),
     "GAN_LO": (None, _KHACH),
     "DISPENSE_REVERSAL": (_KHACH, None),
-    "RETURN_RECEIVED": (_KHACH, _CHO_KIEM),
-    "NHAP_LAI_BAN": (_CHO_KIEM, None),
+    # Khách trả về đúng lô, bán lại được ngay (03/12) — không còn bước chờ kiểm.
+    "RETURN_RECEIVED": (_KHACH, None),
     "DISCARD": (None, _DA_HUY),
     "HOAN_TAC_HUY": (_DA_HUY, None),
 }
@@ -108,14 +107,12 @@ def nhan_hanh_dong(ma: Any) -> str:
 
 
 def tu_den(
-    ma: str, noi: str | None, *, huong: str | None = None, ref_type: str | None = None
+    ma: str, noi: str | None, *, huong: str | None = None
 ) -> tuple[str, str | None]:
     """Từ đâu → đến đâu. Việc tại chỗ (kiểm kê, điều chỉnh, mã lạ) chỉ có nơi."""
     o = _NOI.get(noi or "", noi or "—")
     if ma == "HOAN_TAC_CHUYEN":
         return ("Kho", "Quầy") if huong == "KHO_QUAY" else ("Quầy", "Kho")
-    if ma == "DISCARD" and ref_type == "drug_return":
-        return _CHO_KIEM, _DA_HUY
     if ma not in _TU_DEN:
         return o, None
     tu, den = _TU_DEN[ma]
@@ -219,7 +216,7 @@ def _ly_do(r: asyncpg.Record) -> str | None:
 
 def _dong(r: asyncpg.Record) -> dict[str, Any]:
     ma = str(r["ma"])
-    tu, den = tu_den(ma, r["noi"], huong=r["huong"], ref_type=r["ref_type"])
+    tu, den = tu_den(ma, r["noi"], huong=r["huong"])
     la_chuyen = r["noi_den"] is not None
     khach = r["khach"]
     if khach is None and _KHACH in (tu, den):
@@ -328,18 +325,6 @@ WITH hang AS (
      WHERE NOT (so.txn_type = 'CHUYEN_VAO' AND EXISTS (
                SELECT 1 FROM public.phieu_kho_dong dd
                 WHERE dd.inventory_txn_id = so.id AND dd.clinic_id = $1::uuid))
-    UNION ALL
-    -- Nhập lại bán được: quyết định không đổi tồn nên không có dòng sổ.
-    SELECT 'tra-' || r.id::text, coalesce(r.disposition_at, r.returned_at),
-           'NHAP_LAI_BAN', h.noi_chua, NULL, 'drug_return', NULL,
-           h.batch_code, h.expiry_date, r.returned_qty, h.unit, NULL, NULL, NULL, NULL,
-           r.disposition_by, r.disposition_reason, NULL, NULL, NULL, NULL, NULL,
-           rx.visit_id, rx.clinic_patient_id, NULL, NULL, false
-      FROM public.drug_return r
-      JOIN hang h ON h.id = r.drug_batch_id
-      JOIN public.prescription rx
-        ON rx.id = r.prescription_id AND rx.clinic_id = r.clinic_id
-     WHERE r.clinic_id = $1::uuid AND r.disposition = 'BAN_LAI'
     UNION ALL
     -- Giao chưa gán lô (kể cả nợ đã đóng, để truy); gán xong nhường dòng sổ GAN_LO.
     SELECT 'gan-' || g.id::text, g.giao_luc, 'DISPENSE', 'QUAY', NULL, 'prescription',

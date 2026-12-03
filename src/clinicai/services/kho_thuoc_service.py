@@ -76,7 +76,7 @@ XNT_TOI_DA_NGAY = 366
 #: Số dòng tối đa một phiếu.
 PHIEU_TOI_DA_DONG = 200
 
-_TIEN_TO = {"NHAP": "PN", "KIEM": "KK", "CHUYEN": "CK"}
+_TIEN_TO = {"NHAP": "PN", "KIEM": "KK", "CHUYEN": "CK", "HOAN": "HT"}
 
 
 # ── Hàm thuần ────────────────────────────────────────────────────────────
@@ -429,12 +429,11 @@ async def _mo_phieu(
     huong: str | None = None,
     ly_do: str | None = None,
     hoan_tac_cua: str | None = None,
+    noi_ve: str | None = None,
+    khach: str | None = None,
 ) -> tuple[str, str]:
-    """Tạo đầu phiếu với mã kế tiếp CỦA KHO CƠ SỞ đang làm — `PN-HN-0001`:
-    mỗi cơ sở một dãy số, mã cơ sở (`clinic_location.code`) nằm trong mã nên
-    hai cơ sở không trùng nhau. Khoá tư vấn theo (phòng khám, cơ sở, loại) để
-    hai phiếu cùng lúc không tranh một mã; UNIQUE (clinic_id, ma_phieu) là
-    chốt cuối."""
+    """Đầu phiếu, mã kế tiếp CỦA KHO CƠ SỞ (`PN-HN-0001`); khoá tư vấn theo (phòng
+    khám, cơ sở, loại) để hai phiếu không tranh một mã, UNIQUE là chốt cuối."""
     await conn.execute(
         "SELECT pg_advisory_xact_lock(hashtext($1))",
         f"phieu_kho:{identity.clinic_id}:{identity.location_id}:{loai}",
@@ -457,12 +456,11 @@ async def _mo_phieu(
     ma = ma_phieu_kho(loai, ma_co_so, int(so) + 1)
     phieu_id = await conn.fetchval(
         """
-        INSERT INTO phieu_kho
-            (clinic_id, location_id, loai, ma_phieu, nha_cung_cap, so_hoa_don,
-             ngay_chung_tu, ghi_chu, tao_boi, khoa_gui, huong, ly_do, hoan_tac_cua)
+        INSERT INTO phieu_kho (clinic_id, location_id, loai, ma_phieu, nha_cung_cap,
+             so_hoa_don, ngay_chung_tu, ghi_chu, tao_boi, khoa_gui, huong, ly_do,
+             hoan_tac_cua, noi_ve, clinic_patient_id)
         VALUES ($1::uuid, $10::uuid, $2, $3, $4, $5, $6, $7, $8::uuid, $9,
-                $11, $12, $13::uuid)
-        RETURNING id::text
+                $11, $12, $13::uuid, $14, $15::uuid) RETURNING id::text
         """,
         identity.clinic_id,
         loai,
@@ -477,6 +475,8 @@ async def _mo_phieu(
         huong,
         ly_do,
         hoan_tac_cua,
+        noi_ve,
+        khach,
     )
     return str(phieu_id), ma
 
