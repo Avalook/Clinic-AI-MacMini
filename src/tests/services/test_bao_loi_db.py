@@ -95,7 +95,7 @@ async def test_gui_gan_tep_xem_va_doc_lai_dung_byte(
     assert list((vps / ".tam").iterdir()) == []
     assert (vps / CLINIC / "bao-loi" / pid).is_dir()
 
-    p = next(x for x in await svc.danh_sach(identity=ql) if x["id"] == pid)
+    p = next(x for x in await svc.phieu_theo_trang_thai(identity=ql) if x["id"] == pid)
     assert p["ho_ten"] == "Chị Lan quầy thuốc"  # chữ người gửi, đã bỏ khoảng trắng
     assert p["tai_khoan"] == nv.full_name  # người gửi THẬT, từ phiên đăng nhập
     assert p["trang_thai"] == "moi" and p["thieu_tep"] == 0
@@ -114,7 +114,7 @@ async def test_ten_vai_bo_trong_thi_lay_theo_tai_khoan(pool: asyncpg.Pool) -> No
     pid = (await svc.gui(identity=nv, du_lieu=_du_lieu(ho_ten="  ", vai_tro=None)))[
         "id"
     ]
-    p = next(x for x in await svc.danh_sach(identity=ql) if x["id"] == pid)
+    p = next(x for x in await svc.phieu_theo_trang_thai(identity=ql) if x["id"] == pid)
     assert p["ho_ten"] == nv.full_name and p["vai_tro"] == "CASHIER"
 
 
@@ -250,34 +250,32 @@ async def test_doi_trang_thai_va_hoan_tac_chi_them_dong(pool: asyncpg.Pool) -> N
     pid = (await svc.gui(identity=nv, du_lieu=_du_lieu()))["id"]
 
     async def tt() -> dict[str, Any]:
-        return next(x for x in await svc.danh_sach(identity=ql) if x["id"] == pid)
+        return next(
+            x for x in await svc.phieu_theo_trang_thai(identity=ql) if x["id"] == pid
+        )
 
     # Cùng trạng thái, không ghi chú → không ghi dòng thừa.
     assert (
-        await svc.doi_trang_thai(
-            identity=ql, phieu_id=pid, trang_thai="moi", ghi_chu="  "
-        )
+        await svc.ghi_xu_ly(identity=ql, phieu_id=pid, trang_thai="moi", ghi_chu="  ")
     )["doi"] is False
-    await svc.doi_trang_thai(
+    await svc.ghi_xu_ly(
         identity=ql, phieu_id=pid, trang_thai="da_sua", ghi_chu="Đã sửa ở PR #690"
     )
     p = await tt()
     assert p["trang_thai"] == "da_sua" and p["trang_thai_truoc"] == "moi"
     assert p["lich_su"][0]["ghi_chu"] == "Đã sửa ở PR #690"
     assert pid not in [
-        x["id"] for x in await svc.danh_sach(identity=ql, trang_thai="moi")
+        x["id"] for x in await svc.phieu_theo_trang_thai(identity=ql, trang_thai="moi")
     ]
     # Hoàn tác = thêm dòng trả về trạng thái trước; dòng cũ còn nguyên.
-    await svc.doi_trang_thai(
+    await svc.ghi_xu_ly(
         identity=ql, phieu_id=pid, trang_thai=str(p["trang_thai_truoc"]), ghi_chu=None
     )
     p = await tt()
     assert p["trang_thai"] == "moi" and len(p["lich_su"]) == 2
     with pytest.raises(ValidationError):
-        await svc.doi_trang_thai(
-            identity=ql, phieu_id=pid, trang_thai="xoa", ghi_chu=None
-        )
+        await svc.ghi_xu_ly(identity=ql, phieu_id=pid, trang_thai="xoa", ghi_chu=None)
     with pytest.raises(NotFoundError):
-        await svc.doi_trang_thai(
+        await svc.ghi_xu_ly(
             identity=ql, phieu_id=str(uuid.uuid4()), trang_thai="da_sua", ghi_chu=None
         )

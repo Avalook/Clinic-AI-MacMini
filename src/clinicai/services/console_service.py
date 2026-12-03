@@ -111,30 +111,3 @@ class ConsoleService:
             "totals": totals[0] if totals else None,
             "feedback": feedback,
         }
-
-    async def add_feedback(
-        self,
-        *,
-        comment: str,
-        severity: str,
-        page_url: str | None,
-        role_at_time: str | None,
-        staff_name: str | None,
-        image_path: str | None,
-    ) -> str:
-        row = await self._pool.fetchrow(
-            """
-            INSERT INTO owner_feedback
-                (comment, severity, page_url, role_at_time, staff_name, image_path)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING id::text
-            """,
-            comment,
-            severity,
-            page_url,
-            role_at_time,
-            staff_name,
-            image_path,
-        )
-        logger.info("owner_feedback_added", severity=severity, page=page_url)
-        return str(row["id"])

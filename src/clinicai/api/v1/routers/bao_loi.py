@@ -134,26 +134,28 @@ async def them_tep(
 
 
 @router.get("/ops/bao-loi", response_model=DanhSachOut)
-async def danh_sach(
+async def ds_phieu_bao_loi(
     response: Response,
     trang_thai: Literal["moi", "dang_sua", "da_sua", "bo_qua"] | None = Query(None),
     identity: StaffIdentity = Depends(_XEM_GUARD),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> DanhSachOut:
     response.headers["Cache-Control"] = "private, no-store"
-    ds = await BaoLoiService(pool).danh_sach(identity=identity, trang_thai=trang_thai)
+    ds = await BaoLoiService(pool).phieu_theo_trang_thai(
+        identity=identity, trang_thai=trang_thai
+    )
     return DanhSachOut(phieu=[PhieuOut(**p) for p in ds])
 
 
 @router.post("/ops/bao-loi/{phieu_id}/trang-thai", response_model=DoiTrangThaiOut)
-async def doi_trang_thai(
+async def xu_ly_phieu_bao_loi(
     phieu_id: UUID,
     body: DoiTrangThaiIn,
     identity: StaffIdentity = Depends(_XEM_GUARD),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> DoiTrangThaiOut:
     """Thêm một dòng sổ xử lý (hoàn tác = đổi về trạng thái trước)."""
-    ra = await BaoLoiService(pool).doi_trang_thai(
+    ra = await BaoLoiService(pool).ghi_xu_ly(
         identity=identity,
         phieu_id=str(phieu_id),
         trang_thai=body.trang_thai,
@@ -162,7 +164,8 @@ async def doi_trang_thai(
     return DoiTrangThaiOut(**ra)
 
 
-@router.get("/ops/bao-loi/tep/{tep_id}")
+# Trả luồng byte (ảnh/video), không phải JSON — nên không có mô hình Pydantic.
+@router.get("/ops/bao-loi/tep/{tep_id}", response_model=None)
 async def xem_tep(
     tep_id: UUID,
     request: Request,

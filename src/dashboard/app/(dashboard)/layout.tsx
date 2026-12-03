@@ -4,6 +4,7 @@ import DeclinedNotice, { type DeclinedItem } from "./DeclinedNotice";
 import { NotificationProvider } from "./NotificationContext";
 import { BookingPolicyProvider } from "./BookingPolicyContext";
 import RealtimeRefresher from "./RealtimeRefresher";
+import NutBaoLoi from "./NutBaoLoi";
 import { logout } from "../(auth)/login/actions";
 import { maTraVeBackend } from "../../lib/backend-proxy";
 import { getCurrentStaff } from "../../lib/current-staff";
@@ -164,6 +165,9 @@ export default async function DashboardLayout({
           {children}
           <DeclinedNotice items={declined} />
           <RealtimeRefresher lamMoiQuyenLuc={trangThaiQuyen?.lam_moi_luc} />
+          {/* Nút báo lỗi nổi — MỌI màn (03/12/2026). Điền sẵn tên + vai ĐANG ĐỨNG
+              hôm nay (câu hỏi là "vai trò khi báo lỗi"), sửa được. */}
+          <NutBaoLoi hoTen={who} vaiTro={ROLE_LABEL[role] ?? ""} />
         </Shell>
       </BookingPolicyProvider>
     </NotificationProvider>

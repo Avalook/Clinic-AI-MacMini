@@ -325,7 +325,6 @@ app.include_router(
 app.include_router(
     work_items_router, prefix="/api/v1", tags=["work-items"], dependencies=_GUARDED
 )
-# Luồng khám lát 1 (sinh hiệu → bác sĩ → chỉ định → dịch vụ → đọc lại).
 app.include_router(
     luot_kham_router, prefix="/api/v1", tags=["luot-kham"], dependencies=_GUARDED
 )
@@ -369,12 +368,10 @@ app.include_router(thai_ky_router, prefix="/api/v1", dependencies=_GUARDED)
 app.include_router(xem_luot_router, prefix="/api/v1", dependencies=_GUARDED)
 app.include_router(day_noi_router, prefix="/api/v1", dependencies=_GUARDED)
 app.include_router(lam_them_router, prefix="/api/v1", dependencies=_GUARDED)
-# Liệu trình điều trị nhiều buổi (08/10/2026).
 app.include_router(
     lieu_trinh_router, prefix="/api/v1", tags=["lieu-trinh"], dependencies=_GUARDED
 )
 app.include_router(theo_doi_thu_thuat_router, prefix="/api/v1", dependencies=_GUARDED)
-# Phiếu báo lỗi của nhân viên — nút nổi mọi màn (03/12/2026).
 app.include_router(bao_loi_router, prefix="/api/v1", dependencies=_GUARDED)
 app.include_router(
     ultrasound_router, prefix="/api/v1", tags=["ultrasound"], dependencies=_GUARDED

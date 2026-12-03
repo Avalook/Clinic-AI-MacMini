@@ -158,7 +158,7 @@ class BaoLoiService:
         )
         return {"id": tep_id, "loai": loai}
 
-    async def danh_sach(
+    async def phieu_theo_trang_thai(
         self,
         *,
         identity: StaffIdentity,
@@ -213,7 +213,7 @@ class BaoLoiService:
             trang_thai,
         )
 
-    async def doi_trang_thai(
+    async def ghi_xu_ly(
         self, *, identity: StaffIdentity, phieu_id: str, trang_thai: str, ghi_chu: Any
     ) -> dict[str, Any]:
         """Thêm một dòng sổ xử lý. Không đổi gì (cùng trạng thái, không ghi chú) →

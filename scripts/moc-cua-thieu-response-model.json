@@ -14,7 +14,7 @@
     "src/clinicai/api/v1/routers/clinical_sign.py": 5,
     "src/clinicai/api/v1/routers/config.py": 37,
     "src/clinicai/api/v1/routers/consent.py": 5,
-    "src/clinicai/api/v1/routers/console.py": 2,
+    "src/clinicai/api/v1/routers/console.py": 1,
     "src/clinicai/api/v1/routers/cskh.py": 38,
     "src/clinicai/api/v1/routers/day_noi.py": 9,
     "src/clinicai/api/v1/routers/dispatch.py": 28,
