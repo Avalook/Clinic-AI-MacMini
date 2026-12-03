@@ -88,10 +88,11 @@ test("màn bán giải thích lô cũ; màn nhập dùng quy đổi, không hi�
   assert.ok(cho.includes("sm:min-w-2xl"));
 });
 
-test("bảng lô thuốc trên điện thoại: Mã lô và Giá nhập ẩn, mã lô hiện dưới tên thuốc", () => {
+test("bảng lô thuốc trên điện thoại: cột Mã lô và Giá nhập ẩn, mã lô hiện trên hạn dùng", () => {
+  // 03/12: tên thuốc là một ô cao bằng cả nhóm lô — mã lô không còn nằm dưới tên.
   const b = doc("app/(dashboard)/pharmacy/inventory/InventoryBoard.tsx");
   assert.ok(b.includes('sm:min-w-2xl'), "bảng chỉ ép rộng từ cỡ sm");
-  assert.ok(b.includes('hidden px-3 py-2 sm:table-cell">Mã lô'));
+  assert.ok(b.includes('hidden py-2 pl-6 pr-3 sm:table-cell">Mã lô'));
   assert.ok(b.includes("sm:table-cell\">Giá nhập"));
-  assert.ok(b.includes("block text-meta font-normal text-ink-muted sm:hidden"));
+  assert.ok(b.includes('<span className="block text-ink sm:hidden">Lô {b.batch_code}</span>'));
 });

@@ -31,6 +31,13 @@ test("G3a-B: render thật với lối KhoThuoc hiện Sửa/huỷ/hoàn đúng 
     if (path === "@/components/ui/Button") return function MockButton(p: { children: React.ReactNode }) { return React.createElement("button", {}, p.children); };
     if (path === "@/components/ui/Chip") return function MockChip(p: { children: React.ReactNode }) { return React.createElement("span", {}, p.children); };
     if (path === "./NhapLo") return function MockNhapLo() { return null; };
+    if (path === "./nhom-thuoc") {
+      const nhom: Record<string, unknown> = {};
+      runInNewContext(ts.transpileModule(doc("app/(dashboard)/pharmacy/inventory/nhom-thuoc.ts"), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText, { exports: nhom });
+      return nhom;
+    }
     return require(path);
   } });
   assert.ok(exports.default);

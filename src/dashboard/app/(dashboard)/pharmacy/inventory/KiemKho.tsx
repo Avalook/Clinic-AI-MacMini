@@ -10,11 +10,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import Button from "@/components/ui/Button";
-import { INPUT, TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
+import { INPUT, TBL_HEAD, TBL_WRAP } from "../../form-ui";
 import DanhSachPhieu from "./DanhSachPhieu";
 import type { ThuocKho } from "./DanhMucKho";
 import { guiKho, soKho } from "./gui-kho";
 import type { InvBatch } from "./InventoryBoard";
+import { DAU_NHOM, nhomLo, O_TEN, tenThuocLo } from "./nhom-thuoc";
 import OQuetMa, { NHAN_TRANG_THAI_LO, type KetQuaQuet } from "./OQuetMa";
 
 const khoaMoi = () =>
@@ -22,8 +23,7 @@ const khoaMoi = () =>
     ? crypto.randomUUID()
     : `kk-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-const tenLo = (b: InvBatch) =>
-  `${b.drug?.name_base ?? b.drug?.name_raw ?? "—"}${b.drug?.variant ? ` (${b.drug.variant})` : ""}`;
+const tenLo = tenThuocLo;
 
 export default function KiemKho({
   batches,
@@ -56,11 +56,11 @@ export default function KiemKho({
 
   const hang = useMemo(() => {
     const q = tim.trim().toLowerCase();
-    return batches.filter((b) => {
+    return nhomLo(batches.filter((b) => {
       if (!caLoRong && Number(b.quantity_on_hand) <= 0 && !(b.id in dem)) return false;
       if (!q) return true;
       return tenLo(b).toLowerCase().includes(q) || b.batch_code.toLowerCase().includes(q);
-    });
+    }));
   }, [batches, tim, caLoRong, dem]);
 
   // Quét tem lô → nhảy tới ô đếm của ĐÚNG lô đó (quét lại chỉ nhảy lại, không
@@ -189,14 +189,14 @@ export default function KiemKho({
               <thead className={TBL_HEAD}>
                 <tr>
                   <th className="px-3 py-2">Thuốc</th>
-                  <th className="px-3 py-2">Lô</th>
+                  <th className="py-2 pl-6 pr-3">Lô</th>
                   <th className="px-3 py-2 text-right">Tồn trên hệ thống</th>
                   <th className="px-3 py-2">Số lượng thực tế</th>
                   <th className="px-3 py-2 text-right">Lệch (xem trước)</th>
                   <th className="px-3 py-2">Lý do dòng lệch</th>
                 </tr>
               </thead>
-              <tbody className={TBL_DIV}>
+              <tbody>
                 {hang.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-3 py-6 text-center text-ink-muted">
@@ -204,16 +204,16 @@ export default function KiemKho({
                     </td>
                   </tr>
                 ) : (
-                  hang.map((b) => {
+                  hang.map(({ r: b, span }) => {
                     const v = dem[b.id] ?? "";
                     const so = Number(v.replace(",", "."));
                     // Phần đã giao chưa gắn lô sổ chưa trừ: chỉ hàng QUẦY, số cuối do máy chủ chia.
                     const choGan = b.noi_chua === "KHO" ? 0 : Number(b.da_giao_chua_doi_chieu ?? 0);
                     const lech = v.trim() !== "" && Number.isFinite(so) ? so + choGan - Number(b.quantity_on_hand) : null;
                     return (
-                      <tr key={b.id}>
-                        <td className="px-3 py-2 font-medium text-ink">{tenLo(b)}</td>
-                        <td className="px-3 py-2 text-ink-muted">
+                      <tr key={b.id} className={span ? DAU_NHOM : ""}>
+                        {span ? <td rowSpan={span} className={O_TEN}>{tenLo(b)}</td> : null}
+                        <td className="py-2 pl-6 pr-3 text-ink-muted">
                           {b.batch_code}
                           <span className="block text-meta">
                             {tachKhoQuay ? `${b.noi_chua === "KHO" ? "Kho" : "Quầy"} · ` : ""}

@@ -5,6 +5,8 @@
 // đã chuyển sang). Phiếu cũ / bản sửa đếm theo thuốc (không có lô) vẫn hiện một dòng
 // mỗi (thuốc, đơn vị) như trước.
 
+import { nhomThuoc, theoHan } from "./nhom-thuoc";
+
 export type LoKiem = {
   id?: string;
   batch_code?: string;
@@ -40,6 +42,8 @@ export type DongCanDem = {
   han?: string | null;
   /** Dòng đầu của thuốc — chỉ dòng này hiện tên thuốc. */
   dauNhom?: boolean;
+  /** Ở dòng đầu: số dòng (lô) của thuốc — rowSpan ô tên; dòng sau: 0. */
+  span?: number;
 };
 
 export const khoaDong = (thuoc: string, dv: string, lo?: string) =>
@@ -94,17 +98,12 @@ export function dongCanDem(batches: LoKiem[], dongPhieu: DongPhieuKiem[]): DongC
       them({ khoa: khoaDong(d.drug_catalog_id, d.don_vi), thuoc: d.drug_catalog_id, ten: d.ten, dv: d.don_vi });
     }
   }
-  const ra = [...m.values()].sort(
-    (a, b) =>
-      a.ten.localeCompare(b.ten, "vi") ||
-      a.dv.localeCompare(b.dv, "vi") ||
-      (a.han ?? "9999").localeCompare(b.han ?? "9999") ||
-      (a.maLo ?? "").localeCompare(b.maLo ?? ""),
-  );
-  return ra.map((d, i) => ({
-    ...d,
-    dauNhom: i === 0 || khoaDong(ra[i - 1].thuoc, ra[i - 1].dv) !== khoaDong(d.thuoc, d.dv),
-  }));
+  return nhomThuoc(
+    [...m.values()],
+    (d) => d.ten,
+    (d) => khoaDong(d.thuoc, d.dv),
+    (a, b) => theoHan({ expiry_date: a.han, batch_code: a.maLo }, { expiry_date: b.han, batch_code: b.maLo }),
+  ).map(({ r, span }) => ({ ...r, dauNhom: span > 0, span }));
 }
 
 /** Ô nhập lúc nạp phiếu: số từng lô, hoặc số theo thuốc với phiếu cũ. */

@@ -12,11 +12,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
-import { INPUT, TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
+import { INPUT, TBL_HEAD, TBL_WRAP } from "../../form-ui";
 import DongLechChot from "./DongLechChot";
 import type { InvBatch } from "./InventoryBoard";
 import { dongCanDem, hanNgan, khoaDong, soCuaDong, soDaNhap } from "./dong-kiem-ca";
 import { soKho } from "./gui-kho";
+import { DAU_NHOM, O_TEN } from "./nhom-thuoc";
 import { dongCanGui, type ManDem } from "./gui-dem";
 import { ChuTuLuu, useTuLuuKiemCa } from "./tu-luu-kiem-ca";
 import {
@@ -558,7 +559,8 @@ export default function KiemKeCa({
             <table className="w-full min-w-xl text-left text-body">
               <thead className={TBL_HEAD}>
                 <tr>
-                  <th className="px-3 py-2">Thuốc · lô</th>
+                  <th className="px-3 py-2">Thuốc</th>
+                  <th className="py-2 pl-6 pr-3">Lô</th>
                   <th className="px-3 py-2">Hạn</th>
                   <th className="px-3 py-2 text-right">Số lượng</th>
                   {daChot ? (
@@ -571,10 +573,10 @@ export default function KiemKeCa({
                   ) : null}
                 </tr>
               </thead>
-              <tbody className={TBL_DIV}>
+              <tbody>
                 {hangHien.length === 0 ? (
                   <tr>
-                    <td colSpan={daChot ? 7 : 3} className="px-3 py-6 text-center text-ink-muted">
+                    <td colSpan={daChot ? 8 : 4} className="px-3 py-6 text-center text-ink-muted">
                       Không tìm thấy thuốc phù hợp.
                     </td>
                   </tr>
@@ -583,15 +585,13 @@ export default function KiemKeCa({
                   const { dong: k, lo } = soCuaDong(phieu.dong, d);
                   const s = d.lo ? lo : k;
                   return (
-                    <tr key={d.khoa}>
-                      <td className="px-3 py-2 text-ink">
-                        {d.dauNhom ? (
-                          <span className="font-medium">
-                            {d.ten} <span className="font-normal text-ink-muted">{d.dv}</span>
-                          </span>
-                        ) : null}
-                        {d.maLo ? <span className="block text-meta text-ink-muted">Lô {d.maLo}</span> : null}
-                      </td>
+                    <tr key={d.khoa} className={d.span ? DAU_NHOM : ""}>
+                      {d.span ? (
+                        <td rowSpan={d.span} className={O_TEN}>
+                          {d.ten} <span className="text-body font-normal text-ink-muted">{d.dv}</span>
+                        </td>
+                      ) : null}
+                      <td className="py-2 pl-6 pr-3 text-ink-muted">{d.maLo ?? "—"}</td>
                       <td className="px-3 py-2 text-meta text-ink-muted">{d.lo ? hanNgan(d.han) : "—"}</td>
                       <td className="px-3 py-2 text-right">
                         {daChot ? (
@@ -625,17 +625,17 @@ export default function KiemKeCa({
                           >
                             {Number(s?.lech) ? `${Number(s?.lech) > 0 ? "+" : ""}${soKho(s?.lech)}` : "0"}
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink-muted">
-                            {d.dauNhom && k?.giao_chua_gan_lo ? soKho(k.giao_chua_gan_lo) : "—"}
-                          </td>
-                          <td className="px-3 py-2 text-ink-muted">
-                            {d.dauNhom ? (k?.ly_do ?? "—") : null}
-                            {d.dauNhom && k?.chua_ap ? (
-                              <span className="block text-meta text-danger">
-                                Chưa khớp {soKho(k.chua_ap)}: {k.chua_ap_ly_do}
-                              </span>
-                            ) : null}
-                          </td>
+                          {/* Phần chờ gán và lý do là của THUỐC — một ô cao bằng các lô. */}
+                          {d.span ? <>
+                            <td rowSpan={d.span} className="px-3 py-2 text-right tabular-nums text-ink-muted">
+                              {k?.giao_chua_gan_lo ? soKho(k.giao_chua_gan_lo) : "—"}
+                            </td>
+                            <td rowSpan={d.span} className="px-3 py-2 text-ink-muted">
+                              {k?.ly_do ?? "—"}
+                              {k?.chua_ap ? <span className="block text-meta text-danger">
+                                Chưa khớp {soKho(k.chua_ap)}: {k.chua_ap_ly_do}</span> : null}
+                            </td>
+                          </> : null}
                         </>
                       ) : null}
                     </tr>

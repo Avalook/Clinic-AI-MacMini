@@ -12,6 +12,14 @@ import ts from "typescript";
 // chuyển ra quầy hiện hai dòng.
 
 const doc = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+// Nhóm lô theo thuốc (03/12) — bảng lô dùng bản thật, không giả.
+const NHOM: Record<string, unknown> = {};
+runInNewContext(
+  ts.transpileModule(doc("app/(dashboard)/pharmacy/inventory/nhom-thuoc.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText,
+  { exports: NHOM },
+);
 
 type Comp = React.ComponentType<Record<string, unknown>>;
 
@@ -25,7 +33,7 @@ function nap(duongDan: string, mock: Record<string, unknown>): Comp {
     exports,
     crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000000" },
     fetch: () => new Promise(() => {}),
-    require: (p: string) => (p in mock ? mock[p] : require(p)),
+    require: (p: string) => (p in mock ? mock[p] : p === "./nhom-thuoc" ? NHOM : require(p)),
   });
   assert.ok(exports.default, `không nạp được ${duongDan}`);
   return exports.default;

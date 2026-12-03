@@ -16,6 +16,7 @@ import { fmtDate } from "@/lib/datetime";
 import { INPUT, TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
 import type { InvBatch } from "./InventoryBoard";
 import { guiKho, soKho } from "./gui-kho";
+import { DAU_NHOM, nhomLo, O_TEN, tenThuocLo } from "./nhom-thuoc";
 
 type Huong = "KHO_QUAY" | "QUAY_KHO";
 
@@ -231,13 +232,13 @@ export default function ChuyenKho({
                   <thead className={TBL_HEAD}>
                     <tr>
                       <th className="px-3 py-2">Thuốc</th>
-                      <th className="px-3 py-2">Mã lô</th>
+                      <th className="py-2 pl-6 pr-3">Mã lô</th>
                       <th className="px-3 py-2">Hạn dùng</th>
                       <th className="px-3 py-2 text-right">Tồn ở {nguon === "KHO" ? "kho" : "quầy"}</th>
                       <th className="px-3 py-2">Chuyển</th>
                     </tr>
                   </thead>
-                  <tbody className={TBL_DIV}>
+                  <tbody>
                     {loNguon.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="px-3 py-6 text-center text-ink-muted">
@@ -245,13 +246,14 @@ export default function ChuyenKho({
                         </td>
                       </tr>
                     ) : (
-                      loNguon.map((b) => (
-                        <tr key={b.id}>
-                          <td className="px-3 py-2 font-medium text-ink">
-                            {b.drug?.name_base ?? b.drug?.name_raw ?? "—"}
-                            {b.drug?.variant ? ` (${b.drug.variant})` : ""}
-                          </td>
-                          <td className="px-3 py-2 text-ink-muted">
+                      nhomLo(loNguon).map(({ r: b, span }) => (
+                        <tr key={b.id} className={span ? DAU_NHOM : ""}>
+                          {span ? (
+                            <td rowSpan={span} className={O_TEN}>
+                              {tenThuocLo(b)}
+                            </td>
+                          ) : null}
+                          <td className="py-2 pl-6 pr-3 text-ink-muted">
                             {b.batch_code}
                           </td>
                           <td className="px-3 py-2 tabular-nums text-ink-muted">

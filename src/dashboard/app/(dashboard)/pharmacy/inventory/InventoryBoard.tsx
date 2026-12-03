@@ -14,10 +14,11 @@ import { useMemo, useState } from "react";
 
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
-import { INPUT, TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
+import { INPUT, TBL_HEAD, TBL_WRAP } from "../../form-ui";
 import type { ThuocKho } from "./DanhMucKho";
 import { guiKho, soKho, tienVnd } from "./gui-kho";
 import NhapLo from "./NhapLo";
+import { DAU_NHOM, nhomLo, O_TEN, tenThuocLo } from "./nhom-thuoc";
 
 interface InvDrug {
   name_base: string | null;
@@ -117,7 +118,7 @@ export default function InventoryBoard({
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return batches.filter((b) => {
+    return nhomLo(batches.filter((b) => {
       if (filter !== "all" && b.trang_thai_han !== filter) return false;
       if (!q) return true;
       return (
@@ -125,8 +126,10 @@ export default function InventoryBoard({
         b.drug?.name_raw?.toLowerCase().includes(q) ||
         b.batch_code.toLowerCase().includes(q)
       );
-    });
+    }));
   }, [batches, filter, search]);
+  // Ô thao tác mở dưới một lô: ô tên thuốc phải cao thêm một hàng để phủ nó.
+  const nhomMo = rows.find((x) => x.r.id === lo?.id)?.nhom;
 
   const statusCounts = useMemo(
     () =>
@@ -224,13 +227,13 @@ export default function InventoryBoard({
       ) : null}
 
       <div className={`${TBL_WRAP} overflow-x-auto`}>
-        {/* Điện thoại: bỏ Mã lô (hiện dưới tên thuốc) và Giá nhập để cột TỒN nằm trong
+        {/* Điện thoại: bỏ cột Mã lô (hiện trên hạn dùng) và Giá nhập để cột TỒN nằm trong
             màn hình, không phải vuốt ngang mới thấy (đo 17/10 ở 375px). */}
         <table className="w-full text-left text-body sm:min-w-2xl">
           <thead className={TBL_HEAD}>
             <tr>
               <th className="px-3 py-2">Thuốc</th>
-              <th className="hidden px-3 py-2 sm:table-cell">Mã lô</th>
+              <th className="hidden py-2 pl-6 pr-3 sm:table-cell">Mã lô</th>
               {tachKhoQuay ? <th className="px-3 py-2">Nơi chứa</th> : null}
               <th className="px-3 py-2">Hạn dùng</th>
               <th className="px-3 py-2 text-right">Tồn</th>
@@ -240,7 +243,7 @@ export default function InventoryBoard({
               <th className="px-3 py-2" />
             </tr>
           </thead>
-          <tbody className={TBL_DIV}>
+          <tbody>
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={9} className="px-3 py-6 text-center text-ink-muted">
@@ -250,12 +253,12 @@ export default function InventoryBoard({
                 </td>
               </tr>
             ) : (
-              rows.flatMap((b) => {
+              rows.flatMap(({ r: b, span, nhom }) => {
                 const st = b.trang_thai_han;
                 const dangMo = lo?.id === b.id;
                 const hang = (
-                  <tr key={b.id}>
-                    <td className="px-3 py-2 font-medium text-ink">
+                  <tr key={b.id} className={span ? DAU_NHOM : ""}>
+                    {span ? <td rowSpan={span + (nhom === nhomMo ? 1 : 0)} className={O_TEN}>
                       {onXemThe && b.drug_catalog_id ? (
                         <button
                           type="button"
@@ -263,15 +266,9 @@ export default function InventoryBoard({
                           title="Theo dõi thuốc"
                           className="text-left font-medium text-brand-700 hover:underline"
                         >
-                          {b.drug?.name_base ?? b.drug?.name_raw ?? "—"}
-                          {b.drug?.variant ? ` (${b.drug.variant})` : ""}
+                          {tenThuocLo(b)}
                         </button>
-                      ) : (
-                        <>
-                          {b.drug?.name_base ?? b.drug?.name_raw ?? "—"}
-                          {b.drug?.variant ? ` (${b.drug.variant})` : ""}
-                        </>
-                      )}
+                      ) : tenThuocLo(b)}
                       {Number(b.da_giao_chua_doi_chieu ?? 0) > 0 ? (
                         <span className="block text-meta font-normal text-warning">
                           Thuốc này: đã giao chưa gắn lô {soKho(b.da_giao_chua_doi_chieu)} {b.unit};
@@ -280,11 +277,8 @@ export default function InventoryBoard({
                           Số tồn trong dòng là tồn sổ của lô, chưa trừ phần chờ.
                         </span>
                       ) : null}
-                      <span className="block text-meta font-normal text-ink-muted sm:hidden">
-                        {b.batch_code}
-                      </span>
-                    </td>
-                    <td className="hidden px-3 py-2 text-ink-muted sm:table-cell">{b.batch_code}</td>
+                    </td> : null}
+                    <td className="hidden py-2 pl-6 pr-3 text-ink-muted sm:table-cell">{b.batch_code}</td>
                     {tachKhoQuay ? (
                       <td className="px-3 py-2">
                         <Chip tone={b.noi_chua === "KHO" ? "neutral" : "success"}>
@@ -292,7 +286,10 @@ export default function InventoryBoard({
                         </Chip>
                       </td>
                     ) : null}
-                    <td className="px-3 py-2 text-ink-muted">{fmtDate(b.expiry_date)}</td>
+                    <td className="px-3 py-2 text-ink-muted">
+                      <span className="block text-ink sm:hidden">Lô {b.batch_code}</span>
+                      {fmtDate(b.expiry_date)}
+                    </td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums text-ink">
                       {fmtQty(b.quantity_on_hand)}
                     </td>
@@ -358,7 +355,7 @@ export default function InventoryBoard({
                 return [
                   hang,
                   <tr key={`${b.id}-thao-tac`} className="bg-surface-muted">
-                    <td colSpan={9} className="px-3 py-3">
+                    <td colSpan={8} className="px-3 py-3">
                       <div className="flex flex-wrap items-end gap-2">
                         {lo.loai === "sua-lo" ? (
                           <>
