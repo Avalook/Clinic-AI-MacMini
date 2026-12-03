@@ -643,7 +643,7 @@ export interface DongThuoc {
   so_luong_ke_goc?: string | null;
   /** Cách dùng có cấu trúc (PR E) — có thì câu in do máy chủ sinh. */
   cach_dung_ct?: CachDungCT | null;
-  lieu_ngay?: string; so_ngay?: string; // liều 1 ngày + số ngày: đủ cả hai → MÁY CHỦ tính SL
+  lieu_ngay?: string; so_ngay?: string; so_luong_cach_tinh?: string | null; // MÁY CHỦ tính SL + câu "2 viên × 30 ngày = 60 viên → 1 hộp"
 }
 
 /** Chọn một thuốc từ danh mục gợi ý → dòng đơn điền sẵn, bác sĩ sửa được. */
@@ -694,7 +694,7 @@ export interface DongDonMayChu {
   nguoi_ke?: string | null;
   nguoi_ke_la_bac_si?: boolean;
   cach_dung_ct?: CachDungCT | null;
-  lieu_ngay?: string | null; so_ngay?: number | null;
+  lieu_ngay?: string | null; so_ngay?: number | null; so_luong_cach_tinh?: string | null;
 }
 
 /** Ai kê đơn của lượt, theo ĐÚNG người ghi từng dòng: bác sĩ chính điền dở, bác sĩ
@@ -744,7 +744,7 @@ export function dongTuDon(r: DongDonMayChu): DongThuoc {
     so_luong_do_thu_ngan: r.so_luong_do_thu_ngan ?? false,
     so_luong_ke_goc: r.so_luong_ke_goc ?? null,
     cach_dung_ct: r.cach_dung_ct ?? null,
-    lieu_ngay: r.lieu_ngay ?? "", so_ngay: r.so_ngay != null ? String(r.so_ngay) : "",
+    lieu_ngay: r.lieu_ngay ?? "", so_ngay: r.so_ngay != null ? String(r.so_ngay) : "", so_luong_cach_tinh: r.so_luong_cach_tinh ?? null,
   };
 }
 

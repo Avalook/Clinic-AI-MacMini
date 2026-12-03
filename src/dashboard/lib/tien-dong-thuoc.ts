@@ -8,7 +8,7 @@ import { gopSoLuongQuayDien, type DongThuoc } from "./phieu-kham.ts";
  *  số mới (liều × số ngày đổi thì số lượng máy chủ tính cũng đổi). */
 export function boTienCu(d: DongThuoc, ma: keyof DongThuoc): DongThuoc {
   const doiSo = ["so_luong", "don_vi", "lieu_ngay", "so_ngay"].includes(ma);
-  return doiSo ? { ...d, thanh_tien: null } : d;
+  return doiSo ? { ...d, thanh_tien: null, so_luong_cach_tinh: null } : d;
 }
 
 /** Đơn vừa nạp lại (sự kiện `prescription`): gộp số quầy điền (`gopSoLuongQuayDien`),
@@ -20,9 +20,10 @@ export function gopTuMayChu(hienTai: DongThuoc[], may: DongThuoc[]): DongThuoc[]
   const ra = gop.map((d) => {
     const m = d.id ? may.find((x) => x.id === d.id) : undefined;
     if (!m || d.so_luong !== m.so_luong || d.don_vi !== m.don_vi) return d;
-    if (d.thanh_tien === m.thanh_tien && d.don_gia === m.don_gia) return d;
+    const cau = m.so_luong_cach_tinh ?? null;
+    if (d.thanh_tien === m.thanh_tien && d.don_gia === m.don_gia && (d.so_luong_cach_tinh ?? null) === cau) return d;
     doi = true;
-    return { ...d, don_gia: m.don_gia, thanh_tien: m.thanh_tien };
+    return { ...d, don_gia: m.don_gia, thanh_tien: m.thanh_tien, so_luong_cach_tinh: cau };
   });
   return doi ? ra : null;
 }
