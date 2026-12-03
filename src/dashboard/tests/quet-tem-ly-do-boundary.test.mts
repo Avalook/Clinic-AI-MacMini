@@ -59,18 +59,9 @@ test("không có lý do từ máy chủ → câu chung như cũ (kể cả danh 
   );
 });
 
-test("quầy thuốc: giữ nhánh trang_thai (hết hạn / huỷ / hết tồn / cơ sở khác), thêm câu đúng lý do, không đổi luật chọn lô", () => {
+test("nhãn trạng thái lô của ô quét (kho) còn đủ; Cấp thuốc đã gỡ ô quét (03/12)", () => {
   const b = doc("app/(dashboard)/pharmacy/PharmacyBoard.tsx");
-  // Nhánh trạng thái lô ở đầu hàm vẫn còn nguyên.
-  assert.match(b, /kq\.lo\.trang_thai !== "ok"/);
-  assert.match(b, /NHAN_TRANG_THAI_LO\[kq\.lo\.trang_thai\]/);
-  // Lô không nằm trong gợi ý → câu theo lý do máy chủ trả.
-  assert.match(
-    b,
-    /!dong\.lo_goi_y\.some\(\(b\) => b\.drug_batch_id === loId\)[\s\S]{0,400}cauLoKhongDungDuoc\(dong\.lo_bi_loai, loId,/,
-  );
-  // Luật chọn lô giữ nguyên: lô tem phải ok; mã vuông → lô theo mã hoặc FEFO đầu.
-  assert.match(b, /kq\.lo_theo_ma\?\.trang_thai === "ok" \? kq\.lo_theo_ma\.id : kq\.goi_y_lo\[0\]\?\.id/);
+  assert.doesNotMatch(b, /NHAN_TRANG_THAI_LO|cauLoKhongDungDuoc/);
   const nhanTrangThai = doc("app/(dashboard)/pharmacy/inventory/OQuetMa.tsx");
   for (const t of ["het_han", "da_huy", "het_ton", "khac_co_so"]) {
     assert.match(nhanTrangThai, new RegExp(`${t}: "`));

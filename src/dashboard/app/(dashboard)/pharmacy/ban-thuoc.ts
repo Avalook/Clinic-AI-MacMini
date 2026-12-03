@@ -87,6 +87,8 @@ export interface DongDon {
   dispensed_qty: number;
   dispense_status: string | null;
   closed: boolean;
+  /** Hết việc: đã chốt hoặc đã giao đủ số mua — máy chủ tính (03/12). */
+  xong: boolean;
   refusal_reason: string | null;
   dosage_instructions: string | null;
   drug_catalog_id: string | null;

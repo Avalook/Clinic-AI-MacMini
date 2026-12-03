@@ -227,7 +227,9 @@ def thao_tac_phan_lo(
 #: DÒNG ĐƠN CÒN VIỆC ở quầy ($2 = đầu ngày VN). Một điều kiện, dùng cho cả câu
 #: chọn lượt lẫn câu đọc dòng — hai câu không được lệch nhau.
 _CON_VIEC = """
-    ((r.removed_at IS NULL AND (r.closed_at IS NULL OR r.closed_at >= $2))
+    -- Giao đủ (CAP_DU) = xong như đã chốt: chỉ hiện trong ngày (Tuyền 03/12).
+    ((r.removed_at IS NULL AND coalesce(r.closed_at,
+        CASE WHEN r.dispense_status = 'CAP_DU' THEN r.dispensed_at END, $2) >= $2)
      -- CP6: dòng bác sĩ đã đính chính (lịch sử) chỉ hiện khi còn việc đối
      -- soát ở quầy: đính chính hôm nay, còn phần đã bán chưa giao, hoặc lô
      -- còn gắn lần thu đang chờ.
@@ -277,12 +279,9 @@ TRAN_TIM_KHACH = 50
 
 #: LƯỢT CÒN VIỆC, mỗi lượt một dòng, việc mới nhất lên đầu (16/11/2026).
 #:
-#: Bản cũ lấy mọi DÒNG còn mở bất kể tuổi rồi `LIMIT 300` theo dòng: prod 16/11
-#: có 6.951 dòng mở (đơn chờ thu từ hàng tháng trước), 300 dòng mới nhất chỉ còn
-#: 56 lượt — lượt hôm nay đông thì lượt chờ giao hôm qua rơi khỏi màn, không ai
-#: biết (log `bang_bi_cat`, màn không nói). Nay: chọn LƯỢT trước; `trong` = lượt
-#: nằm trong cửa sổ ở trên ($4 = mốc đã thu, $6 = mốc chưa thu) hoặc có việc
-#: hôm nay (kê / chốt / đính chính). `$5` (khách khớp ô tìm) bỏ cửa sổ.
+#: Chọn LƯỢT trước — `LIMIT` theo dòng từng làm lượt chờ giao hôm qua rơi khỏi màn
+#: im lặng. `trong` = lượt trong cửa sổ ($4 = mốc đã thu, $6 = mốc chưa thu) hoặc
+#: có việc hôm nay (kê / chốt / đính chính). `$5` (khách khớp ô tìm) bỏ cửa sổ.
 _UNG_VIEN_SQL = (
     """
 WITH hien AS (
@@ -934,6 +933,7 @@ def _dong(
         "dispensed_qty": da_giao,
         "dispense_status": r["dispense_status"],
         "closed": da_chot,
+        "xong": da_chot or r["dispense_status"] == "CAP_DU",  # tab Đang xử lý / Xong
         "refusal_reason": r["refusal_reason"],
         "dosage_instructions": r["dosage_instructions"],
         "drug_catalog_id": r["drug_catalog_id"],

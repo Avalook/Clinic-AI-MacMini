@@ -26,9 +26,6 @@ test("chữ hướng dẫn nút Giao không còn bảo 'gán lô sau' mặc đ�
   assert.doesNotMatch(dongThuoc, /Chưa cần lô — gán lô sau ở Kho thuốc\./);
 });
 
-test("lô vừa quét vẫn giao thẳng từ lô đó (không để máy chọn đè)", () => {
-  assert.match(
-    dongThuoc,
-    /\.\.\.\(loGiaoQuet \? \{ drug_batch_id: loGiaoQuet\.drug_batch_id \} : \{\}\)/,
-  );
+test("ô quét ở Cấp thuốc đã gỡ (Tuyền 03/12): nút Giao không còn gửi lô quét", () => {
+  assert.doesNotMatch(dongThuoc, /loQuet|loGiaoQuet/);
 });

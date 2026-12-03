@@ -38,6 +38,7 @@ import NutHoanTac from "../thu-ngan/NutHoanTac";
 import { NhomThu, type ChoXacMinh, type HoaDon } from "../thu-ngan/QuayThuNgan";
 import { lyDoKhoaTheoDong } from "@/lib/dong-thuoc-khoa";
 import { CHAM } from "./DongThuoc";
+import KhoiDaThuThuoc, { type DaThuChiTiet } from "./KhoiDaThuThuoc";
 import LichSuDonThuoc, { type GoiLichSu } from "./LichSuDonThuoc";
 import { anNoiDon, useNoiDon } from "./thong-bao-noi-don";
 
@@ -49,6 +50,8 @@ interface DocBanLe {
   da_thu: boolean;
   /** Lần thu đã thu — nút "Hoàn tác lần thu" (01/10/2026). */
   lan_da_thu?: string | null;
+  /** Số / lúc / hình thức lần đã thu — khối "Đã thu" ở Cấp thuốc (03/12). */
+  da_thu_chi_tiet?: DaThuChiTiet | null;
   cho_xac_minh: ChoXacMinh | null;
   hoa_don: HoaDon;
   duoc_thu: boolean;
@@ -203,6 +206,7 @@ export default function BanLeThu({ visitId, kham = false }: { visitId: string; k
   }
 
   const choSua = !doc.da_thu && !doc.cho_xac_minh;
+  const tieuDe = kham ? "Tiền thuốc (đơn bác sĩ kê)" : "Tiền thuốc (bán lẻ)";
   const sauThu = kham ? ". Giao thuốc ở các dòng dưới." : " — lượt bán lẻ đã tự đóng. Giao thuốc ở các dòng dưới.";
   // Đơn cũ đang bán theo: số kê / đã mua theo từng thuốc kho, cho chip ở giỏ.
   const donNoi = goiDon?.don.find((d) => d.da_noi);
@@ -262,10 +266,32 @@ export default function BanLeThu({ visitId, kham = false }: { visitId: string; k
           }}
         />
       ) : null}
+      {doc.da_thu && doc.da_thu_chi_tiet ? (
+        <KhoiDaThuThuoc
+          tieuDe={tieuDe}
+          visitId={doc.visit_id}
+          ct={doc.da_thu_chi_tiet}
+          hoanTac={
+            doc.lan_da_thu && !kham ? (
+              <NutHoanTac
+                cycleId={doc.lan_da_thu}
+                quay="thuoc"
+                onXong={(cau) => {
+                  setXong(`${cau} Lượt bán lẻ mở lại để thu lại.`);
+                  void tai();
+                  router.refresh();
+                }}
+              />
+            ) : null
+          }
+        />
+      ) : (
       <NhomThu
         quay="thuoc"
+        // In đơn chưa thu · Huỷ đơn · Tạo bill — đồng bộ với quầy thu thuốc (Tuyền 03/12).
+        huyIn
         visitId={doc.visit_id}
-        tieu_de={kham ? "Tiền thuốc (đơn bác sĩ kê)" : "Tiền thuốc (bán lẻ)"}
+        tieu_de={tieuDe}
         hd={doc.da_thu ? undefined : doc.hoa_don}
         daThu={doc.da_thu}
         cho={doc.cho_xac_minh ?? undefined}
@@ -334,19 +360,7 @@ export default function BanLeThu({ visitId, kham = false }: { visitId: string; k
           router.refresh();
         }}
       />
-      {doc.lan_da_thu && !kham ? (
-        <div className="border-t border-line px-4 py-3">
-          <NutHoanTac
-            cycleId={doc.lan_da_thu}
-            quay="thuoc"
-            onXong={(cau) => {
-              setXong(`${cau} Lượt bán lẻ mở lại để thu lại.`);
-              void tai();
-              router.refresh();
-            }}
-          />
-        </div>
-      ) : null}
+      )}
     </div>
   );
 }
