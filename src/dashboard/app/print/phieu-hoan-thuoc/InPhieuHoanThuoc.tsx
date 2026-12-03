@@ -75,7 +75,7 @@ export default function InPhieuHoanThuoc({ phieu, luot }: { phieu: string; luot:
               { nhan: "Ngày trả", gia: ngayIn(p.tao_luc) },
               { nhan: "Giờ trả", gia: gioIn(p.tao_luc) },
               { nhan: "Nhập về", gia: p.noi_ve ? NOI[p.noi_ve] : null },
-              { nhan: "Người nhận", gia: p.nguoi_tao },
+              { nhan: "Người ghi nhận", gia: p.nguoi_tao },
             ]}
           />
           <table className="mt-4 w-full border-collapse text-left">
@@ -113,14 +113,18 @@ export default function InPhieuHoanThuoc({ phieu, luot }: { phieu: string; luot:
               </tr>
             </tfoot>
           </table>
+          {/* Tuyền 03/12: hai bên ký là khách hàng và người ghi nhận phiếu (tài khoản
+              bấm Ghi nhận) — điền sẵn tên, chừa chỗ ký ở giữa. */}
           <div className="mt-10 grid grid-cols-2 text-center">
             <p>
-              Khách trả
+              Khách hàng
               <span className="block text-meta text-ink-muted">(ký, ghi rõ họ tên)</span>
+              <span className="mt-16 block font-medium">{p.khach ?? ""}</span>
             </p>
             <p>
-              Người nhận
+              Người ghi nhận
               <span className="block text-meta text-ink-muted">(ký, ghi rõ họ tên)</span>
+              <span className="mt-16 block font-medium">{p.nguoi_tao ?? ""}</span>
             </p>
           </div>
         </article>

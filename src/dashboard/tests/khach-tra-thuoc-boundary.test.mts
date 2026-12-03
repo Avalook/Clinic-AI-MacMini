@@ -57,5 +57,11 @@ test("Khách hàng: nút Phiếu hoàn thuốc chỉ hiện khi máy chủ báo 
   const t = doc("(dashboard)/customers/ThanhLuotKham.tsx");
   assert.match(t, /luotChon\.co_phieu_hoan \?[\s\S]*?Phiếu hoàn thuốc/);
   assert.ok(doc("(dashboard)/customers/page.tsx").includes("co_phieu_hoan: a.co_phieu_hoan ?? false"));
-  assert.ok(doc("print/phieu-hoan-thuoc/InPhieuHoanThuoc.tsx").includes('"khach-tra-phieu-in"'));
+  const inPh = doc("print/phieu-hoan-thuoc/InPhieuHoanThuoc.tsx");
+  assert.ok(inPh.includes('"khach-tra-phieu-in"'));
+  // Tuyền 03/12: hai bên ký = Khách hàng + Người ghi nhận, điền sẵn tên.
+  for (const chu of ["Khách hàng", "Người ghi nhận", "{p.khach ?? \"\"}", "{p.nguoi_tao ?? \"\"}"]) {
+    assert.ok(inPh.includes(chu), `phiếu in thiếu "${chu}"`);
+  }
+  assert.doesNotMatch(inPh, /Khách trả\s*</);
 });
