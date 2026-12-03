@@ -12,9 +12,11 @@ from uuid import UUID
 import asyncpg
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
+from pydantic import BaseModel
 
 from clinicai.api.identity import StaffIdentity, get_current_identity
 from clinicai.core.database import get_db_pool
+from clinicai.permissions.cua_quyen import cua_quyen
 from clinicai.services.cashier_board_service import (
     CashierBoardService,
 )
@@ -22,6 +24,7 @@ from clinicai.services.cashier_scope_service import CashierScopeService
 from clinicai.services.excel_export import XLSX_MEDIA_TYPE
 from clinicai.services.quay_thu_service import QuayThuService, csv_lich_su, xlsx_lich_su
 from clinicai.services.so_thu_doc import pham_vi_doc_so_thu
+from clinicai.services.thuoc.don_chua_thu import don_chua_thu
 
 router = APIRouter()
 
@@ -297,3 +300,42 @@ async def cashier_phieu_luot(
     return await QuayThuService(pool).phieu_cua_luot(
         identity=identity, visit_id=str(visit_id), kind=kind
     )
+
+
+class DongDonChuaThu(BaseModel):
+    ten: str
+    so_luong: float
+    don_vi: str | None
+    don_gia: int | None
+    thanh_tien: int | None
+    cach_dung: str | None
+    luu_y: str | None
+    ly_do_khoa: str | None
+
+
+class DonChuaThu(BaseModel):
+    visit_id: str
+    luc: str
+    phong_kham: str | None
+    co_so: str | None
+    dia_chi: str | None
+    khach: str | None
+    ma_bn: str | None
+    so_booking: int | None
+    so_tiep_don: int | None
+    bac_si: str | None
+    dong: list[DongDonChuaThu]
+    tong: int
+    chua_thu: bool
+
+
+@router.get("/cashier/don-chua-thu/{visit_id}", response_model=DonChuaThu)
+async def cashier_don_chua_thu(
+    visit_id: UUID,
+    identity: StaffIdentity = Depends(
+        cua_quyen("payment.medicine.collect", "pharmacy.dispense")
+    ),
+    pool: asyncpg.Pool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    """Bản in ĐƠN THUỐC CHƯA THU TIỀN (nút In cạnh Tạo bill, 03/12/2026)."""
+    return await don_chua_thu(pool, identity, str(visit_id))

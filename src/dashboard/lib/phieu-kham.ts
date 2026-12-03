@@ -563,7 +563,7 @@ export interface MauThuoc {
   unit: string;
   /** null = chưa gắn thuốc kho. `ton_chu`/`con_hang`: tồn cơ sở, máy chủ soạn (26/11). */
   drug_catalog_id: string | null;
-  gia?: number | null; ton_chu?: string | null; con_hang?: boolean; ten_kho?: string | null; quy_cach?: string | null; // tên Kho + "60 viên" (26/11)
+  gia?: number | null; ton_chu?: string | null; con_hang?: boolean; het_ca_kho_quay?: boolean; ten_kho?: string | null; quy_cach?: string | null;
   /** Đơn vị bán của thuốc, gốc trước — máy chủ trả (31/10/2026). */
   cac_don_vi?: { don_vi: string; he_so: string; gia: number | null; goc: boolean }[];
   cach_dung_ct?: CachDungCT | null; // mặc định có cấu trúc của danh mục (PR E)

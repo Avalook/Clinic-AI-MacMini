@@ -51,11 +51,12 @@ from clinicai.services.thuoc.don_vi_nhap import xem_truoc_quy_doi
 router = APIRouter()
 router.include_router(thuoc_don_vi_router)
 
-# ĐỌC mở rộng hơn GHI. Thu ngân thuốc cần thấy đơn để thu tiền, Trưởng ca và
-# Quản lý cần thấy tồn để biết sắp hết gì — nhưng chỉ người giữ khối "Nhà thuốc"
-# mới được chạm vào kho. Hỏi QUYỀN, không hỏi vai: cấp khối là có hiệu lực ngay.
+# ĐỌC mở rộng hơn GHI: thu ngân / trưởng ca / quản lý cần thấy đơn và tồn, nhưng
+# chỉ khối "Nhà thuốc" chạm kho. Hỏi QUYỀN, không hỏi vai.
 _DOC = cua_quyen("pharmacy.view", "pharmacy.dispense")
 _GHI = cua_quyen("pharmacy.dispense")
+# Huỷ / mở lại CẢ đơn chờ thu (không chạm lô): thu ngân thuốc cũng bấm (03/12/2026).
+_HUY_DON = cua_quyen("pharmacy.dispense", "payment.medicine.collect")
 
 
 class SoNgayCanhBaoRequest(BaseModel):
@@ -1305,8 +1306,7 @@ async def tu_choi(
 
 class KhongLayCaDonRequest(BaseModel):
     visit_id: UUID
-    # Lý do BẮT BUỘC — xem khach_khong_lay.khong_lay_ca_don.
-    ly_do: str = Field(min_length=1, max_length=500)
+    ly_do: str = Field(min_length=1, max_length=500)  # BẮT BUỘC (khach_khong_lay)
 
 
 class MoLaiDongRequest(BaseModel):
@@ -1325,7 +1325,7 @@ class SoDongDaDoi(BaseModel):
 @router.post("/pharmacy/khong-lay-ca-don", status_code=201, response_model=SoDongDaDoi)
 async def khong_lay_ca_don(
     body: KhongLayCaDonRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(_HUY_DON),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Khách không mua cả đơn — đóng mọi dòng chưa giao của lượt, một giao dịch."""
@@ -1347,7 +1347,7 @@ async def mo_lai_dong(
 @router.post("/pharmacy/mo-lai-ca-don", status_code=201, response_model=SoDongDaDoi)
 async def mo_lai_ca_don(
     body: MoLaiCaDonRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(_HUY_DON),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Hoàn tác "Khách không lấy" của mọi dòng trong lượt."""

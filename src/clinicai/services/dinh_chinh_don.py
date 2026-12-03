@@ -482,9 +482,7 @@ async def ap_dung_don_da_ky(
             _chu(item.get("caution")),
         )
     for old, item in kh.sua_thuoc:
-        catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=item,
-                                   visit_id=visit_id,
-                                   cu=old)  # fmt: skip
+        catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=item, cu=old)
         catalog_name = await _ten_thuoc_catalog(
             conn,
             clinic_id=clinic_id,
@@ -721,9 +719,7 @@ async def luu_don_chua_ky(
         )
     for r, m in kh.sua_thuoc:
         # Mức A: chưa ai làm gì ngoài xác định thuốc kho — đổi thuốc thì làm lại.
-        catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=m,
-                                   visit_id=visit_id,
-                                   cu=r)  # fmt: skip
+        catalog_id = await _ma_kho(conn, clinic_id=clinic_id, item=m, cu=r)
         catalog_name = await _ten_thuoc_catalog(
             conn,
             clinic_id=clinic_id,
@@ -843,7 +839,7 @@ async def luu_don_chua_ky(
     }
 
 
-#: Mã thuốc kho của một dòng đơn (luật 30/11) — ở `thuoc.ke_con_hang`; giữ tên cũ
+#: Mã thuốc kho của một dòng đơn — ở `thuoc.ke_con_hang`; giữ tên cũ
 #: để mọi lối gọi (và bài kiểm giả nó) không đổi.
 _ma_kho = ma_thuoc_dong
 
@@ -890,9 +886,7 @@ async def _chen(
     # nổ 500 khi sửa số lượng thuốc đã thu). Chỉ tự gắn thuốc kho cho dòng thường;
     # dòng thay thế chưa có mã thì chưa vào hoá đơn — xác định thuốc ở nhà thuốc.
     catalog_id = (
-        await _ma_kho(conn, clinic_id=clinic_id, item=item, visit_id=visit_id)
-        if lan is None
-        else None
+        await _ma_kho(conn, clinic_id=clinic_id, item=item) if lan is None else None
     )
     catalog_name = await _ten_thuoc_catalog(
         conn,

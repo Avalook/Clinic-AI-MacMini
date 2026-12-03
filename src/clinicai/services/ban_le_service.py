@@ -209,7 +209,7 @@ class BanLeService:
 
     # ── Đọc cho màn Nhà thuốc ─────────────────────────────────────────────
     async def doc(self, *, visit_id: str, identity: StaffIdentity) -> dict[str, Any]:
-        """Hoá đơn thuốc của lượt bán lẻ + lần thu đang chờ/đã thu + cờ quyền.
+        """Hoá đơn thuốc của lượt (bán lẻ / khám) + lần thu chờ / đã thu + cờ quyền.
 
         Hoá đơn là ĐÚNG thứ ``PaymentService`` tính lại lúc thu
         (``bill_service.tinh_hoa_don``) — màn không tự cộng."""
@@ -229,8 +229,8 @@ class BanLeService:
                 identity.clinic_id,
                 visit_id,
             )
-            if luot is None or not luot["ban_le"]:
-                raise NotFoundError("Không tìm thấy lượt bán lẻ này.")
+            if luot is None:  # lượt KHÁM cũng đọc: thu ngay ở Cấp thuốc (03/12)
+                raise NotFoundError("Không tìm thấy lượt này.")
             lan = await conn.fetchrow(
                 """
                 SELECT payment_cycle_id::text AS payment_cycle_id, status, method,

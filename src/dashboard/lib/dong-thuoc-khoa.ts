@@ -18,19 +18,28 @@ export interface DongCoKhoa {
   ly_do_khoa?: string | null;
   /** Máy chủ: lý do là "Chỉ còn N" — hạ số lượng còn N là mở khoá. */
   sua_so_mo_khoa?: boolean;
+  /** Máy chủ: hết ở CẢ quầy lẫn kho (Tuyền 03/12) — ô "Khách lấy" để trống, tích lại
+   *  bị máy chủ từ chối (409). */
+  het_hang?: boolean;
 }
 
 /** Lý do khoá của một dòng đơn + sửa số có mở khoá được không (chép cờ máy chủ). */
 export interface KhoaDong {
   lyDo: string;
   suaSoMoKhoa: boolean;
+  hetHang: boolean;
 }
+
+/** Câu khi tích một dòng hết hàng — cùng chữ với máy chủ (`hoa_don_thuoc.CAU_HET_HANG`). */
+export const CAU_HET_HANG = "Thuốc đã hết hàng — không thu dòng này.";
 
 /** {id dòng đơn: khoá} — cho ô "Khách lấy thuốc nào?" (`ChinhDonQuay`). */
 export function lyDoKhoaTheoDong(dong: DongCoKhoa[] | undefined): Record<string, KhoaDong> {
   const ra: Record<string, KhoaDong> = {};
   for (const d of dong ?? []) {
-    if (d.khoa && d.ly_do_khoa) ra[d.source_id] = { lyDo: d.ly_do_khoa, suaSoMoKhoa: !!d.sua_so_mo_khoa };
+    if (d.khoa && d.ly_do_khoa) {
+      ra[d.source_id] = { lyDo: d.ly_do_khoa, suaSoMoKhoa: !!d.sua_so_mo_khoa, hetHang: !!d.het_hang };
+    }
   }
   return ra;
 }

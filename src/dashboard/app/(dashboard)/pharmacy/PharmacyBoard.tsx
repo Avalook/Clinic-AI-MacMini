@@ -321,6 +321,10 @@ export default function PharmacyBoard({
                 // khung hiện 2–3 lần, gõ Số lượng vào bản chết không ăn).
                 <BanLeThu key={`ban-le:${luot.visit_id}`} visitId={luot.visit_id} />
               ) : null}
+              {/* Lượt KHÁM có đơn: người có quyền thu tiền thuốc thu ngay ở đây (Tuyền 03/12). */}
+              {!luot.ban_le && man.duoc_thu_thuoc && luot.dong.length > 0 ? (
+                <BanLeThu key={`kham-thu:${luot.visit_id}`} visitId={luot.visit_id} kham />
+              ) : null}
               {man.co_quyen_ghi && luot.dong.length > 0 ? (
                 <div className="space-y-1">
                   <OQuetMa

@@ -1,10 +1,5 @@
-"""Quầy thuốc chỉnh ĐƠN BÁN trước khi thu tiền (Tuyền 24/09/2026).
-
-"Ở màn thu tiền thuốc cho thêm ô lấy thêm thuốc, có cả số lượng, hướng dẫn sử
-dụng… như ở phiếu khám của bác sĩ để thu ngân thuốc chỉnh được, bỏ tick thuốc
-được nếu bệnh nhân không muốn, và lưu hết lại lịch sử, có event phát ra là đã
-bỏ thuốc này ở bản cuối cùng thanh toán."
-
+"""Quầy thuốc chỉnh ĐƠN BÁN trước khi thu tiền (Tuyền 24/09/2026): lấy thêm thuốc,
+số lượng, bỏ tick thuốc khách không lấy — mọi thay đổi có lịch sử + sự kiện.
 Hai loại dòng (cột ``prescription.nguon``):
   * BAC_SI — bác sĩ kê. Quầy bỏ tick / tích lại / đặt SỐ LƯỢNG tuỳ ý (C19: tăng hay
     giảm, không còn "trần số kê" của C2). Cách dùng là quyết định chuyên môn: chỉ xem.
@@ -49,6 +44,7 @@ from clinicai.services.don_vi_thuoc import BangDonVi, chuan, doc_bang
 from clinicai.services.payment_access_service import head_money_grant
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.thuoc.gia_dong import don_vi_ke_mac_dinh, dong_chan, gia_cac_dong
+from clinicai.services.thuoc.hoa_don_thuoc import chan_tich_dong_het_hang
 from clinicai.services.thuoc.ke_con_hang import chan_ke_dong_quay
 
 QUYEN = "payment.medicine.collect"
@@ -270,6 +266,10 @@ class QuayThuocService:
                 identity.clinic_id,
                 None if mua else Decimal(0),
             )
+            if mua:  # dòng hết hẳn: hoá đơn khoá → không tích lại được (03/12)
+                await chan_tich_dong_het_hang(
+                    conn, identity.clinic_id, str(don["visit_id"]), prescription_id
+                )
             await self._ghi_su_kien(
                 conn,
                 identity,

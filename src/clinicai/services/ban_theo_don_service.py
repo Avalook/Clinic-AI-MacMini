@@ -1,17 +1,14 @@
 """Quầy thuốc BÁN THEO ĐƠN CŨ (09/10/2026).
 
-Chọn khách cũ ở quầy (chưa mở lượt) là thấy **lịch sử đơn thuốc**: mỗi lượt KHÁM
-có thuốc bác sĩ kê là một đơn, mới → cũ, theo trang — ngày khám, bác sĩ, hẹn tái
-khám, từng thuốc kê / đã mua / còn lại. "Bán theo đơn này" (đơn nào cũng được)
-nối lượt bán lẻ về lượt gốc ấy (``visit.don_goc_visit_id``, mig 20261010100000)
-rồi thêm dòng QUAY bằng đúng ``QuayThuocService.luu_dong_them``, số = còn lại.
+Chọn khách cũ ở quầy là thấy **lịch sử đơn thuốc** (mỗi lượt KHÁM có thuốc bác sĩ
+kê là một đơn, mới → cũ). "Bán theo đơn này" nối lượt bán lẻ về lượt gốc
+(``visit.don_goc_visit_id``) rồi thêm dòng QUAY bằng đúng
+``QuayThuocService.luu_dong_them``, số = còn lại; thuốc hết hàng bỏ qua (03/12).
 
-Đếm theo THUỐC KHO, không cộng theo ``prescription`` (dòng QUAY lượt sau và dòng
-đơn gốc là hai dòng của cùng một thuốc — cộng dòng là đếm đôi):
+Đếm theo THUỐC KHO, không cộng theo ``prescription`` (cộng dòng là đếm đôi):
 * Kê — dòng ``BAC_SI`` của lượt gốc: ``so_luong_ke_goc`` nếu quầy đã sửa/điền số
   (C14/C19), không thì ``quantity_num``; bác sĩ để trống → không có số kê.
-* Đã mua — ``payment_bill_line`` của lần thu thuốc PAID ở lượt gốc + mọi lượt bán
-  lẻ nối về nó, trừ phần hoàn xong — cùng nguồn với báo cáo thuốc.
+* Đã mua — ``payment_bill_line`` PAID ở lượt gốc + lượt bán lẻ nối về nó, trừ hoàn.
 * Đang định bán — dòng của lượt bán lẻ đang mở, chưa thu.
 
 CHỈ NHẮC, KHÔNG CHẶN: quá 2 tháng lịch từ lần khám gần nhất; tổng mua vượt số kê.
@@ -21,7 +18,7 @@ Hoàn tác: gỡ nối khi chưa thu — dòng đã thêm giữ nguyên (quầy 
 from __future__ import annotations
 
 import calendar
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -37,6 +34,7 @@ from clinicai.services.audit import record_event
 from clinicai.services.hen_tai_kham_service import doc_hen_luot
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.quay_thuoc_service import QuayThuocService
+from clinicai.services.thuoc.ke_don import thuoc_het_cua_luot
 
 #: Nối đơn + thêm dòng = đúng quyền của lệnh "lấy thêm thuốc" được dùng lại.
 QUYEN = "payment.medicine.collect"
@@ -129,10 +127,10 @@ def loi_nhac(
 
 
 def dong_can_them(
-    dong: Iterable[Mapping[str, Any]], co_san: set[str]
+    dong: Iterable[Mapping[str, Any]], co_san: set[str], het: Container[str] = ()
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Dòng QUAY cần thêm (số = còn lại) + câu cho thuốc không thêm được. Thuốc
-    đã có trong lượt thì để nguyên — quầy sửa ở "Lấy thêm thuốc"."""
+    """Dòng QUAY cần thêm (số = còn lại) + câu cho thuốc không thêm được (cả thuốc
+    `het`). Thuốc đã có trong lượt thì để nguyên — quầy sửa ở "Lấy thêm thuốc"."""
     them: list[dict[str, Any]] = []
     bo_qua: list[str] = []
     for d in dong:
@@ -145,6 +143,8 @@ def dong_can_them(
             bo_qua.append(f"“{ten}”: bác sĩ chưa ghi số lượng — thêm tay.")
         elif con <= 0:
             bo_qua.append(f"“{ten}”: đã mua đủ số bác sĩ kê.")
+        elif thuoc in het:
+            bo_qua.append(f"“{ten}”: đã hết hàng ở quầy và kho — không thêm.")
         else:
             so = f"{chuoi_so(con)} {d.get('don_vi') or ''}".strip()
             them.append(
@@ -162,8 +162,7 @@ def dong_can_them(
 async def _goc(
     conn: asyncpg.Connection, cid: str, pid: str, chi_luot: str | None = None
 ) -> str | None:
-    """Lượt KHÁM gần nhất của khách có thuốc bác sĩ kê (``chi_luot``: chỉ xét
-    đúng lượt đó — kiểm đơn gốc hợp lệ)."""
+    """Lượt KHÁM gần nhất có thuốc bác sĩ kê (``chi_luot``: chỉ xét lượt đó)."""
     goc: str | None = await conn.fetchval(
         """
         SELECT v.visit_id::text FROM visit v
@@ -464,7 +463,8 @@ async def noi_don_conn(
         cid,
         visit_id,
     )
-    them, bo_qua = dong_can_them(don["dong"], {r["t"] for r in co_san})
+    het = await thuoc_het_cua_luot(conn, cid, visit_id, don["dong"])
+    them, bo_qua = dong_can_them(don["dong"], {r["t"] for r in co_san}, het)
     if them:
         await QuayThuocService(pool).luu_dong_them(
             visit_id=visit_id, dong=them, identity=identity, conn=conn

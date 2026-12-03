@@ -1,11 +1,13 @@
-"""Kê đơn chỉ được thuốc CÓ trong danh mục và ĐANG có hàng ở quầy / kho
-(Tuyền chốt 30/11/2026, `docs/KE-HOACH-CHAN-BAN-THUOC-HET-LO.md` mục 6).
+"""Kê đơn chỉ được thuốc CÓ trong danh mục; QUẦY chỉ thêm được thuốc ĐANG có hàng.
 
 Luật 24/09 "thuốc gõ tay thì tự thêm vào danh mục (needs_review)" là SAI, bỏ hẳn:
-dòng không có mã thuốc và không khớp tên thuốc có sẵn → 422. Dòng MỚI hoặc dòng
-ĐỔI sang thuốc đang hết (số còn bán được = `thuoc.het_hang.con_ban_duoc`) → 422 kèm
-tên thuốc. Dòng đã kê từ trước giữ nguyên thuốc thì vẫn lưu được (sửa đơn cũ).
-Kê nhiều hơn số còn: vẫn lưu — quầy khoá dòng và nói "Chỉ còn N" (cách A).
+dòng không có mã thuốc và không khớp tên thuốc có sẵn → 422.
+
+Bàn khám / sửa đơn KÊ ĐƯỢC thuốc đang hết (Tuyền 03/12/2026, gỡ luật 30/11 ở bàn
+khám — `docs/KE-HOACH-DON-THUOC-LIEU-NGAY.md` việc 1): bác sĩ kê đúng chuyên môn, ô
+chọn ghi "Hết ở cả kho và quầy"; quầy thu không thu dòng ấy (`hoa_don_thuoc`).
+Quầy "lấy thêm thuốc" (`chan_ke_dong_quay`) vẫn chặn thuốc hết (số còn bán được =
+`thuoc.het_hang.con_ban_duoc`) → 422 kèm tên thuốc.
 
 Vật tư MIỄN (tồn âm được phép, Quang chốt).
 """
@@ -115,31 +117,19 @@ async def ma_thuoc_dong(
     *,
     clinic_id: str | None,
     item: dict[str, Any],
-    visit_id: Any,
     cu: Any = None,
 ) -> str | None:
     """Mã thuốc KHO của một dòng đơn bác sĩ lưu (`dinh_chinh_don`). Màn gửi mã thì
-    dùng mã; không thì tìm theo TÊN; không có → 422. Dòng mới / ĐỔI thuốc (khác dòng
-    `cu`) mà thuốc đang hết → 422. Dòng cũ GIỮ thuốc (cùng mã, hoặc không gửi mã mà
-    cùng tên đã kê — kể cả dòng gõ tay trước 30/11, mã rỗng) thì không xét."""
+    dùng mã; không thì tìm theo TÊN; không có → 422. Thuốc đang hết vẫn kê được
+    (03/12). Dòng cũ GIỮ thuốc (không gửi mã mà cùng tên đã kê — kể cả dòng gõ tay
+    trước 30/11, mã rỗng) thì không tìm lại."""
     if clinic_id is None:  # bài kiểm SQL trên bảng tạm, không có danh mục thật
         return _chu_dong(item.get("drug_catalog_id"))
-    thuoc_cu = _chu_dong(cu.get("drug_catalog_id")) if cu else None
     if cu and not _chu_dong(item.get("drug_catalog_id")) and _cung_ten(cu, item):
-        return thuoc_cu
-    ma = _chu_dong(item.get("drug_catalog_id")) or await tim_thuoc_danh_muc(
+        return _chu_dong(cu.get("drug_catalog_id"))
+    return _chu_dong(item.get("drug_catalog_id")) or await tim_thuoc_danh_muc(
         conn, clinic_id, _chu_dong(item.get("drug_name"))
     )
-    if ma != thuoc_cu:
-        await chan_ke_het_hang(
-            conn,
-            clinic_id,
-            visit_id=visit_id,
-            thuoc=ma,
-            quantity=_chu_dong(item.get("quantity")),
-            ten=_chu_dong(item.get("drug_name")),
-        )
-    return ma
 
 
 async def chan_ke_dong_quay(

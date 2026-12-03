@@ -16,6 +16,10 @@
 // mua X / kê Y" và nhắc lần khám quá 2 tháng hiện ngay cạnh giỏ (số liệu đến từ
 // lịch sử đơn thuốc — máy chủ tính, ở đây chỉ vẽ); dòng đơn cũ chưa gắn thuốc kho
 // có nút "Chọn thuốc kho" mở danh mục ở giỏ.
+//
+// `kham` (Tuyền 03/12/2026): lượt KHÁM có đơn bác sĩ ở "Cấp thuốc" — người có quyền
+// thu tiền thuốc thu ngay tại đây, cùng khối với quầy thu thuốc. Không lịch sử đơn /
+// bán theo đơn (đó là việc của lượt bán lẻ), không "Hoàn tác lần thu" (làm ở quầy thu).
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -52,7 +56,7 @@ interface DocBanLe {
 
 const tien = (n: number) => n.toLocaleString("vi-VN") + "đ";
 
-export default function BanLeThu({ visitId }: { visitId: string }) {
+export default function BanLeThu({ visitId, kham = false }: { visitId: string; kham?: boolean }) {
   const router = useRouter();
   const [doc, setDoc] = useState<DocBanLe | null>(null);
   const [loi, setLoi] = useState<string | null>(null);
@@ -191,7 +195,7 @@ export default function BanLeThu({ visitId }: { visitId: string }) {
   }
 
   if (!doc.duoc_thu) {
-    return (
+    return kham ? null : (
       <p className="rounded-control bg-surface-muted px-3 py-2 text-meta text-ink-soft">
         Lượt bán lẻ — tài khoản của bạn chưa có lego “Thu tiền thuốc” để kê thêm và thu tại đây.
       </p>
@@ -199,6 +203,7 @@ export default function BanLeThu({ visitId }: { visitId: string }) {
   }
 
   const choSua = !doc.da_thu && !doc.cho_xac_minh;
+  const sauThu = kham ? ". Giao thuốc ở các dòng dưới." : " — lượt bán lẻ đã tự đóng. Giao thuốc ở các dòng dưới.";
   // Đơn cũ đang bán theo: số kê / đã mua theo từng thuốc kho, cho chip ở giỏ.
   const donNoi = goiDon?.don.find((d) => d.da_noi);
   const theoDon: Record<string, TheoDonDong> = {};
@@ -216,7 +221,7 @@ export default function BanLeThu({ visitId }: { visitId: string }) {
       {xong ? (
         <p className="whitespace-pre-line bg-success-bg px-4 py-2 text-meta text-success">{xong}</p>
       ) : null}
-      {doc.clinic_patient_id ? (
+      {doc.clinic_patient_id && !kham ? (
         <LichSuDonThuoc
           visitId={visitId}
           clinicPatientId={doc.clinic_patient_id}
@@ -260,7 +265,7 @@ export default function BanLeThu({ visitId }: { visitId: string }) {
       <NhomThu
         quay="thuoc"
         visitId={doc.visit_id}
-        tieu_de="Tiền thuốc (bán lẻ)"
+        tieu_de={kham ? "Tiền thuốc (đơn bác sĩ kê)" : "Tiền thuốc (bán lẻ)"}
         hd={doc.da_thu ? undefined : doc.hoa_don}
         daThu={doc.da_thu}
         cho={doc.cho_xac_minh ?? undefined}
@@ -292,8 +297,8 @@ export default function BanLeThu({ visitId }: { visitId: string }) {
                 : {}),
             },
             mienPhi
-              ? "Đã ghi nhận miễn phí — lượt bán lẻ đã tự đóng. Giao thuốc ở các dòng dưới."
-              : `Đã thu ${tien(tongSauGiam)} (${chia ? nhanPhan(chia.phan) : "Tiền mặt"}) — lượt bán lẻ đã tự đóng. Giao thuốc ở các dòng dưới.`,
+              ? `Đã ghi nhận miễn phí${sauThu}`
+              : `Đã thu ${tien(tongSauGiam)} (${chia ? nhanPhan(chia.phan) : "Tiền mặt"})${sauThu}`,
             dinhDanhThaoTac(
               "thu",
               visitId,
@@ -317,7 +322,7 @@ export default function BanLeThu({ visitId }: { visitId: string }) {
               reference: ma,
               soTienThucNhan: soNhan,
             },
-            "Đã xác minh — tiền thuốc đã thu, lượt bán lẻ đã tự đóng.",
+            kham ? "Đã xác minh — tiền thuốc đã thu." : "Đã xác minh — tiền thuốc đã thu, lượt bán lẻ đã tự đóng.",
           )
         }
         onDoi={(cau?: string) => {
@@ -329,7 +334,7 @@ export default function BanLeThu({ visitId }: { visitId: string }) {
           router.refresh();
         }}
       />
-      {doc.lan_da_thu ? (
+      {doc.lan_da_thu && !kham ? (
         <div className="border-t border-line px-4 py-3">
           <NutHoanTac
             cycleId={doc.lan_da_thu}

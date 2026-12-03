@@ -16,8 +16,9 @@
 // Mỗi thuốc có ĐƠN GIÁ + THÀNH TIỀN do máy chủ trả (`don_gia`, `thanh_tien` — cùng
 // hàm với hoá đơn); ĐVT là CHỮ khi kho có ĐVT (đơn vị mẹ, chưa khai mẹ thì gốc).
 //
-// CHỈ KÊ THUỐC CÓ LÔ Ở QUẦY / KHO (Tuyền 30/11): không còn dòng gõ tự do — máy chủ từ
-// chối thuốc hết hàng / tên lạ (422), câu lỗi hiện ở nơi gọi lưu đơn.
+// Không còn dòng gõ tự do (30/11): máy chủ từ chối tên lạ (422). BÀN KHÁM KÊ ĐƯỢC
+// THUỐC HẾT HÀNG (Tuyền 03/12): ô chọn hiện mọi thuốc danh mục, thuốc hết ở cả kho
+// lẫn quầy mang chip cảnh báo. Quầy (`chonDonViLuon`) vẫn chỉ hiện thuốc có hàng.
 
 import { useMemo, useState } from "react";
 
@@ -25,6 +26,7 @@ import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import { INPUT } from "../../form-ui";
 import ODonVi from "../../ODonVi";
+import ChipHetKhoQuay from "./ChipHetKhoQuay";
 import { useTinhCachDung } from "./useTinhCachDung";
 import KyKinh, { type Kinh, type Moc } from "./KyKinh";
 import { dongKetQua, type CachDungCT } from "@/lib/cach-dung";
@@ -77,10 +79,13 @@ export default function DonThuocPhieu({
 }) {
   const [tu, setTu] = useState(tuKhoaDau ?? "");
   const [moDanhMuc, setMoDanhMuc] = useState(!!tuKhoaDau);
-  // Ô chọn chỉ có thuốc đang có hàng ở kho / quầy của cơ sở (Tuyền 26/11); máy chủ
-  // chặn thêm lúc lưu (30/11).
-  const coHang = useMemo(() => mauThuoc.filter((m) => m.con_hang), [mauThuoc]);
-  const loc = useMemo(() => locMauThuoc(coHang, tu), [coHang, tu]);
+  // Quầy: ô chọn chỉ có thuốc đang có hàng (máy chủ chặn thêm lúc lưu). Bàn khám:
+  // mọi thuốc, còn hàng xếp trước (máy chủ đã xếp).
+  const chon = useMemo(
+    () => (chonDonViLuon ? mauThuoc.filter((m) => m.con_hang) : mauThuoc),
+    [mauThuoc, chonDonViLuon],
+  );
+  const loc = useMemo(() => locMauThuoc(chon, tu), [chon, tu]);
   const chiDoc = !onDoi;
 
   const sua = (i: number, ma: keyof DongThuoc, v: string | CachDungCT | null) =>
@@ -135,7 +140,7 @@ export default function DonThuocPhieu({
               aria-expanded={moDanhMuc}
               onClick={() => setMoDanhMuc(!moDanhMuc)}
             >
-              Thuốc có ở kho / quầy ({coHang.length})
+              {chonDonViLuon ? "Thuốc có ở kho / quầy" : "Danh mục thuốc"} ({chon.length})
             </Button>
           </div>
           {moDanhMuc ? (
@@ -169,6 +174,8 @@ export default function DonThuocPhieu({
                           : "chưa có giá"}
                       </span>
                     </Button>
+                    {/* Dòng riêng dưới tên — chung hàng thì chip đè mất tên ở ô hẹp. */}
+                    <ChipHetKhoQuay het={m.het_ca_kho_quay} />
                   </li>
                 ))}
               </ul>

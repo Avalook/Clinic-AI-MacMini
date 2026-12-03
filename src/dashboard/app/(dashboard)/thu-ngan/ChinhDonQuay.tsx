@@ -24,7 +24,7 @@ import ODonVi from "../ODonVi";
 
 import DongQuaySua from "./DongQuaySua";
 import { LyDoKhoaDong } from "./DongThuocKhoa";
-import { khoaOSo, type KhoaDong } from "@/lib/dong-thuoc-khoa";
+import { CAU_HET_HANG, khoaOSo, type KhoaDong } from "@/lib/dong-thuoc-khoa";
 import GoDongLech from "./GoDongLech";
 import { useSoLuongTuLuu } from "./useSoLuongTuLuu";
 
@@ -302,9 +302,9 @@ export default function ChinhDonQuay({
                 <input
                   type="checkbox"
                   className="size-4 accent-brand-600"
-                  checked={d.mua}
+                  checked={d.mua && !khoa[d.id]?.hetHang}
                   disabled={dang || d.da_chot}
-                  onChange={(e) => void chon(d, e.target.checked)}
+                  onChange={(e) => (e.target.checked && khoa[d.id]?.hetHang ? setLoiTaiCho(CAU_HET_HANG) : void chon(d, e.target.checked))}
                   aria-label={`Khách lấy ${d.ten}`}
                 />
                 <span className="min-w-0 flex-1 text-body font-medium text-ink">{d.ten}</span>

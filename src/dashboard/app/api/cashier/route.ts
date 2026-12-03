@@ -92,6 +92,14 @@ export async function GET(request: Request) {
       undefined,
     );
   }
+  // Bản in đơn thuốc CHƯA THU của một lượt (nút "In" cạnh Tạo bill, Tuyền 03/12).
+  if (xem === "don-chua-thu") {
+    const id = url.searchParams.get("id") ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      return NextResponse.json({ error: "Mã lượt không hợp lệ" }, { status: 400 });
+    }
+    return proxyJsonToBackend("GET", `/api/v1/cashier/don-chua-thu/${id}`, undefined);
+  }
   const modes = url.searchParams.get("modes") ?? "dich_vu,thuoc";
   // Thanh ngày (02/10/2026): xem lại một ngày cũ. Chỉ chuyển đúng dạng
   // yyyy-mm-dd; máy chủ quyết khoảng (rác → hôm nay).

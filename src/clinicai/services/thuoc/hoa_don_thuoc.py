@@ -18,6 +18,7 @@ from typing import Any
 
 import asyncpg
 
+from clinicai.api.exceptions import ConflictError
 from clinicai.services.bill_service import (
     _DA_PHU,
     CLINIC,
@@ -28,6 +29,7 @@ from clinicai.services.bill_service import (
 from clinicai.services.don_vi_thuoc import BangDonVi, QuyDoiDong, doc_bang
 from clinicai.services.thuoc.gia_dong import gia_cac_dong
 from clinicai.services.thuoc.het_hang import (
+    HET,
     TonThuoc,
     doc_hang_ban_duoc,
     ly_do_khoa_dong,
@@ -93,6 +95,7 @@ def ghep_thuoc(visit_id: str, don: list[dict[str, Any]]) -> HoaDon:
                 van_de=None,
                 ly_do_khoa=d["ly_do_khoa"],
                 sua_so_mo_khoa=bool(d.get("sua_so_mo_khoa")),
+                het_hang=bool(d.get("het_hang")),
             )
             hd.dong_khoa.append(replace(khoa, thanh_tien=None))
             continue
@@ -151,7 +154,9 @@ async def hoa_don_thuoc_lo(
     tat_ca = [x for v in vids for x in dong[v]]
     khoa = await ly_do_khoa_cac_dong(conn, clinic_id, tat_ca)
     for x in tat_ca:
-        x["ly_do_khoa"], x["sua_so_mo_khoa"] = khoa.get(x["id"], (None, False))
+        x["ly_do_khoa"], x["sua_so_mo_khoa"], x["het_hang"] = khoa.get(
+            x["id"], (None, False, False)
+        )
     return {v: ghep_thuoc(v, dong[v]) for v in vids}
 
 
@@ -163,9 +168,10 @@ def _so_ban(d: Mapping[str, Any]) -> Decimal | None:
 
 async def ly_do_khoa_cac_dong(
     conn: asyncpg.Connection, clinic_id: str, dong: Sequence[Mapping[str, Any]]
-) -> dict[str, tuple[str, bool]]:
-    """{id dòng: (lý do khoá, sửa số mở được)} — dòng CHƯA THU mà quầy + kho không đủ
-    số khách lấy. Cờ thứ hai: `het_hang.sua_so_mo_khoa` ("Chỉ còn N").
+) -> dict[str, tuple[str, bool, bool]]:
+    """{id dòng: (lý do khoá, sửa số mở được, hết hẳn)} — dòng CHƯA THU mà quầy + kho
+    không đủ số khách lấy. Cờ thứ hai: `het_hang.sua_so_mo_khoa` ("Chỉ còn N"). Cờ
+    thứ ba: không còn gì bán được (`het_hang.HET`) — quầy hiện ô tick BỎ (03/12).
 
     Cả danh sách lượt dùng chung vài câu SQL (bảng quầy). Nhiều dòng cùng thuốc trong
     MỘT lượt: dòng trước giữ hàng trước, dòng sau chỉ thấy phần còn lại."""
@@ -199,7 +205,7 @@ async def ly_do_khoa_cac_dong(
         conn, clinic_id, [(co_so.get(d["visit_id"]), d["drug_catalog_id"]) for d in xet]
     )
     bang = await doc_bang(conn, clinic_id, [d["drug_catalog_id"] for d in xet])
-    ra: dict[str, tuple[str, bool]] = {}
+    ra: dict[str, tuple[str, bool, bool]] = {}
     da_lay: dict[tuple[str, str], list[tuple[Decimal, str | None]]] = {}
     for d in xet:
         thuoc = d["drug_catalog_id"]
@@ -213,10 +219,33 @@ async def ly_do_khoa_cac_dong(
         so = _so_ban(d) or Decimal(0)
         ly_do = ly_do_khoa_dong(t, doi, so, truoc)
         if ly_do:
-            ra[d["id"]] = (ly_do, sua_so_mo_khoa(t, doi, so, truoc))
+            ra[d["id"]] = (ly_do, sua_so_mo_khoa(t, doi, so, truoc), ly_do == HET)
         else:
             truoc.append((so, dv))
     return ra
 
 
-__all__ = ["ghep_thuoc", "hoa_don_thuoc_lo", "ly_do_khoa_cac_dong"]
+#: Câu từ chối khi tích lại dòng thuốc đã hết hẳn (màn quầy nói y như vậy).
+CAU_HET_HANG = "Thuốc đã hết hàng — không thu dòng này."
+
+
+async def chan_tich_dong_het_hang(
+    conn: asyncpg.Connection, clinic_id: str, visit_id: str, prescription_id: str
+) -> None:
+    """Quầy vừa tích lại (số mua về NULL, trong giao dịch của người gọi): dòng mà
+    hoá đơn khoá vì HẾT HẲN → 409, giao dịch lùi. Đọc đúng hoá đơn quầy đang thấy —
+    không tính "hết" lần thứ hai."""
+    hd = (await hoa_don_thuoc_lo(conn, clinic_id=clinic_id, visit_ids=[visit_id]))[
+        visit_id
+    ]
+    if any(d.source_id == prescription_id and d.het_hang for d in hd.dong_khoa):
+        raise ConflictError(CAU_HET_HANG)
+
+
+__all__ = [
+    "CAU_HET_HANG",
+    "chan_tich_dong_het_hang",
+    "ghep_thuoc",
+    "hoa_don_thuoc_lo",
+    "ly_do_khoa_cac_dong",
+]

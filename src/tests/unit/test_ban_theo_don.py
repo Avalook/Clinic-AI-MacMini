@@ -132,6 +132,17 @@ def test_dong_can_them_dien_so_con_lai() -> None:
     ]
 
 
+def test_dong_can_them_thuoc_het_hang_bo_qua_kem_ly_do() -> None:
+    """03/12: một thuốc hết ở quầy + kho không làm hỏng cả lần "Bán theo đơn này"
+    — bỏ qua kèm lý do, thuốc còn hàng vẫn thêm."""
+    dong = gom_dong(
+        [_ke("1", "A", D(10), ten_kho="A"), _ke("2", "H", D(3), ten_kho="H")], {}, {}
+    )
+    them, bo_qua = dong_can_them(dong, co_san=set(), het={"H"})
+    assert [t["drug_catalog_id"] for t in them] == ["A"]
+    assert bo_qua == ["“H”: đã hết hàng ở quầy và kho — không thêm."]
+
+
 def test_chuoi_so() -> None:
     assert [chuoi_so(x) for x in (D("10.000"), D("0.000"), D("2.5"), None)] == [
         "10",
