@@ -21,6 +21,7 @@ from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_kho_kiotviet_db import _dong_nhap, _phieu_nhap
 from tests.services.test_tien_thuoc_cp1_db import Quay, _hd, _nhap_lo, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import _dong_da_xac_dinh, _thu
@@ -132,14 +133,7 @@ async def test_bam_ngau_nhien_40_luot_10_buoc(q: Quay, seed: int) -> None:
                     )
                     trace = (*trace, "tra: chưa giao -> giao 1 trước")
                 else:
-                    await svc.khach_tra_thuoc(
-                        identity=q.duoc_si,
-                        dispense_txn_id=xuat,
-                        so_luong=1,
-                        ly_do="Khách trả mô phỏng",
-                        ket_cuc_tien="GIU_LAI",
-                        ly_do_tien="Mô phỏng kho — tiền giữ lại",
-                    )
+                    await tra_thuoc(q.pool, q.duoc_si, xuat, 1)
             elif lenh == "kiem":
                 kq = await kho.kiem_kho(
                     q.pool,

@@ -378,6 +378,7 @@ type LichHenRaw = {
   nhan_luot?: NhanLuot | null;
   /** Giờ thật của lượt (`visit.exam_completed_at`). */
   kham_xong_luc?: string | null;
+  co_phieu_hoan?: boolean;
 };
 
   // Lịch hẹn của các khách đang hiển thị → "lịch đại diện": SẮP TỚI gần nhất,
@@ -971,10 +972,8 @@ type LichHenRaw = {
           const v = visitTheoLich[a.id as string];
           // GIỮ NGUYÊN cả dòng đã hoàn tác (`huy_luc`): "Lịch sử các lần
           // khám" vẽ chúng gạch ngang — bằng chứng "đã ghi rồi rút lại" phải
-          // còn nhìn thấy được (Tuyền 18/08/2026: PR 139 lọc mất từ nguồn, dòng
-          // gạch ngang biến mất hẳn). Hoàn tác chỉ được phép ảnh hưởng phép
-          // ĐẾM — như mốc checkout ngay dưới — không được phép ảnh hưởng
-          // phép KỂ.
+          // còn nhìn thấy được (PR 139 từng lọc mất từ nguồn). Hoàn tác chỉ
+          // ảnh hưởng phép ĐẾM (như mốc checkout dưới), không ảnh hưởng phép KỂ.
           const buoc = (tuongTacByPatient[pid] ?? [])
             .filter((d) => d.appointment_id === a.id)
             .sort((x, y) => mocMs(x.xay_ra_luc) - mocMs(y.xay_ra_luc));
@@ -995,6 +994,7 @@ type LichHenRaw = {
             lich_truoc_id: a.lich_truoc_id ?? null,
             nhan_luot: a.nhan_luot ?? null,
             kham_xong_luc: a.kham_xong_luc ?? null,
+            co_phieu_hoan: a.co_phieu_hoan ?? false,
             // MẤT BÁC SĨ — TÍNH CHO CHÍNH LƯỢT NÀY.
             //
             // Cùng phép tính với `mat_bac_si` của lịch đại diện bên trên, chỉ

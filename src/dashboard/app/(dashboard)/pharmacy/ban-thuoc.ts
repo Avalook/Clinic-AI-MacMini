@@ -64,7 +64,7 @@ export interface LanGiao {
   luc: string;
   da_tra: number;
   con_tra: number;
-  thao_tac: { tra: boolean; hoan_tac_giao: boolean };
+  thao_tac: { hoan_tac_giao: boolean };
 }
 
 /** Lần giao chưa gán lô (chưa trừ kho) của dòng đơn. */

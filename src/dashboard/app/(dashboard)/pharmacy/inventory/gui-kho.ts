@@ -129,7 +129,7 @@ function ketThucGuiLai(
 /** `khoa` = Idempotency-Key (phiếu nhập / kiểm kho bắt buộc): gửi lại cùng khoá
  *  = cùng phiếu, máy chủ không ghi sổ lần hai. */
 export async function guiKho(
-  thaoTac: "luu-thuoc" | "receive" | "adjust" | "discard" | "gan-lo" | "phieu-nhap" | "kiem-kho" | "sua-lo" | "huy-lo-het-han" | "hoan-huy-lo" | "so-ngay-canh-bao" | "gan-ma-vach" | "go-ma-vach" | "chuyen-kho" | "hoan-tac-chuyen-kho" | "tach-kho-quay" | "xu-ly-thuoc-tra" | "huy-cho-gan-lo" | "hoan-tac-kiem-kho" | "sua-so-kiem-ke" | "doi-ten-goc" | "hoan-tac-doi-ten-goc",
+  thaoTac: "luu-thuoc" | "receive" | "adjust" | "discard" | "gan-lo" | "phieu-nhap" | "kiem-kho" | "sua-lo" | "huy-lo-het-han" | "hoan-huy-lo" | "so-ngay-canh-bao" | "gan-ma-vach" | "go-ma-vach" | "chuyen-kho" | "hoan-tac-chuyen-kho" | "tach-kho-quay" |"huy-cho-gan-lo" | "hoan-tac-kiem-kho" | "sua-so-kiem-ke" | "doi-ten-goc" | "hoan-tac-doi-ten-goc" | "khach-tra-xem-truoc" | "khach-tra-ghi" | "khach-tra-hoan-tac",
   duLieu: Record<string, unknown>,
   khoa?: string,
 ): Promise<KetQuaKho> {
@@ -181,7 +181,7 @@ export async function guiKho(
 
 /** Đọc một đường GET của proxy `/api/pharmacy/[action]` (quét mã, dữ liệu tem). */
 export async function docKho<T>(
-  thaoTac: "tra-ma" | "tem-lo" | "quy-doi",
+  thaoTac: "tra-ma" | "tem-lo" | "quy-doi" | `khach-tra-${"tim" | "don" | "phieu" | "phieu-in" | "phieu-cua-khach"}`,
   thamSo: Record<string, string>,
 ): Promise<{ ok: true; data: T } | { ok: false; loi: string }> {
   try {

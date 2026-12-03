@@ -35,7 +35,6 @@ interface TongDonVi {
   o_kho: number;
   o_quay: number;
   cho_gan_lo: number;
-  cho_kiem: number;
   da_huy: number;
 }
 
@@ -45,7 +44,6 @@ interface DongLo {
   don_vi: string | null;
   o_kho: number;
   o_quay: number;
-  cho_kiem: number;
   da_huy: number;
   het_han: boolean;
 }
@@ -119,7 +117,6 @@ function DangODau({
   onChonLo: (lo: string) => void;
 }) {
   const coChoGan = ds.tong.some((t) => Number(t.cho_gan_lo) > 0);
-  const coChoKiem = ds.tong.some((t) => Number(t.cho_kiem) > 0);
   const keAm = ds.tong.some((t) => Number(t.tren_ke) < 0);
   return (
     <section aria-label="Đang ở đâu" className="flex flex-col gap-2">
@@ -135,7 +132,6 @@ function DangODau({
             <OSo nhan="Ở quầy" gia={t.o_quay} donVi={t.don_vi} />
             <OSo nhan="Đã giao, chờ gán lô" gia={t.cho_gan_lo} donVi={t.don_vi} />
             <OSo nhan="Trên kệ thật" gia={t.tren_ke} donVi={t.don_vi} />
-            <OSo nhan="Khách trả, chờ kiểm" gia={t.cho_kiem} donVi={t.don_vi} />
             <OSo nhan="Đã huỷ từ trước tới nay" gia={t.da_huy} donVi={t.don_vi} />
           </dl>
         </div>
@@ -151,11 +147,6 @@ function DangODau({
           Trên kệ thật là số âm: đã giao nhiều hơn số đã nhập vào máy, cần nhập lô rồi gán.
         </p>
       ) : null}
-      {coChoKiem ? (
-        <p className="text-meta text-ink-muted">
-          Khách trả, chờ kiểm: đã nằm trong số ở quầy, nhưng chưa bán lại được.
-        </p>
-      ) : null}
       {ds.lo.length > 0 ? (
         <div className={`${TBL_WRAP} overflow-x-auto`}>
           <table className="w-full min-w-xl text-left text-body">
@@ -165,7 +156,6 @@ function DangODau({
                 <th className="px-3 py-2">Hạn dùng</th>
                 <th className="px-3 py-2 text-right">Ở kho</th>
                 <th className="px-3 py-2 text-right">Ở quầy</th>
-                <th className="px-3 py-2 text-right">Chờ kiểm</th>
                 <th className="px-3 py-2 text-right">Đã huỷ</th>
               </tr>
             </thead>
@@ -189,7 +179,6 @@ function DangODau({
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink">{so(l.o_kho, l.don_vi)}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink">{so(l.o_quay, l.don_vi)}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink-muted">{so(l.cho_kiem, l.don_vi)}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink-muted">{so(l.da_huy, l.don_vi)}</td>
                 </tr>
               ))}

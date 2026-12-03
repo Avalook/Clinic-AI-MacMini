@@ -1,9 +1,10 @@
-"""Đường HTTP của hai việc mới (17/10/2026): quyền, mã lỗi, rác → 4xx rõ (không 500).
+"""Đường HTTP của việc quy đổi đơn vị (17/10/2026): rác → 4xx rõ (không 500).
 
     scripts/test-nhanh.sh src/tests/services/test_http_quy_doi_va_thuoc_tra_db.py
 
-Service đã có test riêng; ở đây canh LỚP NGOÀI: người không có quyền kho bị 403 và không
-đổi gì; thân rác → 422; lần trả không tồn tại → 404; quyết hai lần → 409.
+Ba test cũ về cửa "thuốc trả chờ kiểm" / "xử lý thuốc trả" đã xoá 03/12/2026 cùng cửa
+đó (khách trả thuốc đổi sang phiếu HOAN, thuốc bán lại ngay). Tệp còn giữ test quy đổi
+và các hàm dựng người dùng mà test khác import.
 """
 
 # ruff: noqa: F811 — fixture q được import.
@@ -23,8 +24,7 @@ from clinicai.core.database import get_db_pool
 from clinicai.main import app
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import Quay, q  # noqa: F401
-from tests.services.test_tien_thuoc_cp3_db import _kd, _ton
-from tests.services.test_tien_thuoc_cp5_db import _da_thu_giao, _tra, _xuat
+from tests.services.test_tien_thuoc_cp5_db import _da_thu_giao
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -90,177 +90,8 @@ def _bo_ghi_de() -> None:
     app.dependency_overrides.pop(get_current_identity, None)
 
 
-async def _lan_tra(q: Quay, so: int = 3) -> tuple[str, str]:
-    rx, lo, _ = await _da_thu_giao(q, 5)
-    await _tra(q, await _xuat(q, rx), so)
-    tra = await q.pool.fetchval(
-        "SELECT id::text FROM drug_return WHERE prescription_id = $1::uuid", rx
-    )
-    return str(tra), lo
-
-
-async def test_nguoi_khong_quyen_bi_403_va_khong_doi_gi(q: Quay) -> None:
-    tra, lo = await _lan_tra(q)
-    ton, kd = await _ton(q, lo), await _kd(q, lo)
-    thuoc = await q.pool.fetchval(
-        "SELECT drug_catalog_id::text FROM drug_batch WHERE id = $1::uuid", lo
-    )
-    try:
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
-        ) as c:
-            _dat_nguoi(q.pool, await _khong_quyen(q.pool))
-            r = await c.get(f"{API}/thuoc-tra-cho-kiem")
-            assert r.status_code == 403
-            r = await c.get(f"{API}/quy-doi", params={"drug_catalog_id": thuoc})
-            assert r.status_code == 403
-            r = await c.post(
-                f"{API}/xu-ly-thuoc-tra",
-                json={"drug_return_id": tra, "quyet_dinh": "BAN_LAI"},
-            )
-            assert r.status_code == 403
-            r = await c.post(
-                f"{API}/receive",
-                json={
-                    "drug_catalog_id": thuoc,
-                    "so_luong": 1,
-                    "batch_code": "KHONG-QUYEN",
-                    "unit": "hộp",
-                    "he_so": "10",
-                },
-            )
-            assert r.status_code == 403
-    finally:
-        _bo_ghi_de()
-    assert (await _ton(q, lo), await _kd(q, lo)) == (ton, kd)
-    assert (
-        await q.pool.fetchval(
-            "SELECT disposition FROM drug_return WHERE id=$1::uuid", tra
-        )
-        is None
-    )
-    assert (
-        await q.pool.fetchval(
-            "SELECT count(*) FROM drug_batch WHERE batch_code = 'KHONG-QUYEN'"
-        )
-        == 0
-    )
-
-
-async def test_nguoi_chi_xem_doc_duoc_nhung_lenh_ghi_bi_403(q: Quay) -> None:
-    tra, lo = await _lan_tra(q)
-    ton, kd = await _ton(q, lo), await _kd(q, lo)
-    thuoc = await q.pool.fetchval(
-        "SELECT drug_catalog_id::text FROM drug_batch WHERE id = $1::uuid", lo
-    )
-    try:
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
-        ) as c:
-            _dat_nguoi(q.pool, await _chi_xem_kho(q.pool, q.duoc_si.location_id))
-            ds = await c.get(f"{API}/thuoc-tra-cho-kiem")
-            assert ds.status_code == 200
-            assert tra in [d["id"] for d in ds.json()["dong"]]
-            r = await c.get(f"{API}/quy-doi", params={"drug_catalog_id": thuoc})
-            assert r.status_code == 200
-            for lenh in ("BAN_LAI", "HUY"):
-                r = await c.post(
-                    f"{API}/xu-ly-thuoc-tra",
-                    json={
-                        "drug_return_id": tra,
-                        "quyet_dinh": lenh,
-                        "ly_do": "Hỏng nắp",
-                    },
-                )
-                assert r.status_code == 403, lenh
-            r = await c.post(
-                f"{API}/receive",
-                json={
-                    "drug_catalog_id": thuoc,
-                    "so_luong": 1,
-                    "batch_code": "CHI-XEM",
-                    "unit": "viên",
-                },
-            )
-            assert r.status_code == 403
-    finally:
-        _bo_ghi_de()
-    assert (await _ton(q, lo), await _kd(q, lo)) == (ton, kd)
-    assert (
-        await q.pool.fetchval(
-            "SELECT disposition FROM drug_return WHERE id=$1::uuid", tra
-        )
-        is None
-    )
-    assert (
-        await q.pool.fetchval(
-            "SELECT count(*) FROM drug_batch WHERE batch_code='CHI-XEM'"
-        )
-        == 0
-    )
-
-
-async def test_quyet_dinh_qua_http_thanh_cong_thieu_ly_do_rac_va_lan_hai(
-    q: Quay,
-) -> None:
-    tra, lo = await _lan_tra(q)
-    ton0, kd0 = await _ton(q, lo), await _kd(q, lo)
-    try:
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
-        ) as c:
-            _dat_nguoi(q.pool, q.duoc_si)
-            ds = await c.get(f"{API}/thuoc-tra-cho-kiem")
-            assert ds.status_code == 200
-            assert tra in [d["id"] for d in ds.json()["dong"]]
-            # Thân rác → 4xx rõ, không 500.
-            for rac in (
-                {},
-                {"drug_return_id": "khong-phai-uuid", "quyet_dinh": "HUY"},
-                {"drug_return_id": tra, "ly_do": "x" * 501},
-            ):
-                r = await c.post(f"{API}/xu-ly-thuoc-tra", json=rac)
-                assert r.status_code == 422, rac
-            # Thiếu / sai quyết định → câu tiếng Việt.
-            for quyet in (None, "RESTOCK", ""):
-                r = await c.post(
-                    f"{API}/xu-ly-thuoc-tra",
-                    json={"drug_return_id": tra, "quyet_dinh": quyet},
-                )
-                assert r.status_code == 422, quyet
-                assert "nhập lại bán được" in r.json()["message"]
-            # Huỷ thiếu lý do.
-            r = await c.post(
-                f"{API}/xu-ly-thuoc-tra",
-                json={"drug_return_id": tra, "quyet_dinh": "HUY", "ly_do": "ab"},
-            )
-            assert r.status_code == 422 and "ghi lý do" in r.json()["message"]
-            # Lần trả không tồn tại → 404.
-            r = await c.post(
-                f"{API}/xu-ly-thuoc-tra",
-                json={"drug_return_id": str(uuid.uuid4()), "quyet_dinh": "BAN_LAI"},
-            )
-            assert r.status_code == 404
-            assert (await _ton(q, lo), await _kd(q, lo)) == (ton0, kd0)  # chưa đổi gì
-            # Thành công, rồi quyết lần hai → 409.
-            ok = await c.post(
-                f"{API}/xu-ly-thuoc-tra",
-                json={"drug_return_id": tra, "quyet_dinh": "BAN_LAI"},
-            )
-            assert ok.status_code == 200 and ok.json()["quyet_dinh"] == "BAN_LAI"
-            assert (await _ton(q, lo), await _kd(q, lo)) == (ton0, kd0 + 3)
-            lai = await c.post(
-                f"{API}/xu-ly-thuoc-tra",
-                json={"drug_return_id": tra, "quyet_dinh": "HUY", "ly_do": "Đổi ý nhé"},
-            )
-            assert lai.status_code == 409
-            assert (await _ton(q, lo), await _kd(q, lo)) == (ton0, kd0 + 3)
-    finally:
-        _bo_ghi_de()
-
-
 async def test_xem_truoc_quy_doi_qua_http_rac_khong_500(q: Quay) -> None:
-    _, lo = await _lan_tra(q)
+    _, lo, _ = await _da_thu_giao(q, 5)
     thuoc = await q.pool.fetchval(
         "SELECT drug_catalog_id::text FROM drug_batch WHERE id = $1::uuid", lo
     )

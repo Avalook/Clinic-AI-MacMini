@@ -74,7 +74,10 @@ export default function ThanhLuotKham({
   // kèm ảnh (`/print/ket-qua-luot`) · HOÁ ĐƠN THUỐC (`/print/hoa-don-thuoc`, khổ
   // 80mm). Mở tab NGAY lúc bấm (trình duyệt chặn cửa sổ mở sau một vòng mạng),
   // rồi mới hỏi máy chủ mã lượt khám.
-  async function moIn(appointmentId: string, trang: "phieu-kham" | "ket-qua-luot" | "hoa-don-thuoc") {
+  async function moIn(
+    appointmentId: string,
+    trang: "phieu-kham" | "ket-qua-luot" | "hoa-don-thuoc" | "phieu-hoan-thuoc",
+  ) {
     setLoiIn(null);
     const tab = window.open("", "_blank");
     const r = await fetch(`/api/cskh/ho-so-kham/${appointmentId}`, { cache: "no-store" })
@@ -86,7 +89,8 @@ export default function ThanhLuotKham({
       setLoiIn("Lượt này chưa có hồ sơ khám để in.");
       return;
     }
-    const duong = `/print/${trang}/${vid}`;
+    const duong =
+      trang === "phieu-hoan-thuoc" ? `/print/phieu-hoan-thuoc?luot=${vid}` : `/print/${trang}/${vid}`;
     // Trình duyệt chặn mở tab → mở ở đây (bấm Quay lại để về màn CSKH).
     if (tab) tab.location.href = duong;
     else window.location.assign(duong);
@@ -172,6 +176,17 @@ export default function ThanhLuotKham({
               {nhan}
             </button>
           ))}
+          {/* Chỉ lượt có khách trả thuốc (cờ máy chủ tính, phiếu chưa hoàn tác). */}
+          {luotChon.co_phieu_hoan ? (
+            <button
+              type="button"
+              onClick={() => void moIn(luotChon.id, "phieu-hoan-thuoc")}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-sm font-semibold text-brand-700 ring-1 ring-inset ring-brand-300 hover:bg-brand-50"
+            >
+              <FileText className="size-4" aria-hidden="true" />
+              Phiếu hoàn thuốc
+            </button>
+          ) : null}
           {/* Theo KHÁCH, không theo lượt đang chọn: 3 lượt khám gần nhất đã
               hoàn tất (máy chủ chọn, 30/10/2026). */}
           {clinicPatientId ? (

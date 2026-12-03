@@ -35,6 +35,7 @@ from clinicai.services import kho_thuoc_service as kho
 from clinicai.services import ma_vach_service as mv
 from clinicai.services.pharmacy_service import LY_DO_LAY_TU_KHO, PharmacyService
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import Quay, _nhap_lo, q  # noqa: F401
@@ -387,14 +388,7 @@ async def test_khach_tra_thuoc_ve_quay_khong_ve_kho(co: Co) -> None:
         " AND txn_type = 'DISPENSE'",
         rx,
     )
-    await svc.khach_tra_thuoc(
-        identity=co.ds,
-        dispense_txn_id=txn,
-        so_luong=2,
-        ly_do="Khách trả",
-        ket_cuc_tien="GIU_LAI",
-        ly_do_tien="Kho/quầy — tiền giữ lại",
-    )
+    await tra_thuoc(co.q.pool, co.ds, txn, 2, noi_ve="QUAY")
     assert await _ton_noi(co, drug) == {"KHO": Decimal(5), "QUAY": Decimal(4)}
 
 
@@ -636,11 +630,12 @@ async def test_bam_ngau_nhien_kho_quay_40_luot_10_buoc(co: Co, seed: int) -> Non
                         rx,
                     )
                     if txn:
-                        await svc.khach_tra_thuoc(
-                            identity=co.ds,
-                            dispense_txn_id=txn,
-                            so_luong=1,
-                            ly_do="Khách trả mô phỏng",
+                        await tra_thuoc(
+                            pool,
+                            co.ds,
+                            txn,
+                            1,
+                            noi_ve=rng.choice(["QUAY", "KHO"]),
                         )
                 elif lenh == "huy":
                     ds = await hang_co_ton("KHO") + await hang_co_ton("QUAY")

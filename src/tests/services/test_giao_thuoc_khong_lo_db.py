@@ -20,6 +20,7 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.services import ban_thuoc_service as bt
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_tien_thuoc_cp1_db import Quay, _hd, _nhap_lo, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import (
     _chon,
@@ -284,34 +285,7 @@ async def test_kha_dung_khong_cong_lan_don_vi_va_cho_phep_lo_thieu_nhap(
     assert await _kha_dung(q, hop) == (20, 0)
 
 
-async def test_doi_chieu_khong_dung_hang_khach_tra_cho_kiem(q: Quay) -> None:
-    from tests.services.test_tien_thuoc_cp5_db import _tra, _xuat
-
-    rx, drug = await _dong_da_xac_dinh(q, 10)
-    await _thu_roi_het(q, drug)
-    await _no(q, rx, 8)  # nợ cũ chờ gán lô
-    lo = await _nhap_lo(q, drug, 8)
-    svc = PharmacyService(q.pool)
-    dong = next(d for d in await _cho(q) if d["prescription_id"] == rx)
-    await svc.gan_lo_da_giao(identity=q.duoc_si, dong_id=dong["id"], drug_batch_id=lo)
-    await _tra(q, await _xuat(q, rx), 8)
-    assert await _ton(q, lo) == 8
-    assert await _kha_dung(q, lo) == (0, 0)
-    # Hàng trả chờ kiểm không bán lại: giao tiếp 2 bị từ chối, không ghi nợ mới.
-    with pytest.raises(ConflictError, match="Hết ở quầy và kho"):
-        await _giao_khong_lo(q, rx, 2)
-    await _no(q, rx, 2)  # nợ cũ khác của cùng dòng
-    dong = next(d for d in await _cho(q) if d["prescription_id"] == rx)
-    assert not dong["lo_gan_duoc"], "hàng trả chờ kiểm không được gợi ý"
-    with pytest.raises(ValidationError):
-        await svc.gan_lo_da_giao(
-            identity=q.duoc_si, dong_id=dong["id"], drug_batch_id=lo
-        )
-    assert await _ton(q, lo) == 8
-    assert await _kha_dung(q, lo) == (-2, 2)
-
-
-async def test_khach_tra_lo_kho_hoan_tien_va_cach_ly(q: Quay) -> None:
+async def test_khach_tra_lo_kho_ve_dung_lo_va_ban_lai_ngay(q: Quay) -> None:
     from tests.services.test_tien_thuoc_cp5_db import _xuat
 
     rx, drug = await _dong_da_xac_dinh(q, 8)
@@ -323,32 +297,19 @@ async def test_khach_tra_lo_kho_hoan_tien_va_cach_ly(q: Quay) -> None:
     svc = PharmacyService(q.pool)
     dong = next(d for d in await _cho(q) if d["prescription_id"] == rx)
     await svc.gan_lo_da_giao(identity=q.duoc_si, dong_id=dong["id"], drug_batch_id=lo)
-    kq = await svc.khach_tra_thuoc(
-        identity=q.duoc_si,
-        dispense_txn_id=await _xuat(q, rx),
-        so_luong=3,
-        ly_do="Khách trả ba viên",
-        ket_cuc_tien="HOAN",
-        hinh_thuc="CASH",
-    )
-    assert kq["hoan"]["refund_id"]
+    kq = await tra_thuoc(q.pool, q.duoc_si, await _xuat(q, rx), 3)
+    assert kq["tong_tien"] == 15000
     assert await _ton(q, lo) == 25
-    assert await _kha_dung(q, lo) == (22, 0), "hàng trả chờ kiểm không bán lại"
+    # 03/12: thuốc trả bán lại ngay (trước đây chờ kiểm nên khả dụng giữ 22).
+    assert await _kha_dung(q, lo) == (25, 0)
     async with q.pool.acquire() as conn:
         r = await conn.fetchrow(
-            "SELECT disposition, returned_qty, refund_id::text FROM drug_return"
-            " WHERE id=$1::uuid",
-            kq["drug_return_id"],
+            "SELECT disposition, returned_qty FROM drug_return"
+            " WHERE phieu_kho_id=$1::uuid",
+            kq["id"],
         )
-        assert r["disposition"] is None
+        assert r["disposition"] == "BAN_LAI"
         assert float(r["returned_qty"]) == 3
-        assert r["refund_id"] == kq["hoan"]["refund_id"]
-        tien = await conn.fetchrow(
-            "SELECT amount, status FROM payment_refund WHERE refund_id=$1::uuid",
-            r["refund_id"],
-        )
-        assert float(tien["amount"]) == 15000
-        assert tien["status"] == "COMPLETED"
 
 
 async def test_nhan_tra_vao_kho_khong_co_ho_so_tra_bi_chan(q: Quay) -> None:

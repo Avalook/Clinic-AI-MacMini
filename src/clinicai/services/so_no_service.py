@@ -72,7 +72,6 @@ LOAI_THEO_SU_KIEN: dict[str, str] = {
     "visit.exam_service_changed": "DOI_CHI_DINH",
     "medicine.dispensed": "DOI_CHI_DINH",
     "medicine.dispense_undone": "DOI_CHI_DINH",
-    "medicine.returned": "TRA_THUOC",
     "prescription.saved": "DOI_CHI_DINH",
 }
 
@@ -159,6 +158,7 @@ SELECT d.ten, d.don_gia,
                        FROM public.drug_return t
                       WHERE t.clinic_id = $1::uuid
                         AND t.prescription_id = p.id
+                        AND t.phieu_kho_id IS NULL  -- phiếu HT: sổ riêng
                         -- Lần trả của lần thu đã hoàn tác không thuộc lần thu này.
                         AND t.returned_at >= d.luc_thu), 0) AS con
   FROM dong d
@@ -449,7 +449,6 @@ NHAN_LOAI: dict[str, str] = {
     "HUY_PHIEU": "Huỷ phiếu sau khi khách về",
     "HOAN_TIEN": "Hoàn tiền",
     "DOI_CHI_DINH": "Dịch vụ / thuốc đổi sau khi khách về",
-    "TRA_THUOC": "Khách trả thuốc",
     "DOI_CHIEU": "Máy đối chiếu phát hiện",
 }
 

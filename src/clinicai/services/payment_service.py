@@ -1724,10 +1724,8 @@ class PaymentService:
                               WHERE g.clinic_id = c.clinic_id
                                 AND p.visit_id = c.visit_id AND c.kind = 'thuoc'
                                 AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL), 0)
-                   + coalesce((SELECT sum(-t.quantity - coalesce((
-                                   SELECT sum(x.returned_qty) FROM drug_return x
-                                    WHERE x.clinic_id = t.clinic_id
-                                      AND x.original_dispense_txn_id = t.id), 0))
+                   + coalesce((SELECT sum(-t.quantity
+                                   - public.so_da_tra(t.clinic_id, t.id))
                                  FROM inventory_txn t
                                  JOIN prescription p
                                    ON p.id = t.ref_id AND p.clinic_id = t.clinic_id

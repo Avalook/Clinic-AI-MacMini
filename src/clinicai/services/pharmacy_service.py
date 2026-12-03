@@ -46,7 +46,7 @@ from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationErro
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import hom_nay_vn, now_vn
 from clinicai.core.tran import canh_bao_neu_day
-from clinicai.events.catalogue import ThuocDaGiao, ThuocKhachTra
+from clinicai.events.catalogue import ThuocDaGiao
 from clinicai.events.emit import emit_event, nguoi
 from clinicai.services.don_vi_thuoc import (
     SAU_SO_LE,
@@ -97,10 +97,6 @@ NHAP = "RECEIVE"
 CAP = "DISPENSE"
 DIEU_CHINH = "ADJUST"
 HUY = "DISCARD"
-# CP5: thuốc khách trả đã quay lại quầy — vật lý tăng, CHƯA bán lại được.
-TRA_NHAN = "RETURN_RECEIVED"
-#: Kết cục TIỀN của một lần khách trả thuốc (G4d · R3, Tuyền chốt E 14/10).
-KET_CUC_TIEN = frozenset({"HOAN", "DOI", "GIU_LAI"})
 
 
 #: Số lớn nhất một ô số lượng / giá nhận. Cột Postgres là numeric(12,3) / (12,0):
@@ -2211,205 +2207,6 @@ class PharmacyService:
                 )
         return {"ok": True, "da_huy": so(tong)}
 
-    async def khach_tra_thuoc(
-        self,
-        *,
-        identity: StaffIdentity,
-        dispense_txn_id: str,
-        so_luong: Any,
-        ly_do: str,
-        ket_cuc_tien: object = None,
-        hinh_thuc: object = None,
-        ly_do_tien: object = None,
-    ) -> dict[str, Any]:
-        """Ghi nhận thuốc KHÁCH ĐÃ NHẬN rồi mang trả lại quầy.
-
-        Thuốc: "thuốc vật lý đã quay lại" — KHÔNG phải quyết định bán lại / huỷ /
-        cách ly (HOLD J1/J2). Trỏ đúng DISPENSE gốc; lô trả = lô đã xuất; tổng
-        trả không vượt số đã xuất (DB kiểm). Tồn vật lý tăng (`RETURN_RECEIVED`),
-        nhưng phần trả chưa có quyết định xử lý không vào lượng có thể bán.
-
-        TIỀN (G4d · R3 — Tuyền chốt E 14/10): BẮT chọn ``ket_cuc_tien``:
-          * ``HOAN`` — tạo khoản hoàn đúng phần trả (lệnh hoàn hiện có: máy tính
-            tiền = số lượng × đơn giá ảnh chụp), mặc định theo hình thức HIỆU LỰC
-            của lần thu gốc, ``hinh_thuc`` đổi được;
-          * ``DOI`` — đổi thuốc khác: tiền phần trả cũng hoàn ra (lý do "Đổi
-            thuốc"); đơn mới thu như thường — chênh lệch ra ở quầy;
-          * ``GIU_LAI`` — khách để lại tiền, bắt ghi ``ly_do_tien``: vẫn là nợ
-            khách (sổ PHAI_TRA) tới khi hoàn / dùng.
-        Trước đây lệnh không đụng tiền — hàng về kho, tiền không ra, không màn
-        nào báo. Cùng một giao dịch với lần trả: hoàn không được thì không trả.
-        """
-        luong = _so(so_luong, ten="Số lượng trả")
-        ly = (ly_do or "").strip()
-        if len(ly) < 3:
-            raise ValidationError("Ghi lý do khách trả thuốc (tối thiểu 3 ký tự).")
-        if ket_cuc_tien not in KET_CUC_TIEN:
-            raise ValidationError(
-                "Chọn tiền của phần trả: hoàn tiền, đổi thuốc khác, hoặc giữ lại."
-            )
-        ly_tien = ly_do_tien.strip() if isinstance(ly_do_tien, str) else ""
-        if ket_cuc_tien == "GIU_LAI" and len(ly_tien) < 3:
-            raise ValidationError("Giữ lại tiền thì ghi lý do (tối thiểu 3 ký tự).")
-        async with self._pool.acquire() as conn:
-            async with conn.transaction():
-                xuat = await conn.fetchrow(
-                    """
-                    SELECT id::text, ref_id::text AS prescription_id,
-                           drug_batch_id::text, allocation_id::text,
-                           -quantity AS da_xuat
-                      FROM public.inventory_txn
-                     WHERE id = $1::uuid AND clinic_id = $2::uuid
-                       AND txn_type = 'DISPENSE' AND ref_type = 'prescription'
-                    """,
-                    dispense_txn_id,
-                    identity.clinic_id,
-                )
-                if xuat is None:
-                    raise NotFoundError("Không tìm thấy lần giao thuốc gốc này.")
-                don = await self._khoa_theo_luot(
-                    conn, identity, xuat["prescription_id"], cho_lich_su=True
-                )
-                await khoa_lo(
-                    conn, clinic_id=identity.clinic_id, lo_ids=[xuat["drug_batch_id"]]
-                )
-                if await conn.fetchval(
-                    "SELECT 1 FROM public.inventory_txn WHERE clinic_id = $1::uuid"
-                    " AND txn_type = 'DISPENSE_REVERSAL'"
-                    " AND reverses_txn_id = $2::uuid",
-                    identity.clinic_id,
-                    dispense_txn_id,
-                ):
-                    raise ConflictError(
-                        "Lần giao này đã hoàn tác — thuốc đã về quầy, không ghi "
-                        "khách trả được."
-                    )
-                da_tra = Decimal(
-                    str(
-                        await conn.fetchval(
-                            "SELECT coalesce(sum(returned_qty), 0)"
-                            " FROM public.drug_return WHERE clinic_id = $1::uuid"
-                            " AND original_dispense_txn_id = $2::uuid",
-                            identity.clinic_id,
-                            dispense_txn_id,
-                        )
-                    )
-                )
-                con = Decimal(str(xuat["da_xuat"])) - da_tra
-                if luong > con:
-                    raise ValidationError(
-                        f"Lần giao này xuất {so(Decimal(str(xuat['da_xuat'])))}, "
-                        f"đã trả {so(da_tra)} — chỉ còn trả được {so(con)}."
-                    )
-                # Trả theo đơn vị LÔ, tiền và sổ nợ theo đơn vị ĐÃ BÁN.
-                don_vi_lo = await conn.fetchval(
-                    "SELECT unit FROM public.drug_batch"
-                    " WHERE id = $1::uuid AND clinic_id = $2::uuid",
-                    xuat["drug_batch_id"],
-                    identity.clinic_id,
-                )
-                so_ban = await _phan_tra_theo_don_vi_ban(
-                    conn, identity, don, xuat["prescription_id"], luong, don_vi_lo
-                )
-                hoan = (
-                    await _hoan_phan_tra(
-                        conn,
-                        identity=identity,
-                        prescription_id=xuat["prescription_id"],
-                        so_luong=so_ban if so_ban is not None else luong,
-                        hinh_thuc=hinh_thuc,
-                        ly_do=(
-                            f"Đổi thuốc: {ly}"
-                            if ket_cuc_tien == "DOI"
-                            else f"Khách trả thuốc: {ly}"
-                        ),
-                    )
-                    if ket_cuc_tien in ("HOAN", "DOI")
-                    else None
-                )
-                tra_id = await conn.fetchval(
-                    """
-                    INSERT INTO public.drug_return
-                        (clinic_id, visit_id, prescription_id,
-                         original_dispense_txn_id, allocation_id, drug_batch_id,
-                         returned_qty, reason, returned_by,
-                         ket_cuc_tien, ly_do_tien, refund_id, so_luong_ban)
-                    VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-                            $7, $8, $9::uuid, $10, $11, $12::uuid, $13)
-                    RETURNING id::text
-                    """,
-                    identity.clinic_id,
-                    don["visit_id"],
-                    xuat["prescription_id"],
-                    dispense_txn_id,
-                    xuat["allocation_id"],
-                    xuat["drug_batch_id"],
-                    luong,
-                    ly,
-                    identity.staff_id,
-                    ket_cuc_tien,
-                    ly_tien if ket_cuc_tien == "GIU_LAI" else None,
-                    hoan["refund_id"] if hoan else None,
-                    so_ban,
-                )
-                await self._ghi_so(
-                    conn,
-                    identity=identity,
-                    drug_batch_id=xuat["drug_batch_id"],
-                    txn_type=TRA_NHAN,
-                    quantity=luong,
-                    reason=ly,
-                    ref_type="drug_return",
-                    ref_id=tra_id,
-                )
-                await _log(
-                    conn,
-                    identity=identity,
-                    event_type="pharmacy.drug_returned",
-                    aggregate_type="prescription",
-                    aggregate_id=xuat["prescription_id"],
-                    payload={
-                        "drug_return_id": tra_id,
-                        "original_dispense_txn_id": dispense_txn_id,
-                        "drug_batch_id": xuat["drug_batch_id"],
-                        "quantity": str(luong),
-                        "ket_cuc_tien": ket_cuc_tien,
-                        "refund_id": hoan["refund_id"] if hoan else None,
-                    },
-                )
-                # Sổ nợ + dòng thời gian nghe (G4d · R3): khách thường trả SAU
-                # check-out — sổ đã ghi xong lần về, vòng đối chiếu chỉ quét 48
-                # giờ. Không có sự kiện này thì "Giữ lại" không bao giờ vào sổ.
-                await emit_event(
-                    conn,
-                    ten="medicine.returned",
-                    clinic_id=identity.clinic_id,
-                    aggregate_id=xuat["prescription_id"],
-                    payload=ThuocKhachTra(
-                        visit_id=str(don["visit_id"]),
-                        prescription_id=xuat["prescription_id"],
-                        drug_return_id=str(tra_id),
-                        so_luong=str(luong),
-                        ket_cuc_tien=str(ket_cuc_tien),
-                        refund_id=str(hoan["refund_id"]) if hoan else None,
-                    ),
-                    boi=nguoi(identity),
-                    correlation_id=str(don["visit_id"]),
-                )
-        ket_qua: dict[str, Any] = {
-            "ok": True,
-            "drug_return_id": tra_id,
-            "ket_cuc_tien": ket_cuc_tien,
-            "hoan": hoan,
-        }
-        if so_ban is not None:
-            ket_qua["tom_tat"] = (
-                f"Khách trả {so(luong)} {don_vi_lo} (≈ {_so_gon(so_ban)} "
-                f"{don['unit']} đã bán)"
-                + (f" — hoàn {_tien_viet(hoan['amount'])}." if hoan else ".")
-            )
-        return ket_qua
-
     async def hoan_tac_giao(
         self, *, identity: StaffIdentity, dispense_txn_id: str, ly_do: object = None
     ) -> dict[str, Any]:
@@ -2623,170 +2420,6 @@ class PharmacyService:
             "so_luong": so_huy,
             "dispensed_qty": moi["dispensed_qty"],
             "dispense_status": moi["dispense_status"],
-        }
-
-    async def thuoc_tra_cho_kiem(
-        self, *, identity: StaffIdentity
-    ) -> list[dict[str, Any]]:
-        """Thuốc khách đã trả mà CHƯA quyết xử lý (`drug_return.disposition` rỗng),
-        của kho cơ sở đang làm. Phần này đã nằm trong tồn vật lý nhưng bị trừ khỏi
-        lượng bán được (`drug_batch_kha_dung`) cho tới khi có quyết định."""
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT r.id::text AS id, r.returned_qty, r.reason, r.returned_at,
-                       r.drug_batch_id::text AS drug_batch_id,
-                       b.batch_code, b.unit, b.cost_price, b.expiry_date,
-                       coalesce(c.name_base, p.drug_name_raw) AS thuoc,
-                       s.full_name AS nguoi_tra, pt.full_name AS ten_khach,
-                       pt.patient_code
-                  FROM public.drug_return r
-                  JOIN public.drug_batch b
-                    ON b.id = r.drug_batch_id AND b.clinic_id = r.clinic_id
-                  /* rx:gom-ca-lich-su: thuốc đã trả vẫn phải hiện dù dòng đơn
-                     sau đó bị bác sĩ đính chính */
-                  JOIN public.prescription p
-                    ON p.id = r.prescription_id AND p.clinic_id = r.clinic_id
-                  LEFT JOIN public.drug_catalog c ON c.id = b.drug_catalog_id
-                  LEFT JOIN public.staff s ON s.id = r.returned_by
-                  LEFT JOIN public.visit v
-                    ON v.visit_id = r.visit_id AND v.clinic_id = r.clinic_id
-                  LEFT JOIN public.patient pt
-                    ON pt.clinic_patient_id = v.clinic_patient_id
-                   AND pt.clinic_id = v.clinic_id
-                 WHERE r.clinic_id = $1::uuid AND r.disposition IS NULL
-                   AND b.location_id = $2::uuid
-                 ORDER BY r.returned_at, r.id
-                """,
-                identity.clinic_id,
-                identity.location_id,
-            )
-        return [
-            {
-                "id": r["id"],
-                "thuoc": r["thuoc"],
-                "batch_code": r["batch_code"],
-                "unit": r["unit"],
-                "so_luong": Decimal(str(r["returned_qty"])),
-                "gia_von": r["cost_price"],
-                "ly_do_tra": r["reason"],
-                "tra_luc": r["returned_at"],
-                "nguoi_tra": r["nguoi_tra"],
-                "khach": r["ten_khach"],
-                "ma_bn": r["patient_code"],
-            }
-            for r in rows
-        ]
-
-    async def xu_ly_thuoc_tra(
-        self,
-        *,
-        identity: StaffIdentity,
-        drug_return_id: str,
-        quyet_dinh: object,
-        ly_do: str | None = None,
-    ) -> dict[str, Any]:
-        """Quyết định MỘT LẦN cho thuốc khách trả đang chờ kiểm (HOLD J1/J2 gỡ).
-
-          * ``BAN_LAI`` — nhập lại bán được: chỉ đặt quyết định; lượng bán được
-            (`drug_batch_kha_dung`) tự thôi trừ phần này. Lý do tuỳ chọn.
-          * ``HUY`` — huỷ (hỏng, hết hạn, đã mở…): BẮT lý do, ghi một dòng sổ
-            ``DISCARD`` (tồn vật lý giảm, ref `drug_return`) CÙNG giao dịch với
-            quyết định — huỷ mà tồn không giảm là sai sổ (DB ép bằng CHECK).
-
-        Quyết định không sửa lại (trigger `drug_return_guard`); gửi lần hai →
-        câu báo đã xử lý. Không đụng tiền: tiền của lần trả đã chốt lúc trả.
-        """
-        if quyet_dinh not in ("BAN_LAI", "HUY"):
-            raise ValidationError("Chọn nhập lại bán được, hoặc huỷ.")
-        ly = (ly_do or "").strip()
-        if quyet_dinh == "HUY" and len(ly) < 3:
-            raise ValidationError(
-                "Huỷ thuốc khách trả thì ghi lý do (tối thiểu 3 ký tự)."
-            )
-        async with self._pool.acquire() as conn:
-            async with conn.transaction():
-                tra = await conn.fetchrow(
-                    """
-                    SELECT r.id::text AS id, r.returned_qty, r.disposition,
-                           r.drug_batch_id::text AS drug_batch_id,
-                           r.prescription_id::text AS prescription_id
-                      FROM public.drug_return r
-                      JOIN public.drug_batch b
-                        ON b.id = r.drug_batch_id AND b.clinic_id = r.clinic_id
-                     WHERE r.id = $1::uuid AND r.clinic_id = $2::uuid
-                       AND b.location_id = $3::uuid
-                       FOR UPDATE OF r
-                    """,
-                    drug_return_id,
-                    identity.clinic_id,
-                    identity.location_id,
-                )
-                if tra is None:
-                    raise NotFoundError("Không tìm thấy lần khách trả thuốc này.")
-                if tra["disposition"] is not None:
-                    raise ConflictError("Lần trả này đã được xử lý rồi.")
-                luong = Decimal(str(tra["returned_qty"]))
-                await khoa_lo(
-                    conn, clinic_id=identity.clinic_id, lo_ids=[tra["drug_batch_id"]]
-                )
-                txn_id: str | None = None
-                if quyet_dinh == "HUY":
-                    ton = Decimal(
-                        str(
-                            await self._ton_cua_lo(conn, identity, tra["drug_batch_id"])
-                        )
-                    )
-                    if ton < luong:
-                        raise ConflictError(
-                            f"Lô chỉ còn {so(ton)} trên sổ, ít hơn {so(luong)} khách "
-                            "trả — kiểm kho trước khi huỷ."
-                        )
-                    txn_id = await self._ghi_so_trong(
-                        conn,
-                        identity=identity,
-                        drug_batch_id=tra["drug_batch_id"],
-                        txn_type=HUY,
-                        quantity=-luong,
-                        reason=f"Huỷ thuốc khách trả: {ly}",
-                        ref_type="drug_return",
-                        ref_id=tra["id"],
-                    )
-                await conn.execute(
-                    """
-                    UPDATE public.drug_return
-                       SET disposition = $3, disposition_by = $4::uuid,
-                           disposition_at = now(), disposition_reason = $5,
-                           disposition_txn_id = $6::uuid
-                     WHERE id = $1::uuid AND clinic_id = $2::uuid
-                       AND disposition IS NULL
-                    """,
-                    tra["id"],
-                    identity.clinic_id,
-                    quyet_dinh,
-                    identity.staff_id,
-                    ly or None,
-                    txn_id,
-                )
-                await _log(
-                    conn,
-                    identity=identity,
-                    event_type="pharmacy.drug_return_decided",
-                    aggregate_type="prescription",
-                    aggregate_id=tra["prescription_id"],
-                    payload={
-                        "drug_return_id": tra["id"],
-                        "drug_batch_id": tra["drug_batch_id"],
-                        "quyet_dinh": quyet_dinh,
-                        "quantity": str(luong),
-                        "discard_txn_id": txn_id,
-                    },
-                )
-        return {
-            "ok": True,
-            "drug_return_id": drug_return_id,
-            "quyet_dinh": quyet_dinh,
-            "discard_txn_id": txn_id,
         }
 
     # ── Phân lô (contract tiền–thuốc CP3) ─────────────────────────────────
@@ -3358,7 +2991,7 @@ class PharmacyService:
                     )
                 if txn_type == HUY:
                     # Huỷ là QUYẾT ĐỊNH bỏ thuốc: không được bỏ vào phần đã bán chưa
-                    # giao / đang giữ cho đơn / thuốc trả chờ kiểm — khách quay lại
+                    # giao / đang giữ cho đơn — khách quay lại
                     # lấy sẽ không còn thuốc. Điều chỉnh thì KHÔNG chặn: nó ghi số
                     # đếm thật (kệ đã thiếu thì chặn chỉ làm sổ sai; CP3 giữ phần đã
                     # phân lô dù khả dụng âm). Đọc SAU khoá lô ở trên — luồng bán
@@ -3377,7 +3010,7 @@ class PharmacyService:
                         raise ValidationError(
                             f"Lô này còn {_so_chuan(ton)} trên kệ nhưng "
                             f"{_so_chuan(ton - max(kha_dung, Decimal(0)))} đã bán/"
-                            "giữ cho khách hoặc là thuốc trả chờ kiểm — chỉ huỷ "
+                            "giữ cho khách — chỉ huỷ "
                             f"được tối đa {_so_chuan(max(kha_dung, Decimal(0)))}. "
                             "Nếu kệ thật thiếu, dùng Điều chỉnh theo số đếm."
                         )
@@ -3787,10 +3420,6 @@ def _dong_danh_muc(r: dict[str, Any], bang: BangDonVi) -> dict[str, Any]:
     }
 
 
-def _tien_viet(v: Any) -> str:
-    return f"{int(v):,}đ".replace(",", ".")
-
-
 def _so_gon(x: Decimal) -> str:
     """Số lẻ cho người đọc: 0,166666667 hộp đọc là 0,167."""
     return so(x.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)).replace(".", ",")
@@ -3915,73 +3544,6 @@ async def _so_dong_cua_lan_giao(
         if abs(so_dong - nguyen) <= Decimal("0.05"):
             return nguyen
     return so_dong.quantize(SAU_SO_LE)
-
-
-async def _hoan_phan_tra(
-    conn: asyncpg.Connection,
-    *,
-    identity: StaffIdentity,
-    prescription_id: str,
-    so_luong: Decimal,
-    hinh_thuc: object,
-    ly_do: str,
-) -> dict[str, Any]:
-    """Khoản hoàn cho phần thuốc khách trả (G4d · R3), TRONG giao dịch của lần
-    trả. Dòng hoá đơn = dòng đơn này ở lần thu đã từng thu gần nhất; tiền do
-    lệnh hoàn hiện có tính (số lượng × đơn giá ảnh chụp, DB kiểm không vượt số
-    đã thu). Hình thức mặc định = hình thức HIỆU LỰC của lần thu ấy."""
-    from clinicai.services.hoan_tien_service import (
-        PHUONG_THUC,
-        _tao_trong,
-        co_quyen_hoan,
-    )
-
-    dong = await conn.fetchrow(
-        """
-        SELECT bl.id::text AS line_id, c.payment_cycle_id::text AS cycle_id,
-               c.visit_id::text AS visit_id, c.paid_at,
-               hinh_thuc_hieu_luc(c.clinic_id, c.payment_cycle_id, c.method)
-                   AS hinh_thuc
-          FROM public.payment_bill_line bl
-          JOIN public.payment_cycle c
-            ON c.clinic_id = bl.clinic_id AND c.payment_cycle_id = bl.payment_cycle_id
-         WHERE bl.clinic_id = $1::uuid AND bl.source_type = 'prescription'
-           AND bl.source_id = $2 AND bl.billing_owner = 'CLINIC'
-           AND c.status IN ('PAID', 'PENDING_VERIFICATION')
-         ORDER BY (c.paid_at IS NULL), c.paid_at DESC
-         LIMIT 1
-        """,
-        identity.clinic_id,
-        prescription_id,
-    )
-    if dong is None:
-        raise ConflictError(
-            "Không tìm thấy lần thu của dòng thuốc này — không hoàn được; chọn "
-            '"Giữ lại" (ghi lý do) rồi xử lý ở quầy thu.'
-        )
-    if dong["paid_at"] is None:
-        raise ConflictError(
-            "Tiền thuốc của dòng này còn CHỜ XÁC MINH chuyển khoản — xác minh xong"
-            ' mới hoàn được, hoặc chọn "Giữ lại" (ghi lý do).'
-        )
-    ht = hinh_thuc if hinh_thuc else dong["hinh_thuc"] or "CASH"
-    if ht not in PHUONG_THUC:
-        raise ValidationError(f"Hình thức hoàn không hợp lệ: {ht!r}")
-    if not await co_quyen_hoan(conn, identity, "thuoc", dong["visit_id"]):
-        raise ConflictError(
-            "Bạn chưa có lego Thu tiền thuốc nên không hoàn được — chọn"
-            ' "Giữ lại" (ghi lý do) hoặc nhờ thu ngân thuốc.'
-        )
-    return await _tao_trong(
-        conn,
-        identity=identity,
-        payment_cycle_id=dong["cycle_id"],
-        visit_id=dong["visit_id"],
-        kind="thuoc",
-        yeu_cau={dong["line_id"]: so_luong},
-        method=str(ht),
-        ly_do=ly_do,
-    )
 
 
 async def _log(
