@@ -11,7 +11,7 @@ Hai cửa, một đường ghi:
 Sổ kho chỉ thêm: mỗi lần giao đảo bằng ĐÚNG MỘT dòng `DISPENSE_REVERSAL` trên
 đúng lô đã giao (ép ở Postgres: `uq_inventory_txn_dao_giao_mot_lan`, trigger
 `inventory_txn_ban_hop_le`). Phần khách đã trả đã về quầy bằng `RETURN_RECEIVED`
-nên không đảo lại; thuốc trả chờ kiểm giữ nguyên.
+nên không đảo lại.
 
 Hai lối khác nhau một điểm: Hoàn tác giao giữ lần thu, nên phần khách đã trả vẫn
 tính vào `dispensed_qty` (đã bán, đã giao một lần) — số còn phải giao = số đảo.

@@ -233,8 +233,8 @@ async def test_vong_doi_day_du(co: Co) -> None:
     [t] = kq["dang_o_dau"]["tong"]
     assert (t["don_vi"], t["o_kho"], t["o_quay"]) == ("viên", ton["KHO"], ton["QUAY"])
     assert t["tong"] == ton["KHO"] + ton["QUAY"]
-    # 03/12: không còn hàng chờ kiểm (cho_kiem 0), không còn huỷ thuốc trả (da_huy 1).
-    assert (t["cho_gan_lo"], t["cho_kiem"], t["da_huy"]) == (1, 0, 1)
+    # 03/12: không còn cột "chờ kiểm"; thuốc trả không bị huỷ (da_huy 1 là lô khác).
+    assert "cho_kiem" not in t and (t["cho_gan_lo"], t["da_huy"]) == (1, 1)
     # Chờ gán chưa trừ nên trên kệ = tồn − chờ gán.
     assert t["tren_ke"] == t["tong"] - t["cho_gan_lo"]
     lo = kq["dang_o_dau"]["lo"]
@@ -561,7 +561,7 @@ async def test_co_so_khac_khong_lot(co: Co) -> None:
 
     ben_kia = await td.theo_doi_thuoc(co.q.pool, identity=co.q.duoc_si, thuoc=v.drug)
     [t] = ben_kia["dang_o_dau"]["tong"]
-    assert (t["tong"], t["cho_gan_lo"], t["cho_kiem"], t["da_huy"]) == (7, 0, 0, 0)
+    assert (t["tong"], t["cho_gan_lo"], t["da_huy"]) == (7, 0, 0)
     assert {d["ma"] for d in ben_kia["dong"]} == {"RECEIVE"}
 
     ben_nay = await _xem(co, v.drug)
@@ -670,9 +670,9 @@ def test_khoang_loc_khong_bao_gio_nem() -> None:
 
 def test_gop_theo_don_vi_khong_cong_hop_voi_vien() -> None:
     lo = [
-        {"don_vi": "Viên", "o_kho": 5, "o_quay": 1, "cho_kiem": 0, "da_huy": 2},
-        {"don_vi": "viên ", "o_kho": 0, "o_quay": "2.5", "cho_kiem": 1, "da_huy": 0},
-        {"don_vi": "hộp", "o_kho": 3, "o_quay": 0, "cho_kiem": 0, "da_huy": 0},
+        {"don_vi": "Viên", "o_kho": 5, "o_quay": 1, "da_huy": 2},
+        {"don_vi": "viên ", "o_kho": 0, "o_quay": "2.5", "da_huy": 0},
+        {"don_vi": "hộp", "o_kho": 3, "o_quay": 0, "da_huy": 0},
     ]
     ra = td.gop_theo_don_vi(lo, [{"don_vi": "viên", "so_luong": 2}])
     assert [x["don_vi"] for x in ra] == ["Viên", "hộp"]

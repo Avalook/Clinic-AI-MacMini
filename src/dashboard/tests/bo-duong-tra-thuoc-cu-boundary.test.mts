@@ -31,6 +31,9 @@ test("không còn chuỗi đường cũ trong src/dashboard/app", () => {
     ["thuoc-tra", "-cho-kiem"].join(""),
     ["xu-ly", "-thuoc-tra"].join(""),
     ["Thuoc", "Tra", "Cho", "Kiem"].join(""),
+    ["cho", "_kiem"].join(""),
+    ["Chờ", " kiểm"].join(""),
+    ["chờ", " kiểm"].join(""),
   ];
   const vi_pham: string[] = [];
   for (const f of tep(APP)) {

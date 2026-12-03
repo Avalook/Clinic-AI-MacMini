@@ -167,8 +167,7 @@ async def _giao_tu_chon(q: Quay, identity: Any, rx: str, so: Any) -> dict[str, A
     )
 
 
-async def _tra(q: Quay, xuat: str, so: Any, _ket_cuc: str = "") -> dict[str, Any]:
-    # 03/12: không còn "kết cục tiền" HOAN/GIU_LAI; thuốc trả bán lại ngay.
+async def _tra(q: Quay, xuat: str, so: Any) -> dict[str, Any]:
     return await tra_thuoc(q.pool, q.duoc_si, xuat, so)
 
 
@@ -747,7 +746,7 @@ async def test_khach_tra_mot_phan_roi_hoan_tac_chi_ve_phan_chua_tra(co: Co) -> N
     lan = (await _thu(co.q))["payment_cycle_id"]
     await _giao_tu_chon(co.q, co.ds, rx, 5)
     [xuat] = await _xuat(co.q, rx)
-    await _tra(co.q, xuat, 2, "GIU_LAI")
+    await _tra(co.q, xuat, 2)
     assert (await _hang(co, lo))["quantity_on_hand"] == 7  # 5 + 2 trả
     await _hoan_tac(co.q, lan)
     assert await _so_dao(co.q, rx) == 3  # chỉ phần còn ở tay khách
@@ -772,7 +771,7 @@ async def test_khach_tra_het_roi_hoan_tac_phan_lo(q: Quay) -> None:
         identity=q.duoc_si, prescription_id=rx, drug_batch_id=lo, so_luong=5
     )
     [xuat] = await _xuat(q, rx)
-    await _tra(q, xuat, 5, "GIU_LAI")
+    await _tra(q, xuat, 5)
     kq = await _hoan_tac(q, lan)
     assert kq["thuoc_ve_quay"]["so_luong"] == 0  # phần trả đã về từ trước
     assert await _so_dao(q, rx) == 0
@@ -856,7 +855,7 @@ async def test_thu_lai_sau_hoan_tac_khong_tinh_lan_tra_cu_vao_no_khach(co: Co) -
     lan = (await _thu(co.q))["payment_cycle_id"]
     await _giao_tu_chon(co.q, co.ds, rx, 5)
     [xuat] = await _xuat(co.q, rx)
-    await _tra(co.q, xuat, 2, "GIU_LAI")
+    await _tra(co.q, xuat, 2)
     await _hoan_tac(co.q, lan)
     # (03/12: lần trả đã BAN_LAI sẵn — không còn bước "quyết định" thủ công.)
     await _thu(co.q)
@@ -908,7 +907,7 @@ async def test_hoan_tac_giao_phan_lo_giao_lai_dung_lo(q: Quay) -> None:
         identity=q.duoc_si, prescription_id=rx, drug_batch_id=lo, so_luong=5
     )
     [xuat] = await _xuat(q, rx)
-    await _tra(q, xuat, 2, "GIU_LAI")
+    await _tra(q, xuat, 2)
     await svc.hoan_tac_giao(identity=q.duoc_si, dispense_txn_id=xuat)
     # Đã bán 5, khách từng trả 2: phần giao lại đúng 3, không thành giao 5 lần nữa.
     assert (await _rx(q, rx))["dispensed_qty"] == 2
@@ -950,7 +949,7 @@ async def test_hoan_tac_giao_va_khach_tra_cung_luc_khong_vuot(co: Co) -> None:
     [xuat] = await _xuat(co.q, rx)
     kq = await asyncio.gather(
         PharmacyService(co.q.pool).hoan_tac_giao(identity=co.ds, dispense_txn_id=xuat),
-        _tra(co.q, xuat, 5, "GIU_LAI"),
+        _tra(co.q, xuat, 5),
         return_exceptions=True,
     )
     assert sum(isinstance(x, ConflictError) for x in kq) >= 1
@@ -1365,7 +1364,7 @@ async def test_bam_ngau_nhien_thu_giao_tra_hoan_tac_giu_bat_bien(
                 if con:
                     xuat = rng.choice(con)["id"]
                     if lenh == "tra":
-                        await _tra(co.q, xuat, 1, "GIU_LAI")
+                        await _tra(co.q, xuat, 1)
                     else:
                         await svc.hoan_tac_giao(identity=co.ds, dispense_txn_id=xuat)
             elif lenh == "hoan_cho":

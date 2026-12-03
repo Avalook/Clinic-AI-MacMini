@@ -162,8 +162,6 @@ EVENT_LABELS: dict[str, str] = {
     "pharmacy.allocation_released": "Bỏ lô đã chọn",
     "pharmacy.allocation_moved": "Đổi lô đang giữ cho lần chờ xác minh",
     "pharmacy.undelivered_cancelled": "Huỷ phần thuốc đã bán chưa giao",
-    "pharmacy.drug_returned": "Khách trả thuốc (chưa quyết xử lý)",
-    "pharmacy.drug_return_decided": "Quyết định thuốc khách trả (bán lại / huỷ)",
     "pharmacy.khach_tra_thuoc": "Khách trả thuốc (phiếu hoàn HT-)",
     "pharmacy.khach_tra_thuoc_hoan_tac": "Hoàn tác phiếu hoàn thuốc",
     # ── Hồ sơ bệnh nhân ─────────────────────────────────────────────────────

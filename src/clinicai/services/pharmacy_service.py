@@ -2991,7 +2991,7 @@ class PharmacyService:
                     )
                 if txn_type == HUY:
                     # Huỷ là QUYẾT ĐỊNH bỏ thuốc: không được bỏ vào phần đã bán chưa
-                    # giao / đang giữ cho đơn / thuốc trả chờ kiểm — khách quay lại
+                    # giao / đang giữ cho đơn — khách quay lại
                     # lấy sẽ không còn thuốc. Điều chỉnh thì KHÔNG chặn: nó ghi số
                     # đếm thật (kệ đã thiếu thì chặn chỉ làm sổ sai; CP3 giữ phần đã
                     # phân lô dù khả dụng âm). Đọc SAU khoá lô ở trên — luồng bán
@@ -3010,7 +3010,7 @@ class PharmacyService:
                         raise ValidationError(
                             f"Lô này còn {_so_chuan(ton)} trên kệ nhưng "
                             f"{_so_chuan(ton - max(kha_dung, Decimal(0)))} đã bán/"
-                            "giữ cho khách hoặc là thuốc trả chờ kiểm — chỉ huỷ "
+                            "giữ cho khách — chỉ huỷ "
                             f"được tối đa {_so_chuan(max(kha_dung, Decimal(0)))}. "
                             "Nếu kệ thật thiếu, dùng Điều chỉnh theo số đếm."
                         )

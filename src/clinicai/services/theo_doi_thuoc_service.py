@@ -18,9 +18,8 @@ Tính ngược từ tồn hiện tại như thẻ kho, đúng cả khi lô có t
 Một phiếu chuyển là HAI dòng sổ (trừ ở nơi đi, cộng ở nơi đến) nhưng là MỘT việc:
 gộp thành một sự kiện theo `phieu_kho_dong`, mang tồn của cả hai nơi.
 
-Số "Tồn trên máy" = kho + quầy, đúng bằng tồn các lô. Hai phần hiện riêng, KHÔNG
-cộng lần nữa: khách trả chờ kiểm đã NẰM TRONG tồn quầy; đã giao chờ gán lô thì kho
-CHƯA trừ, nên `tren_ke` (thuốc thật trên kệ) = tồn trên máy − chờ gán.
+Số "Tồn trên máy" = kho + quầy, đúng bằng tồn các lô. Đã giao chờ gán lô hiện
+riêng: kho CHƯA trừ, nên `tren_ke` (thuốc thật trên kệ) = tồn trên máy − chờ gán.
 
 Tên khách, mã BN: cùng mức quyền thẻ kho và hàng chờ gán lô (`pharmacy.view` /
 `pharmacy.dispense`); màn này không trả SĐT.
@@ -171,14 +170,13 @@ def gop_theo_don_vi(
                 "o_kho": Decimal(0),
                 "o_quay": Decimal(0),
                 "cho_gan_lo": Decimal(0),
-                "cho_kiem": Decimal(0),
                 "da_huy": Decimal(0),
             },
         )
 
     for d in lo:
         h = hang(d["don_vi"])
-        for cot in ("o_kho", "o_quay", "cho_kiem", "da_huy"):
+        for cot in ("o_kho", "o_quay", "da_huy"):
             h[cot] += Decimal(str(d[cot]))
     for d in cho_gan_lo:
         hang(d["don_vi"])["cho_gan_lo"] += Decimal(str(d["so_luong"]))
@@ -416,12 +414,6 @@ async def _dang_o_dau(
              WHERE t.clinic_id = $1::uuid
                AND (t.txn_type = 'DISCARD' OR t.ref_type = 'discard_undo')
              GROUP BY t.drug_batch_id
-        ), cho AS (
-            SELECT r.drug_batch_id, sum(r.returned_qty) AS cho_kiem
-              FROM public.drug_return r
-              JOIN hang h ON h.id = r.drug_batch_id
-             WHERE r.clinic_id = $1::uuid AND r.disposition IS NULL
-             GROUP BY r.drug_batch_id
         )
         SELECT h.batch_code AS so_lo, h.expiry_date AS han_dung,
                min(h.unit) AS don_vi,
@@ -429,14 +421,12 @@ async def _dang_o_dau(
                    AS o_kho,
                coalesce(sum(h.quantity_on_hand) FILTER (WHERE h.noi_chua = 'QUAY'), 0)
                    AS o_quay,
-               coalesce(sum(cho.cho_kiem), 0) AS cho_kiem,
                coalesce(sum(huy.da_huy), 0) AS da_huy,
                coalesce(h.expiry_date
                         < (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, false)
                    AS het_han
           FROM hang h
           LEFT JOIN huy ON huy.drug_batch_id = h.id
-          LEFT JOIN cho ON cho.drug_batch_id = h.id
          GROUP BY h.batch_code, h.expiry_date, lower(btrim(h.unit))
          ORDER BY sum(h.quantity_on_hand) = 0, h.expiry_date NULLS LAST, h.batch_code
          LIMIT 300
