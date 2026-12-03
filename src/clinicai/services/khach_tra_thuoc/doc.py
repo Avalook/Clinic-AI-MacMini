@@ -15,6 +15,7 @@ from clinicai.services.ban_le_service import tim_khach_conn
 from clinicai.services.khach_tra_thuoc.luat import ten_thuoc
 from clinicai.services.khach_tra_thuoc.tien import tien_an_toan
 from clinicai.services.pharmacy_service import tach_kho_quay_bat
+from clinicai.services.quay_thu_service import ma_phieu
 
 #: Đơn giao quá lâu thì không còn nhận trả (và màn khỏi dài).
 SO_NGAY_NHAN_TRA = 180
@@ -26,12 +27,29 @@ SELECT t.id::text AS dispense_txn_id, t.ref_id::text AS prescription_id,
        b.batch_code, b.unit AS don_vi_lo, b.noi_chua, -t.quantity AS da_giao,
        public.so_da_tra(t.clinic_id, t.id) AS da_tra,
        c.name_base, c.name_raw, c.variant, p.drug_name_raw,
-       p.drug_catalog_id::text, p.unit
+       p.drug_catalog_id::text, p.unit,
+       ph.payment_cycle_id::text AS phieu_thu_id, ph.luc_thu, ph.tong_phieu
   FROM public.inventory_txn t
   JOIN public.prescription p ON p.id = t.ref_id AND p.clinic_id = t.clinic_id
        /* rx:gom-ca-lich-su: thuốc đã giao vẫn trả được dù dòng đã đính chính */
   JOIN public.drug_batch b ON b.id = t.drug_batch_id AND b.clinic_id = t.clinic_id
   LEFT JOIN public.drug_catalog c ON c.id = p.drug_catalog_id
+  /* Phiếu thu chứa dòng đơn này: chỉ phiếu ĐÃ THU (phiếu huỷ rồi thu lại thì bỏ
+     phiếu huỷ); còn hai phiếu đã thu thì lấy phiếu mới nhất. Không có phiếu (nợ,
+     giao tay, dòng trước 19/09) → NULL, màn gom vào "Không có phiếu thu". */
+  LEFT JOIN LATERAL (
+    SELECT pc.payment_cycle_id, pc.amount AS tong_phieu,
+           coalesce(pc.paid_at, pc.created_at) AS luc_thu
+      FROM public.payment_bill_line bl
+      JOIN public.payment_cycle pc
+        ON pc.clinic_id = bl.clinic_id AND pc.payment_cycle_id = bl.payment_cycle_id
+     WHERE bl.clinic_id = t.clinic_id AND bl.visit_id = p.visit_id
+       AND bl.kind = 'thuoc' AND bl.source_type = 'prescription'
+       AND bl.source_id = p.id::text
+       AND pc.kind = 'thuoc' AND pc.status = 'PAID'
+     ORDER BY coalesce(pc.paid_at, pc.created_at) DESC
+     LIMIT 1
+  ) ph ON true
  WHERE t.clinic_id = $1::uuid AND t.txn_type = 'DISPENSE'
    AND t.ref_type = 'prescription' AND p.clinic_patient_id = $2::uuid
    AND t.performed_at >= now() - interval '{SO_NGAY_NHAN_TRA} days'
@@ -69,9 +87,40 @@ async def thuoc_da_giao(
         canh_bao_neu_day(
             "khach_tra.da_giao", len(rows), TRAN_DONG, clinic_id=identity.clinic_id
         )
-        dong = [await _dong_da_giao(conn, identity, r) for r in rows]
+        dong = [(r, await _dong_da_giao(conn, identity, r)) for r in rows]
         tach = await tach_kho_quay_bat(conn, identity)
-    return {"khach": dict(khach), "tach_kho_quay": tach, "dong": dong}
+    return {"khach": dict(khach), "tach_kho_quay": tach, "phieu": gom_theo_phieu(dong)}
+
+
+def gom_theo_phieu(
+    dong: list[tuple[Any, dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """Gom dòng đã giao theo phiếu thu (Tuyền 03/12: khách → phiếu → bấm bung dòng).
+
+    Hàm thuần. Phiếu mới nhất lên đầu; dòng không có phiếu thu gom một nhóm
+    "Không có phiếu thu" (id None) xếp cuối. `con_tra_duoc` = còn ít nhất một dòng
+    trả được — màn chỉ hiển thị cờ này, không tự so số."""
+    nhom: dict[str | None, dict[str, Any]] = {}
+    for r, d in dong:
+        pid = r["phieu_thu_id"]
+        g = nhom.get(pid)
+        if g is None:
+            g = nhom[pid] = {
+                "id": pid,
+                "ma": ma_phieu(pid) if pid else "Không có phiếu thu",
+                "luc": r["luc_thu"] if pid else d["giao_luc"],
+                "tong": int(r["tong_phieu"])
+                if pid and r["tong_phieu"] is not None
+                else None,
+                "con_tra_duoc": False,
+                "dong": [],
+            }
+        g["dong"].append(d)
+        g["con_tra_duoc"] = g["con_tra_duoc"] or not d["da_tra_het"]
+    co_phieu = sorted(
+        (g for k, g in nhom.items() if k), key=lambda g: g["luc"], reverse=True
+    )
+    return co_phieu + ([nhom[None]] if None in nhom else [])
 
 
 async def _dong_da_giao(
@@ -101,6 +150,7 @@ async def _dong_da_giao(
         "da_giao": da_giao,
         "da_tra": Decimal(str(r["da_tra"])),
         "con_tra": max(con, Decimal(0)),
+        "da_tra_het": con <= 0,
         "tien": tien.tien if tien else None,
     }
 

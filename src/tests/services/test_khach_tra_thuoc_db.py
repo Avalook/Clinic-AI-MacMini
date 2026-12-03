@@ -214,9 +214,58 @@ async def test_lan_giao_da_hoan_tac_khong_hien_khong_tra(co: Co) -> None:
     don = await doc.thuoc_da_giao(
         co.q.pool, identity=co.ds, clinic_patient_id=g["khach"]
     )
-    assert g["txn"] not in {d["dispense_txn_id"] for d in don["dong"]}
+    tat_ca = {d["dispense_txn_id"] for p in don["phieu"] for d in p["dong"]}
+    assert g["txn"] not in tat_ca
     with pytest.raises(ConflictError, match="hoàn tác"):
         await _tra(co, g, 1)
+
+
+# ── Ca 2b: gom theo phiếu thu (Tuyền 03/12: khách → phiếu → bấm bung dòng) ──
+
+
+async def test_dong_da_giao_nam_duoi_phieu_thu_da_thu(co: Co) -> None:
+    g = await _da_giao(co, 4)
+    don = await doc.thuoc_da_giao(
+        co.q.pool, identity=co.ds, clinic_patient_id=g["khach"]
+    )
+    cycle = await co.q.pool.fetchval(
+        "SELECT payment_cycle_id::text FROM payment_bill_line WHERE source_id = $1",
+        g["rx"],
+    )
+    (p,) = [
+        p for p in don["phieu"] if g["txn"] in {d["dispense_txn_id"] for d in p["dong"]}
+    ]
+    assert p["id"] == cycle and p["ma"].startswith("PT-") and p["con_tra_duoc"]
+    await _tra(co, g, 4)
+    don = await doc.thuoc_da_giao(
+        co.q.pool, identity=co.ds, clinic_patient_id=g["khach"]
+    )
+    (p,) = [p for p in don["phieu"] if p["id"] == cycle]
+    assert not p["con_tra_duoc"] and p["dong"][0]["da_tra_het"]
+
+
+async def test_gom_theo_phieu_moi_nhat_truoc_khong_phieu_cuoi() -> None:
+    from datetime import datetime, timezone
+
+    t = [datetime(2026, 11, d, tzinfo=timezone.utc) for d in (1, 2, 3)]
+
+    def r(pid: str | None, luc: datetime) -> dict[str, Any]:
+        return {"phieu_thu_id": pid, "luc_thu": luc, "tong_phieu": 1000}
+
+    def d(i: int, het: bool = False) -> dict[str, Any]:
+        return {"dispense_txn_id": str(i), "giao_luc": t[0], "da_tra_het": het}
+
+    kq = doc.gom_theo_phieu(
+        [
+            (r(None, t[2]), d(1)),
+            (r("aaaa1111-0000", t[0]), d(2, het=True)),
+            (r("bbbb2222-0000", t[1]), d(3)),
+            (r("aaaa1111-0000", t[0]), d(4, het=True)),
+        ]
+    )
+    assert [p["ma"] for p in kq] == ["PT-BBBB2222", "PT-AAAA1111", "Không có phiếu thu"]
+    assert [len(p["dong"]) for p in kq] == [1, 2, 1]
+    assert [p["con_tra_duoc"] for p in kq] == [True, False, True]
 
 
 # ── Ca 3: tách kho / quầy — chọn nơi nhập về ──────────────────────────────

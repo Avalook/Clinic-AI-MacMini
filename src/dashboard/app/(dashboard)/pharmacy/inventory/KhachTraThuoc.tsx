@@ -13,8 +13,9 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import ChipChon from "@/components/ui/ChipChon";
 import OTimKhach from "@/components/ui/OTimKhach";
-import { HANG_LABEL_HEP, LABEL, TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
-import { docKho, guiKho, soKho, tienVnd } from "./gui-kho";
+import { HANG_LABEL_HEP, LABEL } from "../../form-ui";
+import { docKho, guiKho, tienVnd } from "./gui-kho";
+import { DanhSachPhieuThu, type PhieuThu, type XemDong } from "./PhieuThuTra";
 
 interface KhachTim {
   clinic_patient_id: string;
@@ -23,35 +24,16 @@ interface KhachTim {
   phone_primary: string | null;
 }
 
-interface DongDon {
-  dispense_txn_id: string;
-  giao_luc: string;
-  ten: string;
-  lo: string;
-  don_vi: string | null;
-  da_giao: string | number;
-  con_tra: string | number;
-  tien: number | null;
-}
-
 interface DonKq {
   tach_kho_quay: boolean;
-  dong: DongDon[];
+  phieu: PhieuThu[];
 }
 
 interface XemTruoc {
-  dong: { dispense_txn_id: string; tien: number | null; loi: string | null }[];
+  dong: XemDong[];
   tong_tien: number;
   co_loi: boolean;
 }
-
-const ngayGio = (iso: string) =>
-  new Date(iso).toLocaleString("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
 
 export const inPhieuHoan = (phieuId: string) =>
   window.open(`/print/phieu-hoan-thuoc?phieu=${phieuId}`, "_blank", "noopener");
@@ -235,64 +217,8 @@ function HopKhachTra({ onDong, onDaGhi }: { onDong: () => void; onDaGhi: () => v
 
           {don ? (
             <section aria-label="Chỉnh sửa phiếu hoàn thuốc" className="space-y-2">
-              <h3 className={LABEL}>Chỉnh sửa phiếu hoàn thuốc</h3>
-              <div className={`${TBL_WRAP} overflow-x-auto`}>
-                <table className="w-full min-w-3xl text-left text-body">
-                  <thead className={TBL_HEAD}>
-                    <tr>
-                      <th className="px-3 py-2">Đơn · ngày</th>
-                      <th className="px-3 py-2">Thuốc</th>
-                      <th className="px-3 py-2">Lô</th>
-                      <th className="px-3 py-2 text-right">Đã giao</th>
-                      <th className="px-3 py-2 text-right">Tiền</th>
-                      <th className="px-3 py-2 text-right">Trả</th>
-                      <th className="px-3 py-2 text-right">Tiền trả lại</th>
-                    </tr>
-                  </thead>
-                  <tbody className={TBL_DIV}>
-                    {don.dong.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="px-3 py-6 text-center text-ink-muted">
-                          Khách chưa được giao thuốc nào trong 180 ngày.
-                        </td>
-                      </tr>
-                    ) : null}
-                    {don.dong.map((d) => {
-                      const x = xemDong(d.dispense_txn_id);
-                      const het = Number(d.con_tra) <= 0;
-                      return (
-                        <tr key={d.dispense_txn_id} className="align-top">
-                          <td className="px-3 py-2 whitespace-nowrap">{ngayGio(d.giao_luc)}</td>
-                          <td className="px-3 py-2">{d.ten}</td>
-                          <td className="px-3 py-2">{d.lo}</td>
-                          <td className="px-3 py-2 text-right whitespace-nowrap">
-                            {soKho(d.da_giao)} {d.don_vi ?? ""}
-                          </td>
-                          <td className="px-3 py-2 text-right whitespace-nowrap">{tienVnd(d.tien)}</td>
-                          <td className="px-3 py-2 text-right">
-                            <input
-                              inputMode="decimal"
-                              aria-label={`Trả ${d.ten} lô ${d.lo}`}
-                              aria-invalid={x?.loi ? true : undefined}
-                              disabled={het || !!daGhi}
-                              placeholder={het ? "đã trả hết" : `≤ ${soKho(d.con_tra)}`}
-                              value={so[d.dispense_txn_id] ?? ""}
-                              onChange={(e) => setSo({ ...so, [d.dispense_txn_id]: e.target.value })}
-                              className={`h-9 w-24 rounded-control px-2 text-right ring-1 ring-inset ${
-                                x?.loi ? "ring-danger" : "ring-line-strong"
-                              }`}
-                            />
-                            {x?.loi ? <p className="mt-1 text-meta text-danger">{x.loi}</p> : null}
-                          </td>
-                          <td className="px-3 py-2 text-right whitespace-nowrap">
-                            {x && !x.loi ? tienVnd(x.tien) : "—"}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <h3 className={LABEL}>Chọn phiếu thu khách mang trả</h3>
+              <DanhSachPhieuThu phieu={don.phieu} so={so} setSo={setSo} xemDong={xemDong} khoa={!!daGhi} />
               {don.tach_kho_quay ? (
                 <div role="radiogroup" aria-label="Nhập thuốc về" className="flex flex-wrap items-center gap-2">
                   <span className={HANG_LABEL_HEP}>Nhập thuốc về</span>

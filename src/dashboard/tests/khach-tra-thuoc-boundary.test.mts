@@ -19,13 +19,21 @@ test("Phiếu nhập: nút gạt Nhà cung cấp | Khách trả thuốc + danh s
     "Khách trả thuốc",
     "Tìm khách: SĐT, tên, mã khách",
     "Chỉnh sửa phiếu hoàn thuốc",
-    "Tiền trả lại",
+    "Chọn phiếu thu khách mang trả",
+    "<DanhSachPhieuThu",
     "Nhập thuốc về",
     "Ghi nhận",
     "Huỷ",
   ]) {
     assert.ok(kt.includes(chu), `thiếu "${chu}"`);
   }
+  // Tuyền 03/12: khách → phiếu thu → bấm phiếu nào mới bung phiếu ấy. Cờ "đã trả
+  // hết" do máy chủ tính (`da_tra_het`, `con_tra_duoc`) — màn không tự so số.
+  const pt = doc(`${KHO}/PhieuThuTra.tsx`);
+  for (const chu of ["aria-expanded={dangMo}", "Tiền trả lại", "p.con_tra_duoc", "d.da_tra_het"]) {
+    assert.ok(pt.includes(chu), `PhieuThuTra thiếu "${chu}"`);
+  }
+  assert.doesNotMatch(pt + kt, /Number\(d\.con_tra\)\s*<=/);
   // In là nút riêng (icon máy in), chỉ bấm được sau khi đã ghi.
   assert.match(kt, /aria-label="In phiếu hoàn thuốc"[\s\S]*disabled=\{!daGhi\}/);
   assert.ok(doc(`${KHO}/PhieuNhapDaLuu.tsx`).includes('"khach-tra-hoan-tac"'));

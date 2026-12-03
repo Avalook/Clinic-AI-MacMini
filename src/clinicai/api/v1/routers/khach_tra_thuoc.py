@@ -63,8 +63,19 @@ class DongDaGiao(BaseModel):
     da_giao: Decimal
     da_tra: Decimal
     con_tra: Decimal
+    da_tra_het: bool
     # None = thiếu hệ số đổi đơn vị lô ↔ đơn vị bán (màn hiện "—").
     tien: int | None = None
+
+
+class PhieuThuDaGiao(BaseModel):
+    # None = nhóm "Không có phiếu thu" (nợ, giao tay, dòng trước 19/09).
+    id: str | None = None
+    ma: str
+    luc: datetime
+    tong: int | None = None
+    con_tra_duoc: bool
+    dong: list[DongDaGiao]
 
 
 class KhachDon(BaseModel):
@@ -76,7 +87,7 @@ class KhachDon(BaseModel):
 class DonDaGiaoKq(BaseModel):
     khach: KhachDon
     tach_kho_quay: bool
-    dong: list[DongDaGiao]
+    phieu: list[PhieuThuDaGiao]
 
 
 @router.get(f"{_GOC}/don", response_model=DonDaGiaoKq)
