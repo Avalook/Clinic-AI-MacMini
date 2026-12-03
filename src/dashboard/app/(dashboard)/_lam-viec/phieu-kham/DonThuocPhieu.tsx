@@ -207,7 +207,8 @@ export default function DonThuocPhieu({
             // Đủ liều + số ngày: số lượng / ĐVT là của MÁY CHỦ (chỉ đọc). Ô còn trống
             // hay gõ dở thì máy chủ không tính — ô số lượng mở như cũ.
             const mayTinh = banKham && coKho && !!d.lieu_ngay?.trim() && !!d.so_ngay?.trim();
-            const dvLieu = mauKho?.don_vi_lieu || d.dvt_kho || "";            const oSoLuong = mayTinh ? (
+            const dvLieu = mauKho?.don_vi_lieu || d.dvt_kho || "";
+            const oSoLuong = mayTinh ? (
               <div key="so_luong" className={`${NHAN} ${o2}`}>
                 Số lượng (= liều × ngày)
                 <p className={`${O_CHU} tabular-nums`} title="Máy tính: liều × số ngày, làm tròn lên">
