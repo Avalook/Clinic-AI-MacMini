@@ -8,8 +8,9 @@ const TRANG_THAI = new Set(["moi", "dang_sua", "da_sua", "bo_qua"]);
 
 export async function GET(request: Request) {
   const tt = new URL(request.url).searchParams.get("trang_thai");
-  const q = tt && TRANG_THAI.has(tt) ? `?trang_thai=${tt}` : "";
-  return proxyJsonToBackend("GET", `/api/v1/ops/bao-loi${q}`, undefined);
+  const q = new URLSearchParams();
+  if (tt && TRANG_THAI.has(tt)) q.set("trang_thai", tt);
+  return proxyJsonToBackend("GET", `/api/v1/ops/bao-loi?${q.toString()}`, undefined);
 }
 
 export async function POST(request: Request) {

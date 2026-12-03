@@ -253,7 +253,7 @@ export default function NutBaoLoi({ hoTen, vaiTro }: { hoTen: string; vaiTro: st
                   />
                 </label>
                 <label className="block text-body font-medium text-ink">
-                  Bạn gặp khó khăn ở bước nào? <span className="text-danger">*</span>
+                  Bạn gặp khó khăn ở bước nào?
                   <textarea
                     value={khoOBuoc}
                     onChange={(e) => setKhoOBuoc(e.target.value)}
@@ -277,7 +277,7 @@ export default function NutBaoLoi({ hoTen, vaiTro }: { hoTen: string; vaiTro: st
 
                 <fieldset>
                   <legend className="text-body font-medium text-ink">
-                    Mức độ ảnh hưởng <span className="text-danger">*</span>
+                    Mức độ ảnh hưởng
                   </legend>
                   <div className="mt-1 flex flex-wrap gap-2">
                     {MUC_DO.map((m) => (
