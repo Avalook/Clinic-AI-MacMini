@@ -106,6 +106,18 @@ export function dongCanDem(batches: LoKiem[], dongPhieu: DongPhieuKiem[]): DongC
   ).map(({ r, span }) => ({ ...r, dauNhom: span > 0, span }));
 }
 
+/** Dòng màn HIỆN — và cũng là dòng GỬI khi lưu / chốt (một nguồn). Đã chốt / bản sửa:
+ * chỉ dòng của phiếu (từng lô nếu đếm theo lô), không thêm lô quầy. 03/12: hai nguồn
+ * lệch — màn hiện dòng theo thuốc của bản sửa, lúc gửi lại lấy dòng lô quầy (thuốc có
+ * lô bỏ dòng theo thuốc) → số đã nhập không khớp dòng nào, "Chưa đếm thuốc nào". */
+export function dongCuaPhieu(
+  batches: LoKiem[],
+  phieu: { dong?: DongPhieuKiem[]; phieu_truoc_id?: string | null; trang_thai?: string } | null,
+): DongCanDem[] {
+  const dong = phieu?.dong ?? [];
+  return phieu?.trang_thai === "CHOT" || phieu?.phieu_truoc_id ? dongCanDem([], dong) : dongCanDem(batches, dong);
+}
+
 /** Ô nhập lúc nạp phiếu: số từng lô, hoặc số theo thuốc với phiếu cũ. */
 export function soDaNhap(dongPhieu: (DongPhieuKiem & { dem: number | string })[]): Record<string, string> {
   return Object.fromEntries(
