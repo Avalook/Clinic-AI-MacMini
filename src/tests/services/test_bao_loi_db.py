@@ -279,3 +279,42 @@ async def test_doi_trang_thai_va_hoan_tac_chi_them_dong(pool: asyncpg.Pool) -> N
         await svc.ghi_xu_ly(
             identity=ql, phieu_id=str(uuid.uuid4()), trang_thai="da_sua", ghi_chu=None
         )
+
+
+async def test_service_role_khoa_dong_duoc_nhung_khong_sua_duoc_phieu(
+    pool: asyncpg.Pool,
+) -> None:
+    """API có thể nối DB bằng service_role (không phải owner). Khoá dòng phiếu
+    (trigger trần 20 tệp + đổi trạng thái) cần quyền UPDATE ít nhất một cột —
+    thiếu thì prod "permission denied" mà test chạy bằng owner không thấy.
+    Quyền cấp đúng cột `id`: khoá được, sửa nội dung phiếu thì không."""
+    nv, _ql = await _hai_nguoi(pool)
+    pid = (await BaoLoiService(pool).gui(identity=nv, du_lieu=_du_lieu()))["id"]
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SET LOCAL ROLE service_role")
+            await conn.execute(
+                "SELECT 1 FROM public.phieu_bao_loi WHERE id = $1::uuid FOR UPDATE",
+                pid,
+            )
+            # Trigger trần 20 tệp khoá dòng phiếu với quyền người gọi.
+            await conn.execute(
+                "INSERT INTO public.phieu_bao_loi_tep (clinic_id, phieu_id, khoa,"
+                " mime, loai, so_byte, sha256, tai_len_boi_staff_id)"
+                " VALUES ($1::uuid, $2::uuid, $3, 'image/png', 'ANH', 1, $4, $5::uuid)",
+                nv.clinic_id,
+                pid,
+                f"thu/{uuid.uuid4().hex}.png",
+                "0" * 64,
+                nv.staff_id,
+            )
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with conn.transaction():
+                    await conn.execute(
+                        "UPDATE public.phieu_bao_loi SET kho_o_buoc = 'sửa' "
+                        "WHERE id = $1::uuid",
+                        pid,
+                    )
+            # Thoát vai trước khi giao dịch đóng (giao dịch vẫn commit tệp thử —
+            # DB tạm của test-nhanh, xoá sau lượt chạy).
+            await conn.execute("RESET ROLE")

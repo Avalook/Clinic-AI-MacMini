@@ -1,0 +1,11 @@
+-- Phiếu báo lỗi — quyền KHOÁ DÒNG cho service_role.
+--
+-- Trigger trần 20 tệp (`phieu_bao_loi_tep_tran`) và lệnh đổi trạng thái
+-- (`BaoLoiService.ghi_xu_ly`) đều `SELECT … FOR UPDATE` dòng `phieu_bao_loi` để
+-- hai lượt chen nhau xếp hàng. Postgres đòi quyền UPDATE trên ít nhất một cột cho
+-- mọi kiểu khoá dòng; migration 20261203400000 chỉ cấp SELECT, INSERT. Nếu API
+-- nối DB bằng service_role thì gắn tệp / đổi trạng thái sẽ "permission denied".
+--
+-- Cấp UPDATE đúng cột `id` (khoá chính, không ai đổi): đủ để khoá dòng, không mở
+-- đường sửa nội dung phiếu — phiếu vẫn chỉ thêm, không sửa (luật 4).
+GRANT UPDATE (id) ON public.phieu_bao_loi TO service_role;
