@@ -967,8 +967,8 @@ class DongDemRequest(BaseModel):
     don_vi: str
     # Chuỗi / số / null: rỗng = bỏ dòng; rác → 422 ở service (không ghi gì).
     dem: Any = None
-    # Lúc người đếm gõ số (ISO); rác / thiếu → giờ máy chủ.
-    dem_luc: str | None = Field(default=None, max_length=64)
+    dem_luc: str | None = Field(default=None, max_length=64)  # lúc gõ số, ISO
+    drug_batch_id: str | None = Field(default=None, max_length=64)  # đếm theo lô
 
 
 class LuuDemRequest(BaseModel):

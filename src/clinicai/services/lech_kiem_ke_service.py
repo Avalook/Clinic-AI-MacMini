@@ -21,11 +21,11 @@ from clinicai.core.clock import CLINIC_TZ, hom_nay_vn
 from clinicai.core.tran import canh_bao_neu_day
 from clinicai.permissions.can import can
 from clinicai.services.kho_thuoc_service import dau_ngay_vn, khoang_xnt
+from clinicai.services.kiem_ke_ap_lech import ap_lech_chia, ghi_adjust
 from clinicai.services.kiem_ke_ca_service import (
     KIEM_SAU,
-    _ap_lech,
     _co_kiem_sau,
-    _ghi_adjust,
+    _co_so,
     _khoa_lo_quay,
     ca_cua_gio,
     lo_co_kiem_sau,
@@ -38,6 +38,11 @@ from clinicai.services.pharmacy_service import ghi_nhat_ky
 QUYEN_SUA_SO = ("report.view", "config.clinic.manage")
 
 TRAN_DONG = 1000
+
+DEM_THEO_LO = (
+    "Thuốc này đã đếm theo từng lô — chưa sửa số sau cùng được ở đây. Muốn sửa:"
+    " hoàn tác phiếu kiểm ca rồi đếm lại và chốt."
+)
 
 _SQL_CA = """
 SELECT 'CA' AS nguon, d.id::text AS dong_id, k.ngay, k.ca, k.loai,
@@ -215,6 +220,16 @@ async def sua_so_sau_cung(
             da_hoan_tac = bool(g["da_hoan_tac"])
         if da_hoan_tac:
             raise ConflictError("Phiếu này đã hoàn tác — không sửa số được.")
+        # Dòng đếm theo lô (02/12/2026): sửa ở đây chia theo thuốc, sẽ ghi ADJUST vào
+        # lô khác lô đã đếm và lệch với số từng lô trong phiếu → chặn, chờ bản sửa
+        # theo lô.
+        if nguon == "CA" and await conn.fetchval(
+            "SELECT 1 FROM public.kiem_ke_ca_dong_lo l JOIN public.kiem_ke_ca_dong d"
+            " ON d.kiem_ke_ca_id = l.kiem_ke_ca_id AND d.drug_catalog_id ="
+            " l.drug_catalog_id AND d.don_vi = l.don_vi WHERE d.id = $1::uuid LIMIT 1",
+            ma,
+        ):
+            raise ConflictError(DEM_THEO_LO)
         co_sau = (
             await _co_kiem_sau(
                 conn, identity, g["phieu"], g["thuoc"], g["don_vi"], g["moc"]
@@ -251,9 +266,10 @@ async def sua_so_sau_cung(
         )
         if nguon == "CA":
             await _khoa_lo_quay(conn, identity, [g["thuoc"]])
-            da_ap, _lo, thieu = await _ap_lech(
+            da_ap, _lo, thieu = await ap_lech_chia(
                 conn,
                 identity,
+                _co_so(identity),
                 g["thuoc"],
                 g["don_vi"],
                 chenh,
@@ -274,7 +290,7 @@ async def sua_so_sau_cung(
                 raise ConflictError(
                     f"Lô này chỉ còn {ton} — không trừ thêm được {-chenh}."
                 )
-            await _ghi_adjust(
+            await ghi_adjust(
                 conn, identity, g["lo"], chenh, sua_id, ly, ref_type="kiem_ke_sua"
             )
         await ghi_nhat_ky(

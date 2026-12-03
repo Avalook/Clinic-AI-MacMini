@@ -13,8 +13,9 @@ import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
 import { INPUT, TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
+import DongLechChot from "./DongLechChot";
 import type { InvBatch } from "./InventoryBoard";
-import { dongCanDem, khoaDong } from "./dong-kiem-ca";
+import { dongCanDem, hanNgan, khoaDong, soCuaDong, soDaNhap } from "./dong-kiem-ca";
 import { soKho } from "./gui-kho";
 import { dongCanGui, type ManDem } from "./gui-dem";
 import { ChuTuLuu, useTuLuuKiemCa } from "./tu-luu-kiem-ca";
@@ -147,9 +148,7 @@ export default function KiemKeCa({
   const nap = (p: Phieu) => {
     setPhieu(p);
     setGioGo({});
-    setNhap(
-      Object.fromEntries(p.dong.map((d) => [khoaDong(d.drug_catalog_id, d.don_vi), String(d.dem)])),
-    );
+    setNhap(soDaNhap(p.dong));
   };
 
   const docLai = async (id: string) => {
@@ -308,15 +307,8 @@ export default function KiemKeCa({
   const coLech = (phieu?.dong ?? []).some(
     (d) => d.lech !== null && d.lech !== 0 && d.giao_da_tach === null,
   );
-  const hang = daChot
-    ? (phieu?.dong ?? []).map((d) => ({
-        khoa: khoaDong(d.drug_catalog_id, d.don_vi),
-        ten: d.ten,
-        dv: d.don_vi,
-      }))
-    : phieu?.phieu_truoc_id
-      ? phieu.dong.map((d) => ({ khoa: khoaDong(d.drug_catalog_id, d.don_vi), ten: d.ten, dv: d.don_vi }))
-      : dong;
+  // Đã chốt / bản sửa: chỉ dòng của phiếu (từng lô nếu đếm theo lô), không thêm lô quầy.
+  const hang = daChot || phieu?.phieu_truoc_id ? dongCanDem([], phieu?.dong ?? []) : dong;
   const tuKhoa = boDauThuoc(timThuoc.trim());
   // Chỉ lọc những gì đang nhìn thấy; `luu()` vẫn gửi mọi số đã nhập trong nháp.
   const hangHien = hang.filter((d) => !tuKhoa || boDauThuoc(d.ten).includes(tuKhoa));
@@ -538,34 +530,11 @@ export default function KiemKeCa({
                 setLechCho(null);
               }}
             >
-              {(lechCho ?? []).length > 0 ? (
-                <ul className="space-y-2">
-                  {(lechCho ?? []).map((d) => {
-                    const k = khoaDong(d.drug_catalog_id, d.don_vi);
-                    return (
-                      <li key={k} className="space-y-1">
-                        <p className="text-meta text-ink">
-                          <span className="font-medium">{d.ten}</span> · đếm {soKho(d.dem)} {d.don_vi}, sổ{" "}
-                          {soKho(d.ton_may)}
-                          {d.giao_chua_gan_lo ? `, đã giao chưa gắn lô ${soKho(d.giao_chua_gan_lo)}` : ""} · lệch{" "}
-                          <span className="font-semibold text-danger">
-                            {d.lech > 0 ? "+" : ""}
-                            {soKho(d.lech)}
-                          </span>
-                        </p>
-                        <input
-                          value={lyDoDong[k] ?? ""}
-                          maxLength={500}
-                          aria-label={`Lý do lệch — ${d.ten}`}
-                          placeholder="Vỡ, thất lạc, đếm nhầm…"
-                          onChange={(e) => setLyDoDong({ ...lyDoDong, [k]: e.target.value })}
-                          className={INPUT}
-                        />
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
+              <DongLechChot
+                lech={lechCho ?? []}
+                lyDo={lyDoDong}
+                datLyDo={(k, v) => setLyDoDong((c) => ({ ...c, [k]: v }))}
+              />
             </XacNhanTaiCho>
           ) : null}
 
@@ -582,13 +551,15 @@ export default function KiemKeCa({
                   className={INPUT}
                 />
               </label>
-              <span className="text-meta text-ink-muted">Đã đếm {soDaDem} / {hang.length} mặt hàng</span>
+              <span className="text-meta text-ink-muted">
+                Đã đếm {soDaDem} / {hang.length} {hang.some((d) => d.lo) ? "lô" : "mặt hàng"}
+              </span>
             </div>
             <table className="w-full min-w-xl text-left text-body">
               <thead className={TBL_HEAD}>
                 <tr>
-                  <th className="px-3 py-2">Thuốc</th>
-                  <th className="px-3 py-2">Đơn vị</th>
+                  <th className="px-3 py-2">Thuốc · lô</th>
+                  <th className="px-3 py-2">Hạn</th>
                   <th className="px-3 py-2 text-right">Số lượng</th>
                   {daChot ? (
                     <>
@@ -608,21 +579,28 @@ export default function KiemKeCa({
                     </td>
                   </tr>
                 ) : hangHien.map((d) => {
-                  const k = phieu.dong.find(
-                    (x) => khoaDong(x.drug_catalog_id, x.don_vi) === d.khoa,
-                  );
+                  // `k`: dòng thuốc (lý do, phần chờ gán — một lần mỗi thuốc); `s`: số của lô.
+                  const { dong: k, lo } = soCuaDong(phieu.dong, d);
+                  const s = d.lo ? lo : k;
                   return (
                     <tr key={d.khoa}>
-                      <td className="px-3 py-2 font-medium text-ink">{d.ten}</td>
-                      <td className="px-3 py-2 text-ink-muted">{d.dv}</td>
+                      <td className="px-3 py-2 text-ink">
+                        {d.dauNhom ? (
+                          <span className="font-medium">
+                            {d.ten} <span className="font-normal text-ink-muted">{d.dv}</span>
+                          </span>
+                        ) : null}
+                        {d.maLo ? <span className="block text-meta text-ink-muted">Lô {d.maLo}</span> : null}
+                      </td>
+                      <td className="px-3 py-2 text-meta text-ink-muted">{d.lo ? hanNgan(d.han) : "—"}</td>
                       <td className="px-3 py-2 text-right">
                         {daChot ? (
-                          <span className="tabular-nums">{soKho(k?.dem)}</span>
+                          <span className="tabular-nums">{soKho(s?.dem)}</span>
                         ) : (
                           <input
                             value={nhap[d.khoa] ?? ""}
                             inputMode="decimal"
-                            aria-label={`Số đếm — ${d.ten}`}
+                            aria-label={`Số đếm — ${d.ten}${d.maLo ? ` lô ${d.maLo}` : ""}`}
                             // Đang hỏi "Chốt?" thì khoá: bảng lệch đã tính theo số đã lưu,
                             // số gõ lúc này sẽ bị bản chốt đè mất.
                             disabled={!ghiDuoc || hoiChot === phieu.id}
@@ -638,21 +616,21 @@ export default function KiemKeCa({
                       {daChot ? (
                         <>
                           <td className="px-3 py-2 text-right tabular-nums text-ink-muted">
-                            {soKho(k?.ton_may)}
+                            {soKho(s?.ton_may)}
                           </td>
                           <td
                             className={`px-3 py-2 text-right font-semibold tabular-nums ${
-                              k?.lech ? "text-danger" : "text-ink-muted"
+                              Number(s?.lech) ? "text-danger" : "text-ink-muted"
                             }`}
                           >
-                            {k?.lech ? `${k.lech > 0 ? "+" : ""}${soKho(k.lech)}` : "0"}
+                            {Number(s?.lech) ? `${Number(s?.lech) > 0 ? "+" : ""}${soKho(s?.lech)}` : "0"}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums text-ink-muted">
-                            {k?.giao_chua_gan_lo ? soKho(k.giao_chua_gan_lo) : "—"}
+                            {d.dauNhom && k?.giao_chua_gan_lo ? soKho(k.giao_chua_gan_lo) : "—"}
                           </td>
                           <td className="px-3 py-2 text-ink-muted">
-                            {k?.ly_do ?? "—"}
-                            {k?.chua_ap ? (
+                            {d.dauNhom ? (k?.ly_do ?? "—") : null}
+                            {d.dauNhom && k?.chua_ap ? (
                               <span className="block text-meta text-danger">
                                 Chưa khớp {soKho(k.chua_ap)}: {k.chua_ap_ly_do}
                               </span>

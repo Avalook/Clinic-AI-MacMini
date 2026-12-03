@@ -202,6 +202,20 @@ test("Bản sửa: tự lưu không gửi ô trống (tránh 422 cả lô); Lưu
   assert.deepEqual(dongCanGui(m, false).map((d) => [d.drug_catalog_id, d.dem]), [["t1", null], ["t2", "4"]]);
 });
 
+test("Đếm theo lô (02/12): dòng có lô gửi kèm drug_batch_id, dòng theo thuốc thì không", () => {
+  const m: ManDem = {
+    ...phieu("A", { "t1|gói|l1": "3", "t2|viên": "4" }),
+    hang: [
+      { khoa: "t1|gói|l1", thuoc: "t1", dv: "gói", lo: "l1" },
+      { khoa: "t2|viên", thuoc: "t2", dv: "viên" },
+    ],
+  };
+  assert.deepEqual(
+    dongCanGui(m, false).map((d) => [d.drug_catalog_id, d.dem, d.drug_batch_id ?? null]),
+    [["t1", "3", "l1"], ["t2", "4", null]],
+  );
+});
+
 test("409 (phiếu đã chốt ở máy khác): không tự thử lại, báo màn nạp lại", async () => {
   const s = (() => {
     const { dh } = dongHoGia();

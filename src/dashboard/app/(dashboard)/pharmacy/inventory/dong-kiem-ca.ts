@@ -1,9 +1,14 @@
-// Dòng cần đếm ở Kiểm đầu / cuối ca: mọi (thuốc, đơn vị) có lô QUẦY CÒN THUỐC, cộng các
-// dòng đã nằm trong phiếu đang mở. Lô quầy tồn 0 không vào: trưa 16/11 chuyển tồn quầy
-// về kho để lại 145 lô QUẦY rỗng, màn đòi đếm ~100 thuốc quầy không có (Tuyền: quầy chỉ
-// hiện thuốc đã chuyển sang).
+// Dòng cần đếm ở Kiểm đầu / cuối ca: mỗi LÔ QUẦY CÒN THUỐC một dòng (Tuyền duyệt
+// 02/12/2026 — đếm theo lô, lệch ghi thẳng vào đúng lô), cộng các dòng đã nằm trong
+// phiếu đang mở. Lô quầy tồn 0 không vào: trưa 16/11 chuyển tồn quầy về kho để lại
+// 145 lô QUẦY rỗng, màn đòi đếm ~100 thuốc quầy không có (Tuyền: quầy chỉ hiện thuốc
+// đã chuyển sang). Phiếu cũ / bản sửa đếm theo thuốc (không có lô) vẫn hiện một dòng
+// mỗi (thuốc, đơn vị) như trước.
 
 export type LoKiem = {
+  id?: string;
+  batch_code?: string;
+  expiry_date?: string | null;
   drug_catalog_id: string | null;
   unit: string;
   noi_chua?: string | null;
@@ -11,29 +16,110 @@ export type LoKiem = {
   drug?: { name_base?: string | null; name_raw?: string | null; variant?: string | null } | null;
 };
 
-export type DongPhieuKiem = { drug_catalog_id: string; don_vi: string; ten: string };
+/** Số đếm một lô trong phiếu (máy chủ trả trong `dong[].lo`). */
+export type LoPhieu = {
+  drug_batch_id: string;
+  batch_code: string;
+  expiry_date: string | null;
+  dem?: number | string;
+  ton_may?: number | null;
+  lech?: number | null;
+  chua_ap?: number | null;
+};
 
-export type DongCanDem = { khoa: string; thuoc: string; ten: string; dv: string };
+export type DongPhieuKiem = { drug_catalog_id: string; don_vi: string; ten: string; lo?: LoPhieu[] };
 
-export const khoaDong = (thuoc: string, dv: string) => `${thuoc}|${dv.trim().toLowerCase()}`;
+export type DongCanDem = {
+  khoa: string;
+  thuoc: string;
+  ten: string;
+  dv: string;
+  /** Có = dòng một lô (gửi `drug_batch_id`); không = dòng theo thuốc (phiếu cũ). */
+  lo?: string;
+  maLo?: string;
+  han?: string | null;
+  /** Dòng đầu của thuốc — chỉ dòng này hiện tên thuốc. */
+  dauNhom?: boolean;
+};
+
+export const khoaDong = (thuoc: string, dv: string, lo?: string) =>
+  `${thuoc}|${dv.trim().toLowerCase()}${lo ? `|${lo}` : ""}`;
+
+/** Hạn "YYYY-MM-DD" → "dd/mm/yyyy"; thiếu → "—". */
+export const hanNgan = (iso: string | null | undefined) =>
+  iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "—";
 
 export function dongCanDem(batches: LoKiem[], dongPhieu: DongPhieuKiem[]): DongCanDem[] {
   const m = new Map<string, DongCanDem>();
+  const coLo = new Set<string>();
+  const them = (d: DongCanDem) => {
+    if (m.has(d.khoa)) return;
+    m.set(d.khoa, d);
+    if (d.lo) coLo.add(khoaDong(d.thuoc, d.dv));
+  };
   for (const b of batches) {
     if (b.noi_chua === "KHO" || !b.drug_catalog_id || !(Number(b.quantity_on_hand) > 0)) continue;
-    const k = khoaDong(b.drug_catalog_id, b.unit);
-    if (m.has(k)) continue;
     const bien = b.drug?.variant ? ` (${b.drug.variant})` : "";
-    m.set(k, {
-      khoa: k,
+    const ten = `${b.drug?.name_base ?? b.drug?.name_raw ?? "—"}${bien}`;
+    if (!b.id) {
+      them({ khoa: khoaDong(b.drug_catalog_id, b.unit), thuoc: b.drug_catalog_id, ten, dv: b.unit });
+      continue;
+    }
+    them({
+      khoa: khoaDong(b.drug_catalog_id, b.unit, b.id),
       thuoc: b.drug_catalog_id,
-      ten: `${b.drug?.name_base ?? b.drug?.name_raw ?? "—"}${bien}`,
+      ten,
       dv: b.unit,
+      lo: b.id,
+      maLo: b.batch_code,
+      han: b.expiry_date ?? null,
     });
   }
   for (const d of dongPhieu) {
-    const k = khoaDong(d.drug_catalog_id, d.don_vi);
-    if (!m.has(k)) m.set(k, { khoa: k, thuoc: d.drug_catalog_id, ten: d.ten, dv: d.don_vi });
+    for (const l of d.lo ?? []) {
+      them({
+        khoa: khoaDong(d.drug_catalog_id, d.don_vi, l.drug_batch_id),
+        thuoc: d.drug_catalog_id,
+        ten: d.ten,
+        dv: d.don_vi,
+        lo: l.drug_batch_id,
+        maLo: l.batch_code,
+        han: l.expiry_date,
+      });
+    }
   }
-  return [...m.values()].sort((a, b) => a.ten.localeCompare(b.ten, "vi"));
+  for (const d of dongPhieu) {
+    // Dòng theo thuốc của phiếu cũ: thuốc nay đã có dòng lô thì đếm theo lô.
+    if (!d.lo?.length && !coLo.has(khoaDong(d.drug_catalog_id, d.don_vi))) {
+      them({ khoa: khoaDong(d.drug_catalog_id, d.don_vi), thuoc: d.drug_catalog_id, ten: d.ten, dv: d.don_vi });
+    }
+  }
+  const ra = [...m.values()].sort(
+    (a, b) =>
+      a.ten.localeCompare(b.ten, "vi") ||
+      a.dv.localeCompare(b.dv, "vi") ||
+      (a.han ?? "9999").localeCompare(b.han ?? "9999") ||
+      (a.maLo ?? "").localeCompare(b.maLo ?? ""),
+  );
+  return ra.map((d, i) => ({
+    ...d,
+    dauNhom: i === 0 || khoaDong(ra[i - 1].thuoc, ra[i - 1].dv) !== khoaDong(d.thuoc, d.dv),
+  }));
+}
+
+/** Ô nhập lúc nạp phiếu: số từng lô, hoặc số theo thuốc với phiếu cũ. */
+export function soDaNhap(dongPhieu: (DongPhieuKiem & { dem: number | string })[]): Record<string, string> {
+  return Object.fromEntries(
+    dongPhieu.flatMap((d) =>
+      d.lo?.length
+        ? d.lo.map((l) => [khoaDong(d.drug_catalog_id, d.don_vi, l.drug_batch_id), String(l.dem ?? "")])
+        : [[khoaDong(d.drug_catalog_id, d.don_vi), String(d.dem)]],
+    ),
+  );
+}
+
+/** Dòng phiếu (theo thuốc) và lô (nếu có) mà một dòng đang hiện ứng với. */
+export function soCuaDong<D extends DongPhieuKiem>(dongPhieu: D[], d: DongCanDem): { dong?: D; lo?: LoPhieu } {
+  const dong = dongPhieu.find((x) => khoaDong(x.drug_catalog_id, x.don_vi) === khoaDong(d.thuoc, d.dv));
+  return { dong, lo: d.lo ? dong?.lo?.find((l) => l.drug_batch_id === d.lo) : undefined };
 }

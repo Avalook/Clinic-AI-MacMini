@@ -1,6 +1,8 @@
 // Kiểu dữ liệu + lời gọi API của màn Kiểm kê ca (`KiemKeCa.tsx`) — tách ra 20/11/2026
 // để màn không vượt trần dòng. Chỉ chuyển nguyên văn, không đổi hành vi.
 
+import type { LoPhieu } from "./dong-kiem-ca";
+
 export type Ca = "SANG" | "CHIEU" | "TOI";
 export type Loai = "DAU" | "CUOI" | "DOT_XUAT";
 
@@ -18,6 +20,8 @@ export interface DongKiem {
   chua_ap_ly_do: string | null;
   /** Có giá trị = phiếu từ 31/10: chốt đã ghi sổ, không còn bước điều chỉnh riêng. */
   giao_da_tach: number | null;
+  /** Số từng lô (đếm theo lô, 02/12/2026); rỗng = phiếu đếm theo thuốc. */
+  lo?: LoPhieu[];
 }
 
 /** Dòng lệch máy chủ tính trước khi chốt. */
@@ -29,6 +33,7 @@ export interface DongLech {
   ton_may: number;
   giao_chua_gan_lo: number;
   lech: number;
+  lo?: { batch_code: string; dem: number; ton_may: number; lech: number }[];
 }
 
 export interface Phieu {
