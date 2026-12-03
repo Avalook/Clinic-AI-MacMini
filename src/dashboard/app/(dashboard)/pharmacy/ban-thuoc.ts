@@ -89,6 +89,8 @@ export interface DongDon {
   closed: boolean;
   /** Hết việc: đã chốt hoặc đã giao đủ số mua — máy chủ tính (03/12). */
   xong: boolean;
+  /** Lượt đã thu, khách không mua dòng này (bỏ tick ở quầy) — không còn gì để giao. */
+  khong_mua?: boolean;
   refusal_reason: string | null;
   dosage_instructions: string | null;
   drug_catalog_id: string | null;
@@ -207,10 +209,11 @@ export const GIAI_DOAN: Record<GiaiDoan, { nhan: string; tone: StatusTone; giai_
       "Khách chuyển khoản / QR, thu ngân chưa xác minh. Các lô đang được giữ; chỉ đổi lô được.",
   },
   DA_THU: {
-    nhan: "Đã thu — giao thuốc",
+    // Tuyền 03/12: "tạo bill thu tiền là giao thuốc rồi" — thu xong máy tự giao.
+    nhan: "Đã thu",
     tone: "in_progress",
     giai_thich:
-      "Tiền thuốc đã thu. Có lô thì giao từ đúng lô đã bán; chưa có lô thì giao luôn, gán lô sau. Giao một phần được.",
+      "Tiền thuốc đã thu — máy tự giao phần khách mua và trừ kho; dòng khách không mua không cần làm gì. Dòng nào còn \"Chưa giao\" là máy chưa giao được (thiếu lô) — bấm Giao.",
   },
   CAN_DOI_SOAT: {
     nhan: "Cần đối soát",

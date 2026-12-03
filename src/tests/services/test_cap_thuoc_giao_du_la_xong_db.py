@@ -15,6 +15,7 @@ import pytest
 from clinicai.services import ban_thuoc_service as bt
 from clinicai.services.ban_le_service import BanLeService
 from clinicai.services.pharmacy_service import PharmacyService
+from clinicai.services.quay_thuoc_service import QuayThuocService
 from tests.services.test_tien_thuoc_cp1_db import (  # noqa: F401
     Quay,
     _don,
@@ -127,6 +128,61 @@ async def test_hoan_tac_giao_dong_giao_du_quay_lai_dang_xu_ly(q: Quay) -> None:
     )
     d = await _dong(q, rx)
     assert d is not None and d["xong"] is False
+
+
+async def _hai_dong_bo_tick_mot(q: Quay) -> tuple[str, str]:
+    """Đơn hai thuốc; thu ngân bỏ tick dòng thứ hai (khách không mua)."""
+    mua, thuoc_mua = await _dong_da_xac_dinh(q, 3)
+    bo = await _don(q, 2, ten="dong khach khong mua")
+    thuoc_bo = await _thuoc(q, ten=f"Không mua {q.duoi}")
+    await PharmacyService(q.pool).xac_dinh_thuoc(
+        identity=q.duoc_si, prescription_id=bo, drug_catalog_id=thuoc_bo
+    )
+    await _nhap_lo(q, thuoc_mua, 20)
+    await _nhap_lo(q, thuoc_bo, 20)
+    await QuayThuocService(q.pool).chon(
+        prescription_id=bo, mua=False, identity=q.thu_ngan
+    )
+    return mua, bo
+
+
+async def test_khach_khong_mua_luot_da_thu_la_xong_khong_con_chot(q: Quay) -> None:
+    """Tuyền 03/12: "tạo bill thu tiền là giao thuốc rồi còn ấn giao cái gì"."""
+    mua, bo = await _hai_dong_bo_tick_mot(q)
+    await _thu(q)
+    await _giao(q, mua, 3)
+    d = await _dong(q, bo)
+    assert d is not None, "thu hôm nay: vẫn thấy ở Xong hôm nay"
+    assert (d["xong"], d["khong_mua"]) == (True, True)
+    assert d["thao_tac"]["chot"] is False and d["thao_tac"]["giao_khong_lo"] is False
+    dm = await _dong(q, mua)
+    assert dm is not None and dm["xong"] is True and dm["thao_tac"]["chot"] is False
+
+
+async def test_khach_khong_mua_chua_thu_van_con_viec(q: Quay) -> None:
+    _mua, bo = await _hai_dong_bo_tick_mot(q)
+    d = await _dong(q, bo)
+    assert d is not None and (d["xong"], d["khong_mua"]) == (False, False)
+
+
+async def test_khach_khong_mua_thu_tu_hom_truoc_roi_khoi_man(q: Quay) -> None:
+    mua, bo = await _hai_dong_bo_tick_mot(q)
+    await _thu(q)
+    await _giao(q, mua, 3)
+    async with q.pool.acquire() as conn:
+        # Dựng ca "thu từ hôm kia" — trigger sổ tiền chặn mọi UPDATE (đúng ý),
+        # nên tắt trigger cho riêng kết nối này của DB test tạm.
+        await conn.execute("SET session_replication_role = replica")
+        await conn.execute(
+            "UPDATE payment_cycle SET created_at = now() - interval '2 days',"
+            " paid_at = now() - interval '2 days'"
+            " WHERE visit_id = $1::uuid",
+            q.visit_id,
+        )
+        await conn.execute("SET session_replication_role = origin")
+    await _lui_ngay_giao(q, mua)
+    assert await _dong(q, bo) is None
+    assert await _dong(q, mua) is None
 
 
 async def test_phieu_da_thu_tra_so_tien_va_hinh_thuc(q: Quay) -> None:

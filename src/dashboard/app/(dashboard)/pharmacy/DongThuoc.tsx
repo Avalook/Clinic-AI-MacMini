@@ -150,7 +150,7 @@ export default function DongThuoc({
           </div>
         </div>
         <span className="text-meta text-ink-soft">
-          {NHAN_CAP[dong.dispense_status ?? ""] ?? dong.dispense_status}
+          {dong.khong_mua ? "Khách không mua" : (NHAN_CAP[dong.dispense_status ?? ""] ?? dong.dispense_status)}
           {dong.dispensed_qty > 0 &&
             ` · đã giao ${fmtSo(dong.dispensed_qty)} ${dong.unit ?? ""}`}
           {dong.da_giao_goc ? ` (${dong.da_giao_goc})` : ""}
@@ -248,14 +248,13 @@ export default function DongThuoc({
                 <span className="ml-2 text-meta text-ink-muted">{dong.quy_doi}</span>
               ) : null}
               {/* C14: bác sĩ quên số lượng — thu ngân thuốc điền ở quầy, không chờ bác sĩ. */}
-              {dong.quantity_num === null ? (
+              {dong.quantity_num === null && !dong.khong_mua ? (
                 <span className="ml-2 text-meta text-warning">
                   chưa có số lượng — thu ngân thuốc điền ở màn Thu tiền thuốc
                 </span>
               ) : null}
               {/* Hai bản đơn (Tuyền 24/09): bác sĩ kê ↔ khách chốt mua. */}
-              {dong.purchased_qty !== null &&
-              dong.quantity_num !== null &&
+              {!dong.khong_mua && dong.purchased_qty !== null && dong.quantity_num !== null &&
               dong.purchased_qty !== dong.quantity_num ? (
                 <span className="ml-2 text-meta text-warning">
                   khác số kê {fmtSo(dong.quantity_num)}
