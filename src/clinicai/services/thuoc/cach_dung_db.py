@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
@@ -28,6 +29,7 @@ from clinicai.services.thuoc.cach_dung import (
     SO_NGAY_TOI_DA,
     CachDung,
     cau_cach_dung,
+    cau_so_luong,
     chu_o_so,
     chua_chon_khoang,
     doc_ct,
@@ -188,6 +190,40 @@ async def chuan_hoa_don(
     return [chuan_hoa_dong(d, dvl.get(str(d.get("drug_catalog_id")))) for d in dong]
 
 
+def cach_tinh_dong(d: Mapping[str, Any], dvl: DonViLieu | None) -> str | None:
+    """Câu "2 viên × 30 ngày = 60 viên → 1 hộp (…)" của một dòng ĐÃ LƯU (bàn khám,
+    quầy). Số đang lưu khác phép tính (danh mục đổi số con sau khi kê, quầy gõ thẳng
+    số) → None: không giải thích một con số khác số đang hiện. Ô rác → None."""
+    if dvl is None:
+        return None
+    kq = cau_so_luong(
+        doc_lieu_ngay(chu_o_so(d.get("lieu_ngay"))),
+        doc_so_ngay_dung(chu_o_so(d.get("so_ngay"))),
+        dvl.lieu,
+        dvl.ban,
+        dvl.lieu_moi_ban,
+    )
+    luu = chuan(str(d.get("quantity") or ""))
+    if kq is None or luu != chuan(f"{kq[0]} {dvl.ban}"):
+        return None
+    return kq[1]
+
+
+async def gan_cach_tinh(
+    pool: asyncpg.Pool, clinic_id: str, dong: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Đơn bàn khám (`PhieuKhamService.doc_don_thuoc`) + `so_luong_cach_tinh`."""
+    ids = [str(d["drug_catalog_id"]) for d in dong if d.get("drug_catalog_id")]
+    dvl: dict[str, DonViLieu] = {}
+    if ids and any(d.get("lieu_ngay") for d in dong):
+        async with pool.acquire() as conn:
+            dvl = await doc_don_vi_lieu(conn, clinic_id, ids)
+    for d in dong:
+        x = dvl.get(str(d.get("drug_catalog_id") or ""))
+        d["so_luong_cach_tinh"] = cach_tinh_dong(d, x)
+    return dong
+
+
 def lieu_cot(item: dict[str, Any]) -> tuple[Decimal | None, int | None]:
     """Hai cột `prescription.lieu_ngay`, `so_ngay` của một dòng (chuẩn hoá / đọc DB)."""
     return item.get("lieu_ngay"), item.get("so_ngay")
@@ -313,12 +349,14 @@ async def luu_mac_dinh(
 
 __all__ = [
     "DonViLieu",
+    "cach_tinh_dong",
     "chuan_hoa_don",
     "chuan_hoa_dong",
     "ct_json",
     "doc_don_vi_lieu",
     "doc_mac_dinh",
     "don_vi_lieu",
+    "gan_cach_tinh",
     "gan_mac_dinh_ke_don",
     "lieu_cot",
     "lieu_moi_don_vi_kho",

@@ -188,11 +188,38 @@ def so_luong_theo_lieu(lieu: Decimal, so_ngay: int, lieu_moi_don_vi: Fraction) -
     return goi_y_so_luong(Fraction(lieu), so_ngay, lieu_moi_don_vi, Fraction(1))
 
 
+def cau_so_luong(
+    lieu: Decimal | None,
+    so_ngay: int | None,
+    don_vi_lieu: str,
+    ban: str,
+    lieu_moi_ban: Fraction,
+) -> tuple[int, str] | None:
+    """Số đơn vị bán + câu giải thích cho màn (Tuyền 03/12, Besuto: màn chỉ ghi "1 hộp"
+    trông như tính sai). "2 viên × 30 ngày = 60 viên → 1 hộp (1 hộp = 60 viên)"; không
+    tròn hộp thì thêm ", dư 50 viên" — khách mua nguyên hộp. Bán đúng đơn vị liều thì
+    chỉ "1 viên × 10 ngày = 10 viên". Thiếu liều / số ngày → None."""
+    if lieu is None or so_ngay is None:
+        return None
+    n = so_luong_theo_lieu(lieu, so_ngay, lieu_moi_ban)
+    tong = Fraction(lieu) * so_ngay
+    dv = don_vi_lieu.strip()
+    dau = f"{_so_lieu_chu(lieu)} {dv} × {so_ngay} ngày = {_so_lieu_chu(tong)} {dv}"
+    if lieu_moi_ban == 1 and ban.strip().casefold() == dv.casefold():
+        return n, dau
+    du = n * lieu_moi_ban - tong
+    qc = f"1 {ban} = {_so_lieu_chu(lieu_moi_ban)} {dv}"
+    if du > 0:
+        qc += f", dư {_so_lieu_chu(du)} {dv}"
+    return n, f"{dau} → {n} {ban} ({qc})"
+
+
 __all__ = [
     "LIEU_NGAY_TOI_DA",
     "SO_NGAY_TOI_DA",
     "CachDung",
     "cau_cach_dung",
+    "cau_so_luong",
     "chu_o_so",
     "doc_ct",
     "doc_lieu_ngay",

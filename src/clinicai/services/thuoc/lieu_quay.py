@@ -17,20 +17,26 @@ from clinicai.api.identity import StaffIdentity
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.quay_thuoc_service import BAC_SI, QuayThuocService
 from clinicai.services.thuoc.cach_dung import so_luong_theo_lieu
-from clinicai.services.thuoc.cach_dung_db import chuan_hoa_dong, doc_don_vi_lieu
+from clinicai.services.thuoc.cach_dung_db import (
+    cach_tinh_dong,
+    chuan_hoa_dong,
+    doc_don_vi_lieu,
+)
 
 
 async def gan_don_vi_lieu(
     pool: Any, clinic_id: str, don: dict[str, Any]
 ) -> dict[str, Any]:
     """Đơn bán của quầy (`QuayThuocService.doc`) + đơn vị liều mỗi dòng bác sĩ kê, để ô
-    ghi đúng như bàn khám "Liều dùng (viên/ngày)" — cùng `doc_don_vi_lieu`."""
+    ghi đúng như bàn khám "Liều dùng (viên/ngày)" — cùng `doc_don_vi_lieu` — và câu
+    "2 viên × 30 ngày = 60 viên → 1 hộp (1 hộp = 60 viên)" như bàn khám (03/12)."""
     ids = [d["drug_catalog_id"] for d in don["dong"] if d["drug_catalog_id"]]
     async with pool.acquire() as conn:
         dvl = await doc_don_vi_lieu(conn, clinic_id, ids) if ids else {}
     for d in don["dong"]:
         x = dvl.get(d["drug_catalog_id"] or "")
         d["don_vi_lieu"] = x.lieu if x else None
+        d["so_luong_cach_tinh"] = cach_tinh_dong(d, x)
     return don
 
 

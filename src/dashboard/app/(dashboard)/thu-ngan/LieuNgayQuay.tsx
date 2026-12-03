@@ -19,6 +19,8 @@ export interface DongLieu {
   so_ngay?: number | null;
   /** Đơn vị liều máy chủ tính theo ("viên"; danh mục chưa khai viên/hộp thì "hộp"). */
   don_vi_lieu?: string | null;
+  /** "2 viên × 30 ngày = 60 viên → 1 hộp (1 hộp = 60 viên)" — máy chủ ghép sẵn. */
+  so_luong_cach_tinh?: string | null;
 }
 
 type O = "lieu" | "ngay";
@@ -72,6 +74,10 @@ export default function LieuNgayQuay({
     <>
       {oSo("lieu", `Liều dùng (${d.don_vi_lieu || "số thuốc"}/ngày)`, "w-20", "decimal")}
       {oSo("ngay", "Số ngày", "w-16", "numeric")}
+      {/* Câu của số ĐÃ LƯU; đang gõ dở thì ẩn (câu cũ không còn đúng). */}
+      {d.so_luong_cach_tinh && Object.keys(nhap).length === 0 ? (
+        <span className="basis-full text-meta text-ink-muted">{d.so_luong_cach_tinh}</span>
+      ) : null}
     </>
   );
 }

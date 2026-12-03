@@ -44,3 +44,22 @@ test("đường cũ PR E 26/11 (máy suy số ngày / ngày hết) đã gỡ h�
   assert.doesNotMatch(doc("app/api/thuoc/[action]/route.ts"), /het-thuoc|cach-dung-tinh|cach-dung\/tinh/);
   assert.doesNotMatch(doc("lib/cach-dung.ts"), /dongKetQua|KetQuaTinh|ngay_het/);
 });
+
+test("câu 'liều × ngày = N viên → M hộp (1 hộp = 60 viên, dư …)' do máy chủ ghép; màn chỉ hiện (03/12)", async () => {
+  const { dongTuDon } = await import("../lib/phieu-kham.ts");
+  const { boTienCu, gopTuMayChu } = await import("../lib/tien-dong-thuoc.ts");
+  const cau = "2 viên × 30 ngày = 60 viên → 1 hộp (1 hộp = 60 viên)";
+  const d = dongTuDon({ id: "p1", drug_catalog_id: "t", drug_name_raw: "Besuto", quantity: "1 hộp",
+    dosage_instructions: null, caution: null, lieu_ngay: "2", so_ngay: 30, so_luong_cach_tinh: cau });
+  assert.equal(d.so_luong_cach_tinh, cau, "đọc đơn giữ câu máy chủ");
+  for (const ma of ["lieu_ngay", "so_ngay"] as const) {
+    assert.equal(boTienCu(d, ma).so_luong_cach_tinh, null, `sửa ${ma}: bỏ câu cũ, chờ bản mới`);
+  }
+  const moi = "1 viên × 10 ngày = 10 viên → 1 hộp (1 hộp = 60 viên, dư 50 viên)";
+  assert.equal(gopTuMayChu([{ ...d, so_luong_cach_tinh: null }], [{ ...d, so_luong_cach_tinh: moi }])?.[0].so_luong_cach_tinh, moi);
+  // Màn bàn khám + quầy chỉ in chữ máy chủ, không tự ghép "×" / "dư".
+  assert.match(doc(MAN), /mayTinh && d\.so_luong_cach_tinh \?/);
+  const quay = doc("app/(dashboard)/thu-ngan/LieuNgayQuay.tsx");
+  assert.match(quay, /\{d\.so_luong_cach_tinh\}/);
+  for (const t of [doc(MAN), quay]) assert.doesNotMatch(t, /`[^`]*dư \$\{/);
+});

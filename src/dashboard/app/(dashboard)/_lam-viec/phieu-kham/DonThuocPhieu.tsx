@@ -323,6 +323,11 @@ export default function DonThuocPhieu({
                       {oNhap(i, d, "so_ngay", "Số ngày", o2, false, "numeric")}
                       {oSoLuong}
                       {oDvt}
+                      {/* Câu máy chủ ghép (03/12): "2 viên × 30 ngày = 60 viên → 1 hộp
+                          (1 hộp = 60 viên, dư …)". Vừa sửa liều/ngày thì chờ bản mới. */}
+                      {mayTinh && d.so_luong_cach_tinh ? (
+                        <p className="text-meta text-ink-muted sm:col-span-12">{d.so_luong_cach_tinh}</p>
+                      ) : null}
                     </>
                   ) : (
                     <>

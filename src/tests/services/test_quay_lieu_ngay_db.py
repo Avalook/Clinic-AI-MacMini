@@ -86,6 +86,8 @@ async def test_quay_dien_lieu_ngay_ra_so_luong_va_bac_si_luu_lai_khong_de(
     don = await QuayThuocService(q.pool).doc(visit_id=q.visit_id, identity=q.thu_ngan)
     don = await gan_don_vi_lieu(q.pool, q.thu_ngan.clinic_id, don)
     assert [x["don_vi_lieu"] for x in don["dong"] if x["id"] == rx] == ["viên"]
+    [cau] = [x["so_luong_cach_tinh"] for x in don["dong"] if x["id"] == rx]
+    assert cau == "2 viên × 5 ngày = 10 viên", "quầy thấy cùng câu với bàn khám"
     await _bac_si_luu_lai(q, rx)
     d = await _dong(q, rx)
     assert (d["quantity"], d["so_luong_do_thu_ngan"]) == ("10 viên", True)
