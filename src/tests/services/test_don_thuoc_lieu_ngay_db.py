@@ -78,6 +78,33 @@ async def test_lieu_2_x_10_ngay_ra_20_vien(pool: asyncpg.Pool) -> None:  # noqa:
     assert (c["quantity"], c["lieu_ngay"], c["so_ngay"]) == ("7 viên", None, None)
 
 
+async def test_dinh_chinh_dong_giu_cho_trong_don(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """Tuyền 03/12 "tự load lại khi nhập": sửa dòng nhà thuốc đã đụng = đính chính
+    (dòng mới, mã mới) — màn kê đơn vẫn đọc nó ở ĐÚNG chỗ cũ, không nhảy xuống cuối."""
+    async with pool.acquire() as conn:
+        bs = await _nguoi(conn, "DOCTOR")
+        luot = await _luot(conn, bs)
+        t = await _ecanix(conn)
+    a = {"drug_catalog_id": t, "drug_name": "Ecanix", "quantity": "1 hộp"}
+    b = {"drug_catalog_id": t, "drug_name": "Ecanix B", "quantity": "2 hộp"}
+    svc = _svc(pool)
+    await svc.luu_don_thuoc(
+        visit_id=luot["visit"], dong=[a, b], ly_do=None, identity=bs
+    )
+    [da, db_] = await svc.doc_don_thuoc(visit_id=luot["visit"], identity=bs)
+    await pool.execute(
+        "UPDATE prescription SET closed_at = now() WHERE id = $1::uuid", da["id"]
+    )
+    sua = [{**a, "id": da["id"], "quantity": "3 hộp"}, {**b, "id": db_["id"]}]
+    await svc.luu_don_thuoc(
+        visit_id=luot["visit"], dong=sua, ly_do="Sửa sau khi chốt", identity=bs
+    )
+    [x, y] = await svc.doc_don_thuoc(visit_id=luot["visit"], identity=bs)
+    assert x["id"] != da["id"], "đính chính: dòng mới"
+    assert (x["drug_name_raw"], x["quantity"]) == ("Ecanix", "3 hộp")
+    assert y["id"] == db_["id"]
+
+
 async def test_nua_vien_lam_tron_len(pool: asyncpg.Pool) -> None:  # noqa: F811
     async with pool.acquire() as conn:
         bs = await _nguoi(conn, "DOCTOR")
