@@ -73,6 +73,7 @@ from clinicai.services.thai_ky_service import dong_bo_tu_phieu, thai_ky_cua_luot
 from clinicai.services.thuoc import gia_dong as gd
 from clinicai.services.thuoc.cach_dung_db import chuan_hoa_don, ct_ra, lieu_ra
 from clinicai.services.thuoc.ke_don import gan_ton_ke_don
+from clinicai.services.thuoc.thu_tu_don import THU_TU_GOC
 
 logger = structlog.get_logger()
 
@@ -778,8 +779,7 @@ class PhieuKhamService:
         tc["mau_thuoc"] = await gan_ton_ke_don(self._pool, identity, mau, bang_dv)
         return tc
 
-    # Đơn thuốc (mục E) — ghi qua ĐÚNG đường bệnh án đang dùng
-    # (`luu_don_chua_ky`), nên nhà thuốc nhận đơn y như trước.
+    # Đơn thuốc (mục E) — ghi qua đường bệnh án đang dùng (`luu_don_chua_ky`).
     async def doc_don_thuoc(
         self, *, visit_id: str, identity: StaffIdentity
     ) -> list[dict[str, Any]]:
@@ -802,7 +802,7 @@ class PhieuKhamService:
                 "  LEFT JOIN staff sk ON sk.id = p.created_by"
                 " WHERE p.clinic_id = $1::uuid AND p.visit_id = $2::uuid"
                 "   AND p.removed_at IS NULL AND p.nguon = 'BAC_SI'"
-                " ORDER BY p.created_at, p.id",
+                f" ORDER BY {THU_TU_GOC}, p.id",
                 identity.clinic_id,
                 visit_id,
             )
