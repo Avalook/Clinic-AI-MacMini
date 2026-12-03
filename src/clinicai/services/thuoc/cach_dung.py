@@ -1,42 +1,32 @@
-"""Cách dùng có cấu trúc: câu in trên đơn, liều/ngày, số ngày dùng, ngày hết, gợi ý SL.
+"""Cách dùng có cấu trúc (câu in trên đơn) + số lượng theo liều × số ngày. Hàm thuần.
 
-Kế hoạch `docs/KE-HOACH-DON-VI-ME-CON-CACH-DUNG.md` mục 2, 4, 5, 6, 10 (PR E). Hàm
-thuần — màn kê đơn chỉ hiển thị kết quả, không tự tính. Theo đúng hành vi trang giả
-lập Tuyền đã duyệt (26/11): `tinhNgay`, `goiYSoLuong`, `cauCachDung`.
+- `CachDung` / `cau_cach_dung`: mặc định ở danh mục (Kho thuốc › Danh mục) và bản chụp
+  trên dòng đơn (`cach_dung_ct`) — câu in do MÁY sinh từ cấu trúc.
+- Liều × số ngày (Tuyền 03/12, `docs/KE-HOACH-DON-THUOC-LIEU-NGAY.md` việc 2): bác sĩ
+  khai liều 1 ngày + số ngày, máy chủ tính số lượng lúc lưu — làm tròn LÊN. Ô rác
+  (chữ, âm, 0, quá trần) đọc ra None, không ném; báo lỗi là việc của nơi gọi.
 
-Luật Tuyền chốt:
-- Thuốc bôi / xịt / nhát / phần gói / thước đo, dùng một lần, khi cần, theo chỉ định →
-  kiểu "chu" (chỉ ghi chữ), KHÔNG tính ngày.
-- Danh mục lưu KHOẢNG ("1–2 lần"); bác sĩ phải chọn một số khi kê — chưa chọn thì
-  không tính (không lấy cận dưới/trên thay bác sĩ).
-- Thiếu "1 [đơn vị kho] có bao nhiêu [viên]" → trả lý do, không đoán.
-- Chu kỳ kinh: luôn báo số ngày (Y−X+1); ngày lịch chỉ ƯỚC TÍNH khi có kinh lần cuối +
-  chu kỳ. Ô kinh lần cuối là chữ tự do → đọc không ra thì bỏ qua, không ném.
+Luật Tuyền chốt cho cấu trúc danh mục: danh mục lưu KHOẢNG ("1–2 lần") thì bác sĩ phải
+chọn một số — chưa chọn thì không sinh câu thiếu (không lấy cận dưới/trên thay bác sĩ).
 """
 
 from __future__ import annotations
 
 import math
 import re
-from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from clinicai.services.thai_ky_service import doc_ngay_tu_do
-
 Kieu = Literal["ngay", "tuan", "thang", "cach_ngay", "chu_ky", "chu"]
 #: Số ngày của một chu kỳ dùng: "tháng" tính 30 ngày (Tuyền 26/11: ngày / tuần / tháng).
 NGAY_MOI_KY = {"ngay": 1, "tuan": 7, "thang": 30}
-CHU_KY_MIN, CHU_KY_MAX = 15, 60
-SO_NGAY_TOI_DA = 3660
+#: Trần ô liều 1 ngày / số ngày một đơn — quá trần là gõ nhầm ("200" ngày), hỏi lại.
+LIEU_NGAY_TOI_DA = Decimal(100)
+SO_NGAY_TOI_DA = 365
 
-LY_DO_CHU = "Chỉ ghi chữ — không tính ngày."
-LY_DO_KHOANG = "Cách dùng có khoảng — chọn một số để máy tính ngày."
-LY_DO_THIEU_LIEU = "Thiếu liều mỗi lần / số lần."
-LY_DO_THIEU_MOC_CHU_KY = "Nhập từ ngày → đến ngày của chu kỳ kinh."
 LY_DO_NGOAI_DANH_MUC = "Thuốc ngoài danh mục — chỉ ghi chữ, không tính ngày."
 
 
@@ -57,7 +47,7 @@ class CachDung(BaseModel):
     den_ngay: int | None = Field(default=None, ge=1, le=60)
     #: Kiểu "cach_ngay": N ngày dùng 1 lần ("cách ngày" = 2, "3 ngày 1 lần" = 3).
     moi_n_ngay: int | None = Field(default=None, ge=2, le=90)
-    #: "trong N ngày" (tuỳ chọn) — dùng để gợi ý số lượng.
+    #: "trong N ngày" (tuỳ chọn) — chỉ để in trong câu.
     trong_ngay: int | None = Field(default=None, ge=1, le=366)
     don_vi_lieu: str = Field(default="viên", min_length=1, max_length=20)
     #: Phần chữ thêm vào câu: thời điểm, lưu ý ngắn ("sau ăn tối").
@@ -149,15 +139,12 @@ def lieu_ngay(ct: CachDung) -> Fraction | None:
     return m * ct.so_lan / NGAY_MOI_KY.get(ct.kieu, 1)
 
 
-def so_luong_so(chu: Any) -> Fraction | None:
-    """ "30", "1,5", "2 viên" → số; "1/2", "uống đến hết", "0", rác → None (không đoán).
-
-    Cùng luật `public.so_luong_tu_van_ban` / `soLuongTuChu`."""
-    m = re.match(r"^\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:$|[^0-9/.,].*$)", str(chu or ""))
-    if not m:
+def moc_chu_ky(ct: CachDung) -> tuple[int, int] | None:
+    """Trả hai mốc chu kỳ kinh khi nhập đủ và đúng thứ tự."""
+    tu_ngay, den_ngay = ct.tu_ngay, ct.den_ngay
+    if tu_ngay is None or den_ngay is None or tu_ngay > den_ngay:
         return None
-    n = Fraction(Decimal(m.group(1).replace(",", ".")))
-    return n if n > 0 else None
+    return tu_ngay, den_ngay
 
 
 def goi_y_so_luong(
@@ -168,148 +155,50 @@ def goi_y_so_luong(
     return math.ceil(Fraction(can) / (lieu_moi_kho * he_so))
 
 
-def doc_ngay_kinh(chu: Any, ngay_ke: date) -> date | None:
-    """Ô "Kinh lần cuối" là chữ tự do — đọc bằng CÙNG hàm của thai kỳ (`sk_lmp`).
-
-    Đọc không ra / ngày không có thật ("31/02") / sau ngày kê → None. Không ném."""
-    d = doc_ngay_tu_do(chu)
-    return d if d is not None and d <= ngay_ke else None
+def chu_o_so(v: Any) -> str:
+    """Chữ trong một ô số (0 vẫn là "0", không phải ô trống)."""
+    return "" if v is None or isinstance(v, bool) else str(v).strip()
 
 
-def doc_chu_ky(chu: Any) -> int | None:
-    m = re.fullmatch(r"\s*(\d{1,3})\s*(?:ngày)?\s*", str(chu or ""))
-    if not m:
+def doc_lieu_ngay(v: Any) -> Decimal | None:
+    """Ô "Liều dùng" (số thuốc uống 1 ngày): "2", "0,5", 1.5 → số, tối đa 3 số lẻ.
+
+    Trống, chữ, âm, 0, quá `LIEU_NGAY_TOI_DA` → None. Không ném."""
+    s = chu_o_so(v).replace(",", ".")
+    if not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,3})?", s):
         return None
-    n = int(m[1])
-    return n if CHU_KY_MIN <= n <= CHU_KY_MAX else None
+    d = Decimal(s)
+    return d.normalize() if 0 < d <= LIEU_NGAY_TOI_DA else None
 
 
-def uoc_tinh_chu_ky(
-    lmp: date, chu_ky: int, tu_ngay: int, den_ngay: int, ngay_ke: date
-) -> dict[str, date]:
-    """Ngày 1 của chu kỳ = ngày đầu ra máu kinh (Cleveland Clinic, Merck). Dùng ngay kỳ
-    HIỆN TẠI nếu ngày bắt đầu uống chưa qua; không thì kỳ kế tiếp (+k×chu kỳ)."""
-    k = max(0, (ngay_ke - lmp).days // chu_ky)
-    if lmp + timedelta(days=k * chu_ky + tu_ngay - 1) < ngay_ke:
-        k += 1
-    toi = lmp + timedelta(days=k * chu_ky)
-    return {
-        "kinh_toi": toi,
-        "bat_dau": toi + timedelta(days=tu_ngay - 1),
-        "het": toi + timedelta(days=den_ngay - 1),
-    }
-
-
-def moc_chu_ky(ct: CachDung) -> tuple[int, int] | None:
-    """Trả hai mốc chu kỳ kinh khi nhập đủ và đúng thứ tự."""
-    tu_ngay, den_ngay = ct.tu_ngay, ct.den_ngay
-    if tu_ngay is None or den_ngay is None or tu_ngay > den_ngay:
+def doc_so_ngay_dung(v: Any) -> int | None:
+    """Ô "Số ngày": số nguyên 1..`SO_NGAY_TOI_DA`; trống / rác → None. Không ném."""
+    s = chu_o_so(v)
+    if not re.fullmatch(r"[0-9]{1,6}", s):
         return None
-    return tu_ngay, den_ngay
+    n = int(s)
+    return n if 1 <= n <= SO_NGAY_TOI_DA else None
 
 
-def _tinh_chu_ky(
-    ct: CachDung,
-    kq: dict[str, Any],
-    he_so: Fraction | None,
-    lieu_moi_kho: Fraction | None,
-    ngay_ke: date,
-    kinh: tuple[date, int] | None,
-) -> dict[str, Any]:
-    """Thuốc theo chu kỳ kinh: ngày uống KHÔNG phụ thuộc liều — tính ngày trước (có kinh
-    lần cuối thì ra ngày cụ thể), liều có khoảng ("2–4 viên") chỉ bỏ phần số lượng."""
-    kq = {**kq, "theo_chu_ky": True}  # màn hiện ô "Ngày bắt đầu kỳ kinh gần nhất"
-    moc = moc_chu_ky(ct)
-    if moc is None:
-        return {**kq, "ly_do": LY_DO_THIEU_MOC_CHU_KY}
-    tu_ngay, den_ngay = moc
-    so = den_ngay - tu_ngay + 1
-    kq.update(tinh_duoc=True, so_ngay=so, tu_ngay=tu_ngay, den_ngay=den_ngay)
-    if kinh is not None:
-        kq["uoc_tinh"] = uoc_tinh_chu_ky(kinh[0], kinh[1], tu_ngay, den_ngay, ngay_ke)
-    lieu = None if chua_chon_khoang(ct) else lieu_ngay(ct)
-    if lieu is None or lieu <= 0:
-        return kq
-    kq.update(lieu_ngay=_so_lieu_chu(lieu), so_lieu_can=_so_lieu_chu(lieu * so))
-    if he_so is not None and lieu_moi_kho is not None:
-        kq["goi_y_so_luong"] = goi_y_so_luong(lieu, so, lieu_moi_kho, he_so)
-    return kq
+def so_luong_theo_lieu(lieu: Decimal, so_ngay: int, lieu_moi_don_vi: Fraction) -> int:
+    """Liều 1 ngày × số ngày → số đơn vị bán, làm tròn LÊN (`goi_y_so_luong`).
 
-
-def tinh_dong(
-    ct: CachDung | None,
-    *,
-    so_luong: Any,
-    he_so: Fraction | None,
-    lieu_moi_kho: Fraction | None,
-    don_vi_kho: str,
-    ngay_ke: date,
-    kinh: tuple[date, int] | None = None,
-) -> dict[str, Any]:
-    """Một dòng đơn → số ngày / ngày hết / gợi ý SL hoặc lý do không tính.
-
-    `he_so`: 1 [đơn vị dòng] = bao nhiêu [đơn vị kho]; `lieu_moi_kho`: 1 [đơn vị kho] =
-    bao nhiêu [đơn vị liều]. None = chưa khai (máy không đoán)."""
-    kq: dict[str, Any] = {
-        "tinh_duoc": False,
-        "ly_do": None,
-        "lieu_ngay": None,
-        "so_ngay": None,
-        "ngay_het": None,
-        "goi_y_so_luong": None,
-        "uoc_tinh": None,
-        "so_lieu_can": None,
-    }
-    if ct is None or ct.kieu == "chu":
-        return {**kq, "ly_do": LY_DO_CHU}
-    if ct.kieu == "chu_ky":
-        return _tinh_chu_ky(ct, kq, he_so, lieu_moi_kho, ngay_ke, kinh)
-    if chua_chon_khoang(ct):
-        return {**kq, "ly_do": LY_DO_KHOANG}
-    lieu = lieu_ngay(ct)
-    if lieu is None or lieu <= 0:
-        return {**kq, "ly_do": LY_DO_THIEU_LIEU}
-    kq["lieu_ngay"] = _so_lieu_chu(lieu)
-    if lieu_moi_kho is None:
-        return {
-            **kq,
-            "ly_do": f"Chưa khai 1 {don_vi_kho or 'đơn vị kho'} có bao nhiêu "
-            f"{ct.don_vi_lieu} — khai ở Kho thuốc › Danh mục.",
-        }
-    if he_so is None:
-        return {**kq, "ly_do": "Đơn vị của dòng chưa khai quy đổi về đơn vị kho."}
-    if ct.trong_ngay:
-        kq["goi_y_so_luong"] = goi_y_so_luong(lieu, ct.trong_ngay, lieu_moi_kho, he_so)
-    sl = so_luong_so(so_luong)
-    if sl is None:
-        return {
-            **kq,
-            "ly_do": "Nhập số lượng, hoặc số ngày dùng để máy gợi ý số lượng.",
-        }
-    so_lieu = sl * he_so * lieu_moi_kho
-    so = math.floor(so_lieu / lieu)
-    if so < 1:
-        return {**kq, "ly_do": "Số lượng kê chưa đủ một ngày dùng."}
-    if so > SO_NGAY_TOI_DA:  # gõ nhầm "9999999" — không để ngày vượt lịch (500)
-        return {**kq, "ly_do": "Số lượng quá lớn — đủ dùng hơn 10 năm, kiểm lại."}
-    kq.update(
-        tinh_duoc=True,
-        so_ngay=so,
-        so_lieu_can=_so_lieu_chu(so_lieu),
-        ngay_het=ngay_ke + timedelta(days=so - 1),
-    )
-    return kq
+    `lieu_moi_don_vi`: 1 đơn vị bán có bao nhiêu đơn vị liều (bán viên = 1; thuốc
+    chỉ bán hộp 15 viên = 15 → 2 viên × 10 ngày = 20 viên → 2 hộp)."""
+    return goi_y_so_luong(Fraction(lieu), so_ngay, lieu_moi_don_vi, Fraction(1))
 
 
 __all__ = [
+    "LIEU_NGAY_TOI_DA",
+    "SO_NGAY_TOI_DA",
     "CachDung",
     "cau_cach_dung",
-    "doc_chu_ky",
+    "chu_o_so",
     "doc_ct",
-    "doc_ngay_kinh",
+    "doc_lieu_ngay",
+    "doc_so_ngay_dung",
     "goi_y_so_luong",
     "lieu_ngay",
-    "so_luong_so",
-    "tinh_dong",
-    "uoc_tinh_chu_ky",
+    "moc_chu_ky",
+    "so_luong_theo_lieu",
 ]
