@@ -64,4 +64,8 @@ test("Khách hàng: nút Phiếu hoàn thuốc chỉ hiện khi máy chủ báo 
     assert.ok(inPh.includes(chu), `phiếu in thiếu "${chu}"`);
   }
   assert.doesNotMatch(inPh, /Khách trả\s*</);
+  // Tuyền 03/12: Danh sách bệnh nhân → mỗi phiếu hoàn một dòng, bấm ra phiếu in.
+  assert.ok(doc("(dashboard)/patient-list/PatientListView.tsx").includes("<PhieuHoanCuaKhach"));
+  const pk = doc("(dashboard)/patient-list/PhieuHoanCuaKhach.tsx");
+  assert.ok(pk.includes('"khach-tra-phieu-cua-khach"') && pk.includes("inPhieuHoan(p.id)"));
 });

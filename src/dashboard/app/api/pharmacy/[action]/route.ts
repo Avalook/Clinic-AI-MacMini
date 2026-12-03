@@ -136,6 +136,10 @@ const DOC: Record<string, (q: URLSearchParams) => string | null> = {
       : null;
   },
   "khach-tra-phieu": () => "/api/v1/pharmacy/khach-tra-thuoc/phieu",
+  "khach-tra-phieu-cua-khach": (q) => {
+    const id = q.get("clinic_patient_id") ?? "";
+    return UUID_RE.test(id) ? `/api/v1/pharmacy/khach-tra-thuoc/phieu-cua-khach?clinic_patient_id=${id}` : null;
+  },
   "khach-tra-phieu-in": (q) => {
     const phieu = q.get("phieu_id") ?? "";
     const luot = q.get("visit_id") ?? "";

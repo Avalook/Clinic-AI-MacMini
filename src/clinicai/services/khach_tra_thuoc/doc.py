@@ -206,6 +206,25 @@ async def danh_sach_phieu_hoan(
     return [_phieu(r) for r in rows]
 
 
+async def phieu_hoan_cua_khach(
+    pool: asyncpg.Pool, *, identity: StaffIdentity, clinic_patient_id: str
+) -> list[dict[str, Any]]:
+    """Phiếu hoàn thuốc của một khách (mới nhất trước) — dòng bấm-ra-phiếu-in ở màn
+    Danh sách bệnh nhân (Tuyền 03/12). Chỉ phiếu gốc; phiếu đã hoàn tác vẫn hiện,
+    kèm cờ `da_hoan_tac`, để xem lại lịch sử."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            _SQL_PHIEU + " AND pk.hoan_tac_cua IS NULL"
+            " AND pk.clinic_patient_id = $2::uuid ORDER BY pk.tao_luc DESC LIMIT 50",
+            identity.clinic_id,
+            clinic_patient_id,
+        )
+    canh_bao_neu_day(
+        "khach_tra.phieu_khach", len(rows), 50, clinic_id=identity.clinic_id
+    )
+    return [_phieu(r) for r in rows]
+
+
 async def phieu_hoan_de_in(
     pool: asyncpg.Pool,
     *,

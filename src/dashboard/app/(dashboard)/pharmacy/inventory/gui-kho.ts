@@ -181,7 +181,7 @@ export async function guiKho(
 
 /** Đọc một đường GET của proxy `/api/pharmacy/[action]` (quét mã, dữ liệu tem). */
 export async function docKho<T>(
-  thaoTac: "tra-ma" | "tem-lo" | "quy-doi" | "khach-tra-tim" | "khach-tra-don" | "khach-tra-phieu" | "khach-tra-phieu-in",
+  thaoTac: "tra-ma" | "tem-lo" | "quy-doi" | `khach-tra-${"tim" | "don" | "phieu" | "phieu-in" | "phieu-cua-khach"}`,
   thamSo: Record<string, string>,
 ): Promise<{ ok: true; data: T } | { ok: false; loi: string }> {
   try {

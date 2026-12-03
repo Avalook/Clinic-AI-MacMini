@@ -34,6 +34,7 @@ import { khoangDong } from "../../../lib/so-trang";
 import ThanhSoTrang from "../../../components/ui/ThanhSoTrang";
 import TenKhachSdt from "@/components/ui/TenKhachSdt";
 import { buttonClass } from "@/components/ui/Button";
+import PhieuHoanCuaKhach from "./PhieuHoanCuaKhach";
 
 /** Khối hành chính của bệnh nhân — cùng hình dạng với `appt.patient`. */
 type PatientFull = NonNullable<DoctorApptRow["patient"]> & {
@@ -818,11 +819,8 @@ export default function PatientListView({
           {selected.appt ? (
             <DetailLine icon={<ArrowRight size={15} />} label="Trạng thái lịch" value={<AppointmentStatus status={selected.appt.status} />} />
           ) : null}
-          {/* Danh sách CÁC LƯỢT KHÁM, mở ra tại chỗ.
-              
-              Bỏ nút "Xem thông tin hành chính": khối hành chính nay hiện đầy đủ
-              ở panel giữa, nên nút đó dẫn sang một màn khác để xem đúng thứ vừa
-              đọc xong. */}
+          {/* Danh sách CÁC LƯỢT KHÁM, mở ra tại chỗ (khối hành chính đã ở panel giữa,
+              không cần nút sang màn khác). Dưới cùng: phiếu khách trả thuốc. */}
           {moDanhSachLuot ? (
             <ul className="space-y-1.5 py-3">
               {selected.visits.map((v) => (
@@ -848,6 +846,7 @@ export default function PatientListView({
               ))}
             </ul>
           ) : null}
+          <PhieuHoanCuaKhach key={selected.clinic_patient_id} clinicPatientId={selected.clinic_patient_id} />
         </div>
       ) : (
         <p className="px-4 py-10 text-center text-sm text-ink-muted">Chưa có lượt khám để hiển thị.</p>

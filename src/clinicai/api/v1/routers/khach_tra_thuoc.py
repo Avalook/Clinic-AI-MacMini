@@ -255,6 +255,19 @@ async def cua_danh_sach_phieu_hoan(
     return {"items": await doc.danh_sach_phieu_hoan(pool, identity=identity)}
 
 
+@router.get(f"{_GOC}/phieu-cua-khach", response_model=DanhSachPhieuKq)
+async def cua_phieu_hoan_cua_khach(
+    clinic_patient_id: UUID,
+    identity: StaffIdentity = Depends(_DOC),
+    pool: asyncpg.Pool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    """Phiếu hoàn thuốc của một khách — màn Danh sách bệnh nhân."""
+    items = await doc.phieu_hoan_cua_khach(
+        pool, identity=identity, clinic_patient_id=str(clinic_patient_id)
+    )
+    return {"items": items}
+
+
 @router.get(f"{_GOC}/phieu-in", response_model=DanhSachPhieuKq)
 async def cua_phieu_hoan_de_in(
     phieu_id: UUID | None = None,

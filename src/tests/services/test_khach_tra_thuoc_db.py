@@ -244,6 +244,28 @@ async def test_dong_da_giao_nam_duoi_phieu_thu_da_thu(co: Co) -> None:
     assert not p["con_tra_duoc"] and p["dong"][0]["da_tra_het"]
 
 
+async def test_phieu_hoan_cua_khach_chi_phieu_goc_co_co_hoan_tac(co: Co) -> None:
+    """Danh sách bệnh nhân: một dòng mỗi phiếu gốc; hoàn tác → cờ, không thêm dòng."""
+    g = await _da_giao(co, 6)
+    a = await _tra(co, g, 2)
+    b = await _tra(co, g, 1)
+    await _hoan_tac(co, a["id"])
+    ds = await doc.phieu_hoan_cua_khach(
+        co.q.pool, identity=co.ds, clinic_patient_id=g["khach"]
+    )
+    assert [(p["id"], p["da_hoan_tac"]) for p in ds] == [
+        (b["id"], False),
+        (a["id"], True),
+    ]
+    khac = str(uuid.uuid4())
+    assert (
+        await doc.phieu_hoan_cua_khach(
+            co.q.pool, identity=co.ds, clinic_patient_id=khac
+        )
+        == []
+    )
+
+
 async def test_gom_theo_phieu_moi_nhat_truoc_khong_phieu_cuoi() -> None:
     from datetime import datetime, timezone
 
