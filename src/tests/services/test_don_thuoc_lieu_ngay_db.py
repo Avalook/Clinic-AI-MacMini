@@ -91,18 +91,28 @@ async def test_dinh_chinh_dong_giu_cho_trong_don(pool: asyncpg.Pool) -> None:  #
     await svc.luu_don_thuoc(
         visit_id=luot["visit"], dong=[a, b], ly_do=None, identity=bs
     )
-    [da, db_] = await svc.doc_don_thuoc(visit_id=luot["visit"], identity=bs)
-    await pool.execute(
-        "UPDATE prescription SET closed_at = now() WHERE id = $1::uuid", da["id"]
-    )
-    sua = [{**a, "id": da["id"], "quantity": "3 hộp"}, {**b, "id": db_["id"]}]
-    await svc.luu_don_thuoc(
-        visit_id=luot["visit"], dong=sua, ly_do="Sửa sau khi chốt", identity=bs
-    )
-    [x, y] = await svc.doc_don_thuoc(visit_id=luot["visit"], identity=bs)
-    assert x["id"] != da["id"], "đính chính: dòng mới"
-    assert (x["drug_name_raw"], x["quantity"]) == ("Ecanix", "3 hộp")
-    assert y["id"] == db_["id"]
+    # Hai dòng lưu cùng lần → cùng created_at; thứ tự giữa chúng do MÃ quyết. Sửa
+    # cả hai lượt, mỗi lượt một dòng, để chắc dòng nào đổi mã cũng không nhảy chỗ.
+    dang = await svc.doc_don_thuoc(visit_id=luot["visit"], identity=bs)
+    ten = [a if d["quantity"] == "1 hộp" else b for d in dang]  # theo thứ tự màn
+    for i in (0, 1):
+        await pool.execute(
+            "UPDATE prescription SET closed_at = now() WHERE id = $1::uuid",
+            dang[i]["id"],
+        )
+        sua = [
+            {**ten[j], "id": d["id"],
+             "quantity": f"{5 + i} hộp" if j == i else d["quantity"]}
+            for j, d in enumerate(dang)
+        ]  # fmt: skip
+        await svc.luu_don_thuoc(
+            visit_id=luot["visit"], dong=sua, ly_do="Sửa sau khi chốt", identity=bs
+        )
+        sau = await svc.doc_don_thuoc(visit_id=luot["visit"], identity=bs)
+        assert sau[i]["id"] != dang[i]["id"], "đính chính: dòng mới, mã mới"
+        assert sau[i]["quantity"] == f"{5 + i} hộp", "dòng vừa sửa giữ đúng chỗ"
+        assert sau[1 - i]["id"] == dang[1 - i]["id"]
+        dang = sau
 
 
 async def test_nua_vien_lam_tron_len(pool: asyncpg.Pool) -> None:  # noqa: F811
