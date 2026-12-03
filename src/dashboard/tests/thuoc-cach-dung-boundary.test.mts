@@ -19,12 +19,13 @@ test("không nhận đề xuất khi yêu cầu lỗi hoặc đã hết hiệu l
   assert.match(hook, /await r\.json\(\)[^;]*;\s*if \(!bo\) setTraLoi/);
 });
 
-test("ô chọn thuốc: quầy chỉ thuốc còn hàng; bàn khám mọi thuốc (Tuyền 03/12)", () => {
+test("ô chọn thuốc: quầy chỉ thuốc còn hàng; bàn khám thuốc có lô kho/quầy (Tuyền 03/12)", () => {
   const man = readFileSync(
     new URL("../app/(dashboard)/_lam-viec/phieu-kham/DonThuocPhieu.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(man, /chonDonViLuon \? mauThuoc\.filter\(\(m\) => m\.con_hang\) : mauThuoc/);
+  assert.match(man, /chonDonViLuon \? m\.con_hang : m\.co_o_kho_quay/);
+  assert.doesNotMatch(man, /Danh mục thuốc/);
   assert.match(man, /locMauThuoc\(chon, tu\)/);
 });
 

@@ -52,15 +52,16 @@ async def cap_lo_conn(
             don_vi or r["goc"] or "viên",
             loc["id"],
         )
-        await conn.execute(
-            "INSERT INTO inventory_txn (clinic_id, drug_batch_id, txn_type, quantity,"
-            " performed_by_staff_id) VALUES ($1::uuid, $2::uuid, 'RECEIVE', $3,"
-            " $4::uuid)",
-            r["cid"],
-            lo,
-            so,
-            ai,
-        )
+        if so:  # so=0: lô đã về 0 — thuốc "có ở quầy" nhưng hết (03/12)
+            await conn.execute(
+                "INSERT INTO inventory_txn (clinic_id, drug_batch_id, txn_type,"
+                " quantity, performed_by_staff_id) VALUES ($1::uuid, $2::uuid,"
+                " 'RECEIVE', $3, $4::uuid)",
+                r["cid"],
+                lo,
+                so,
+                ai,
+            )
         ra.append(str(lo))
     return ra
 

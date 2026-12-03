@@ -23,7 +23,12 @@ from clinicai.services.phieu_kham_service import PhieuKhamService, kiem_quyen_co
 from clinicai.services.quay_thuoc_service import QuayThuocService
 from clinicai.services.thuoc.don_chua_thu import don_chua_thu
 from clinicai.services.thuoc.hoa_don_thuoc import CAU_HET_HANG
-from tests.services.test_ke_don_het_lo_db import _dong_don, _luu, _vat_tu_trung_ma
+from tests.services.test_ke_don_het_lo_db import (
+    _dong_don,
+    _luu,
+    _thuoc_het,
+    _vat_tu_trung_ma,
+)
 from tests.services.test_tien_thuoc_cp1_db import (
     Quay,
     _don,
@@ -46,7 +51,7 @@ def _mac_dinh_prod(monkeypatch: pytest.MonkeyPatch) -> None:
 async def _ke_het_va_con(q: Quay, ton: int = 50) -> tuple[str, str]:
     """Bác sĩ kê hai thuốc: một hết cả quầy + kho, một còn `ton` viên ở quầy.
     Trả (id dòng thuốc hết, id dòng thuốc còn)."""
-    het = await _thuoc(q, ten=f"Hết sạch {q.duoi}")
+    het = await _thuoc_het(q, f"Hết sạch {q.duoi}")
     con = await _thuoc(q, ten=f"Còn hàng {q.duoi}", ton=ton)
     await _luu(
         q,
@@ -67,8 +72,9 @@ async def _mua(q: Quay, rx: str) -> object:
 
 # ── Việc 1: ô chọn kê đơn ────────────────────────────────────────────────────
 async def test_o_chon_ke_don_gan_co_het_ca_kho_quay_vat_tu_mien(q: Quay) -> None:
-    het = await _thuoc(q, ten=f"Hết ô chọn {q.duoi}")
+    het = await _thuoc_het(q, f"Hết ô chọn {q.duoi}")
     con = await _thuoc(q, ten=f"Còn ô chọn {q.duoi}", ton=5)
+    rong = await _thuoc(q, ten=f"Chỉ danh mục {q.duoi}")  # chưa từng nhập lô
     vt = await _vat_tu_trung_ma(q)
     svc = PhieuKhamService(q.pool, kiem_quyen=kiem_quyen_core)
     mau = (await svc.tham_chieu_that(identity=q.bac_si))["mau_thuoc"]
@@ -76,6 +82,9 @@ async def test_o_chon_ke_don_gan_co_het_ca_kho_quay_vat_tu_mien(q: Quay) -> None
     assert co[het] is True, "thuốc hết vẫn có trong ô chọn, mang cờ cảnh báo"
     assert co[con] is False
     assert co[vt] is False, "vật tư trùng mã miễn (tồn âm được phép)"
+    # Tuyền 03/12: bàn khám = thuốc ở kho / quầy (lô về 0 vẫn tính), không cả danh mục.
+    o = {m["drug_catalog_id"]: m["co_o_kho_quay"] for m in mau}
+    assert (o[het], o[con], o.get(rong, False)) == (True, True, False)
 
 
 # ── Việc 1: thu ngân thuốc ───────────────────────────────────────────────────

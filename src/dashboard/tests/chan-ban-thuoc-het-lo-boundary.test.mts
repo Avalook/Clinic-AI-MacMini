@@ -2,7 +2,8 @@
 // `docs/KE-HOACH-CHAN-BAN-THUOC-HET-LO.md`, PR 2 — màn hình).
 //
 // 1. Bàn khám không còn nút "+ Thuốc ngoài danh mục"; máy chủ từ chối tên lạ (422).
-//    Từ 03/12 bàn khám KÊ ĐƯỢC thuốc hết hàng (chip cảnh báo) — quầy vẫn lọc `con_hang`.
+//    Từ 03/12 bàn khám KÊ ĐƯỢC thuốc hết hàng (chip cảnh báo) nhưng chỉ thuốc có lô ở
+//    kho / quầy (`co_o_kho_quay`, lô về 0 vẫn hiện) — quầy vẫn lọc `con_hang`.
 // 2. Quầy thu thuốc (mọi lối: `/thu-ngan/thuoc`, `/thu-ngan/dich-vu` ca_hai, bán lẻ
 //    `/pharmacy`) hiện dòng `khoa` của hoá đơn máy chủ: xám, lý do `ly_do_khoa` dưới
 //    tên, không tiền dòng. Màn không tự viết lý do, không tự cộng tiền.
@@ -22,10 +23,10 @@ const chinh = doc("app/(dashboard)/thu-ngan/ChinhDonQuay.tsx");
 const banLe = doc("app/(dashboard)/pharmacy/BanLeThu.tsx");
 const thuan = doc("lib/dong-thuoc-khoa.ts");
 
-test("bàn khám: không còn dòng ngoài danh mục; chỉ QUẦY lọc thuốc còn hàng", () => {
+test("bàn khám: không còn dòng ngoài danh mục; quầy lọc còn hàng, bàn khám lọc có lô", () => {
   assert.doesNotMatch(donThuoc, /Thuốc ngoài danh mục/);
   assert.doesNotMatch(donThuoc, /ngoaiDanhMuc|dongNgoaiDanhMuc|OTenTuDo/);
-  assert.match(donThuoc, /chonDonViLuon \? mauThuoc\.filter\(\(m\) => m\.con_hang\) : mauThuoc/);
+  assert.match(donThuoc, /chonDonViLuon \? m\.con_hang : m\.co_o_kho_quay/);
   // Cả kho hàm dựng dòng trống cũng đã gỡ — không màn nào thêm lại được.
   assert.doesNotMatch(doc("lib/phieu-kham.ts"), /dongNgoaiDanhMuc/);
   assert.doesNotMatch(chinh, /ngoaiDanhMuc/);

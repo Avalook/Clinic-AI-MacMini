@@ -6,6 +6,9 @@ dòng không có mã thuốc và không khớp tên thuốc có sẵn → 422.
 Bàn khám / sửa đơn KÊ ĐƯỢC thuốc đang hết (Tuyền 03/12/2026, gỡ luật 30/11 ở bàn
 khám — `docs/KE-HOACH-DON-THUOC-LIEU-NGAY.md` việc 1): bác sĩ kê đúng chuyên môn, ô
 chọn ghi "Hết ở cả kho và quầy"; quầy thu không thu dòng ấy (`hoa_don_thuoc`).
+Nhưng chỉ thuốc ĐÃ CÓ LÔ ở kho / quầy của cơ sở (lô về 0 vẫn tính) — thuốc chỉ nằm
+trong danh mục, chưa từng nhập, thì không kê được (Tuyền 03/12: "thuốc ở bàn khám là
+thuốc ở kho và quầy, không phải lấy list ở danh mục").
 Quầy "lấy thêm thuốc" (`chan_ke_dong_quay`) vẫn chặn thuốc hết (số còn bán được =
 `thuoc.het_hang.con_ban_duoc`) → 422 kèm tên thuốc.
 
@@ -100,6 +103,35 @@ async def chan_ke_het_hang(
         )
 
 
+async def chan_ke_chua_co_lo(
+    conn: asyncpg.Connection, clinic_id: str, *, visit_id: Any, thuoc: str
+) -> None:
+    """422 nếu thuốc `thuoc` chưa từng có lô nào ở kho / quầy của cơ sở lượt (lô
+    về 0 vẫn tính là có). Vật tư MIỄN. Cơ sở lượt không rõ → không chặn (không đoán).
+    Cùng câu hỏi với cờ `co_o_kho_quay` của ô chọn (`ke_don.gan_ton_ke_don`)."""
+    if await thuoc_la_vat_tu(conn, clinic_id, [thuoc]):
+        return
+    r = await conn.fetchrow(
+        "SELECT public.co_so_cua_luot($1::uuid, $2::uuid)::text AS co_so,"
+        "       (SELECT coalesce(name_base, name_raw) FROM public.drug_catalog"
+        "         WHERE id = $3::uuid AND clinic_id = $1::uuid) AS ten,"
+        "       EXISTS (SELECT 1 FROM public.drug_batch b"
+        "        WHERE b.clinic_id = $1::uuid AND b.drug_catalog_id = $3::uuid"
+        "          AND b.location_id = public.co_so_cua_luot($1::uuid, $2::uuid)"
+        "       ) AS co_lo",
+        clinic_id,
+        str(visit_id),
+        thuoc,
+    )
+    if r["ten"] is None:
+        raise ValidationError("Thuốc đã chọn không thuộc danh mục của phòng khám này.")
+    if r["co_so"] is not None and not r["co_lo"]:
+        raise ValidationError(
+            f"“{r['ten']}” chưa có ở kho / quầy của cơ sở (chưa nhập lô nào) — không "
+            "kê được. Chọn thuốc khác, hoặc nhờ kho nhập thuốc trước."
+        )
+
+
 def _chu_dong(v: Any) -> str | None:
     s = str(v or "").strip()
     return s or None
@@ -117,19 +149,25 @@ async def ma_thuoc_dong(
     *,
     clinic_id: str | None,
     item: dict[str, Any],
+    visit_id: Any,
     cu: Any = None,
 ) -> str | None:
     """Mã thuốc KHO của một dòng đơn bác sĩ lưu (`dinh_chinh_don`). Màn gửi mã thì
     dùng mã; không thì tìm theo TÊN; không có → 422. Thuốc đang hết vẫn kê được
-    (03/12). Dòng cũ GIỮ thuốc (không gửi mã mà cùng tên đã kê — kể cả dòng gõ tay
-    trước 30/11, mã rỗng) thì không tìm lại."""
+    (03/12); dòng mới / ĐỔI thuốc mà thuốc chưa từng có lô ở cơ sở → 422. Dòng cũ
+    GIỮ thuốc (cùng mã, hoặc không gửi mã mà cùng tên đã kê — kể cả dòng gõ tay
+    trước 30/11, mã rỗng) thì không xét."""
     if clinic_id is None:  # bài kiểm SQL trên bảng tạm, không có danh mục thật
         return _chu_dong(item.get("drug_catalog_id"))
+    thuoc_cu = _chu_dong(cu.get("drug_catalog_id")) if cu else None
     if cu and not _chu_dong(item.get("drug_catalog_id")) and _cung_ten(cu, item):
-        return _chu_dong(cu.get("drug_catalog_id"))
-    return _chu_dong(item.get("drug_catalog_id")) or await tim_thuoc_danh_muc(
+        return thuoc_cu
+    ma = _chu_dong(item.get("drug_catalog_id")) or await tim_thuoc_danh_muc(
         conn, clinic_id, _chu_dong(item.get("drug_name"))
     )
+    if ma != thuoc_cu:
+        await chan_ke_chua_co_lo(conn, clinic_id, visit_id=visit_id, thuoc=ma)
+    return ma
 
 
 async def chan_ke_dong_quay(
@@ -161,6 +199,7 @@ async def chan_ke_dong_quay(
 
 __all__ = [
     "HET_KHI_KE",
+    "chan_ke_chua_co_lo",
     "chan_ke_dong_quay",
     "chan_ke_het_hang",
     "ma_thuoc_dong",

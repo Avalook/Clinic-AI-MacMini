@@ -79,10 +79,11 @@ export default function DonThuocPhieu({
 }) {
   const [tu, setTu] = useState(tuKhoaDau ?? "");
   const [moDanhMuc, setMoDanhMuc] = useState(!!tuKhoaDau);
-  // Quầy: ô chọn chỉ có thuốc đang có hàng (máy chủ chặn thêm lúc lưu). Bàn khám:
-  // mọi thuốc, còn hàng xếp trước (máy chủ đã xếp).
+  // Quầy: ô chọn chỉ có thuốc đang có hàng. Bàn khám: thuốc đã có lô ở kho / quầy
+  // (lô về 0 vẫn hiện, kèm chip hết) — không phải cả danh mục (Tuyền 03/12). Cả hai
+  // cờ do máy chủ tính, máy chủ chặn lại lúc lưu.
   const chon = useMemo(
-    () => (chonDonViLuon ? mauThuoc.filter((m) => m.con_hang) : mauThuoc),
+    () => mauThuoc.filter((m) => (chonDonViLuon ? m.con_hang : m.co_o_kho_quay)),
     [mauThuoc, chonDonViLuon],
   );
   const loc = useMemo(() => locMauThuoc(chon, tu), [chon, tu]);
@@ -140,7 +141,7 @@ export default function DonThuocPhieu({
               aria-expanded={moDanhMuc}
               onClick={() => setMoDanhMuc(!moDanhMuc)}
             >
-              {chonDonViLuon ? "Thuốc có ở kho / quầy" : "Danh mục thuốc"} ({chon.length})
+              Thuốc có ở kho / quầy ({chon.length})
             </Button>
           </div>
           {moDanhMuc ? (

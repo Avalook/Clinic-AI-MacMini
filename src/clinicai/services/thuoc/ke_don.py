@@ -5,7 +5,8 @@ Máy chủ trả sẵn cho mỗi thuốc kho tồn của cơ sở theo đơn v�
 `BangDonVi.ton_goc` — không đếm tồn lần thứ hai.
 
 BÀN KHÁM KÊ ĐƯỢC THUỐC HẾT HÀNG (Tuyền 03/12/2026, bỏ luật 30/11 ở bàn khám): ô chọn
-hiện mọi thuốc danh mục; thuốc hết ở CẢ kho lẫn quầy mang cờ `het_ca_kho_quay` để
+hiện thuốc ĐÃ CÓ LÔ ở kho / quầy cơ sở (`co_o_kho_quay`, lô về 0 vẫn hiện) — không
+phải cả danh mục; thuốc hết ở CẢ kho lẫn quầy mang cờ `het_ca_kho_quay` để
 màn ghi cảnh báo cạnh tên. Cờ tính bằng ĐÚNG hàm của quầy thu
 (`het_hang.con_ban_duoc`), không đếm lần thứ hai. Quầy vẫn chỉ bán thuốc có lô.
 
@@ -140,6 +141,9 @@ async def gan_ton_ke_don(
     dm = await PharmacyService(pool).danh_muc(identity=identity)
     ton = {str(r["id"]): list(r.get("ton_theo_don_vi") or []) for r in dm}
     ten = {str(r["id"]): str(r["ten"]) for r in dm}
+    # Có lô ở kho / quầy cơ sở (kể cả lô về 0): `don_vi_lo` rơi về mọi lô khi không
+    # lô nào còn tồn. Cùng câu hỏi máy chủ chặn lúc lưu (`chan_ke_chua_co_lo`).
+    co_lo = {str(r["id"]) for r in dm if r.get("don_vi_lo")}
     async with pool.acquire() as conn:  # cách dùng mặc định có cấu trúc (PR E)
         await gan_mac_dinh_ke_don(conn, identity.clinic_id, mau)
         qc = {
@@ -165,6 +169,7 @@ async def gan_ton_ke_don(
         m["ten_kho"] = ten.get(ma)
         m["quy_cach"] = qc.get(ma)
         m["het_ca_kho_quay"] = ma in het
+        m["co_o_kho_quay"] = ma in co_lo
     return ra
 
 
