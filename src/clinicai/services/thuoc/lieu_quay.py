@@ -72,7 +72,7 @@ async def sua_lieu_ngay(
         doi_so = so is not None and (so_cu is None or Decimal(str(so_cu)) != so)
         if not doi_so and (cu["lieu_ngay"], cu["so_ngay"]) == (lieu, ngay):
             return {"ok": True, "prescription_id": prescription_id}
-        if doi_so and so is not None and dvl is not None:
+        if so is not None and dvl is not None and doi_so:  # mypy: so/dvl không None
             if so < await PharmacyService._da_phan_lo(conn, identity, prescription_id):
                 raise ValidationError("Kho đã chọn lô nhiều hơn — nhờ kho bỏ bớt lô.")
             # Số tính theo đơn vị bán của liều (`dvl.ban`), không theo chữ bác sĩ gõ.
