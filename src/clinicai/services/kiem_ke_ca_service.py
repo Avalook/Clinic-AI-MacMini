@@ -43,6 +43,7 @@ from clinicai.core.tran import canh_bao_neu_day
 from clinicai.events import emit_event, nguoi
 from clinicai.events.catalogue import KiemKeLech
 from clinicai.services.don_vi_thuoc import chuan
+from clinicai.services.kiem_ca_ban_sua import chep_lo_ban_sua, lech_ban_sua
 from clinicai.services.kiem_ca_theo_lo import (
     ap_lech_dong,
     bo_lo_cua_dong,
@@ -1110,33 +1111,7 @@ async def _tinh_lech(
     số đếm cũ, không so với tồn hiện tại."""
     co_so = _co_so(identity)
     if p["phieu_truoc_id"]:
-        cu = {
-            (r["thuoc"], r["don_vi"]): r
-            for r in await conn.fetch(
-                "SELECT drug_catalog_id::text AS thuoc, don_vi, ton_may,"
-                " giao_chua_gan_lo, giao_da_tach FROM public.kiem_ke_ca_dong"
-                " WHERE kiem_ke_ca_id=$1::uuid",
-                p["phieu_truoc_id"],
-            )
-        }
-        ra: list[dict[str, Any]] = []
-        for r in dong:
-            k = (r["thuoc"], r["don_vi"])
-            g = cu.get(k)
-            may = Decimal(str(g["ton_may"] if g else 0))
-            n = Decimal(str(g["giao_da_tach"] if g and g["giao_da_tach"] else 0))
-            ra.append(
-                {
-                    "thuoc": r["thuoc"],
-                    "don_vi": r["don_vi"],
-                    "dem": r["dem"],
-                    "ton_may": may,
-                    "n": n,
-                    "moc": None,
-                    "lech": r["dem"] + n - may,
-                }
-            )
-        return ra
+        return await lech_ban_sua(conn, p, dong)
     ton = {
         (r["thuoc"], r["don_vi"]): Decimal(str(r["ton"]))
         for r in await conn.fetch(
@@ -1820,6 +1795,7 @@ async def sua_so_dem(
             pid,
             moi,
         )
+        await chep_lo_ban_sua(conn, pid, moi)
         await ghi_nhat_ky(
             conn,
             identity=identity,

@@ -4,8 +4,9 @@ Mỗi lô quầy một số đếm (`kiem_ke_ca_dong_lo`); dòng thuốc (`kiem_
 TỔNG = cộng các lô (trigger cuối giao dịch ép), nên mọi chỗ đọc tổng — báo cáo,
 chuông lệch, xuất-nhập-tồn theo ca — không đổi. Khác duy nhất ở lúc chốt: lệch của
 từng lô ghi `ADJUST` thẳng vào lô đó, thay cho cách chia cũ (thừa → lô nhập gần nhất,
-thiếu → lô gần hết hạn) — cách chia cũ chỉ còn cho phiếu không có dòng lô (phiếu cũ,
-bản sửa) và phần "đã giao chưa gắn lô" không thuộc lô nào.
+thiếu → lô gần hết hạn) — cách chia cũ chỉ còn cho phiếu không có dòng lô (phiếu cũ và
+bản sửa của nó; bản sửa phiếu có lô: `kiem_ca_ban_sua`) và phần "đã giao chưa gắn
+lô" không thuộc lô nào.
 
 Sổ của một lô "tại lúc đếm" = tồn hiện tại − mọi dòng sổ vật lý của lô ấy SAU lúc gõ
 số của CHÍNH lô đó (không tính ADJUST — đó là sửa sổ). Mỗi lô một mốc: đếm lô A lúc
@@ -23,6 +24,7 @@ import asyncpg
 
 from clinicai.api.exceptions import ValidationError
 from clinicai.api.identity import StaffIdentity
+from clinicai.services.kiem_ca_ban_sua import kiem_lo_ban_sua
 from clinicai.services.kiem_ke_ap_lech import KHONG_DU_TON, ap_lech_chia, ghi_adjust
 
 #: (stt dòng gửi lên, thuốc, đơn vị, số đếm | None = bỏ, giờ gõ, lô)
@@ -45,8 +47,9 @@ async def luu_lo(
     if not ghi:
         return
     if p["phieu_truoc_id"]:
-        raise ValidationError("Bản sửa sửa số theo thuốc, không theo lô.")
-    await _kiem_lo_quay(conn, identity, co_so, ghi)
+        await kiem_lo_ban_sua(conn, p["phieu_truoc_id"], ghi)
+    else:
+        await _kiem_lo_quay(conn, identity, co_so, ghi)
     for _i, thuoc, dv, so, gio, lo in ghi:
         if so is None:
             await conn.execute(
