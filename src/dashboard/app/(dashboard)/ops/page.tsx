@@ -10,6 +10,7 @@ import { requireNavAccess } from "../../../lib/clinic-session";
 import OpsCenter from "./OpsCenter";
 import SucKhoeApi from "./SucKhoeApi";
 import LoiCanhBao from "./LoiCanhBao";
+import BaoLoiNhanVien from "./BaoLoiNhanVien";
 import NhatKyVanHanh from "./NhatKyVanHanh";
 import AiXemHoSo from "./AiXemHoSo";
 import ToanCanh from "./ToanCanh";
@@ -23,6 +24,8 @@ const TAB = [
   { ma: "api", ten: "Sức khoẻ API" },
   { ma: "toan-canh", ten: "Toàn cảnh" },
   { ma: "loi", ten: "Lỗi & cảnh báo" },
+  // Phiếu nhân viên gửi từ nút báo lỗi nổi ở mọi màn (03/12/2026).
+  { ma: "bao-loi", ten: "Báo lỗi nhân viên" },
   { ma: "nhat-ky", ten: "Nhật ký vận hành" },
   { ma: "xem-ho-so", ten: "Ai xem hồ sơ" },
   { ma: "traffic", ten: "Lưu lượng & Thiết bị" },
@@ -59,6 +62,8 @@ export default async function OpsPage({
         <ToanCanh coSo={co_so} />
       ) : dangMo === "loi" ? (
         <LoiCanhBao />
+      ) : dangMo === "bao-loi" ? (
+        <BaoLoiNhanVien />
       ) : dangMo === "nhat-ky" ? (
         <NhatKyVanHanh />
       ) : dangMo === "xem-ho-so" ? (

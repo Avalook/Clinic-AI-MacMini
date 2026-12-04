@@ -19,7 +19,7 @@
     "src/clinicai/services/luot_kham_doc.py::bang": 18,
     "src/clinicai/services/luot_kham_service.py::complete_consultation": 29,
     "src/clinicai/services/nhan_tai_phong.py::nhan": 16,
-    "src/clinicai/services/nhan_tep_luong.py::nhan_multipart": 37,
+    "src/clinicai/services/nhan_tep_luong.py::nhan_multipart": 35,
     "src/clinicai/services/payment_service.py::_ghi_lan_thu_dich_vu": 16,
     "src/clinicai/services/payment_service.py::record_payment": 29,
     "src/clinicai/services/phieu_kham_service.py::tham_chieu_that": 17,

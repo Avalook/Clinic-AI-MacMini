@@ -154,6 +154,7 @@ export const config = {
     // với /api proxy chỉ làm mới cookie, không gác cửa.
     // `manifest.webmanifest` (PWA, 27/09/2026): điện thoại đọc nó TRƯỚC khi
     // đăng nhập để cài app — qua proxy thì bị đẩy về /login, cài không được.
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|api/cskh/ket-qua$|api/doi-tac$|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    // `api/bao-loi/tep` (03/12/2026): video báo lỗi tới 100MB — cùng lý do.
+    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|api/cskh/ket-qua$|api/doi-tac$|api/bao-loi/tep$|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

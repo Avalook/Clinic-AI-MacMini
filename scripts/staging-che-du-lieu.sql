@@ -247,6 +247,7 @@ INSERT INTO _che_cot (bang, cot, cach) VALUES
     ('work_roster_thay_nguoi', 'nguoi_cu_ten', 'giu'),
     ('work_roster_thay_nguoi', 'nguoi_moi_ten', 'giu'),
     ('owner_feedback', 'staff_name', 'giu'),
+    ('phieu_bao_loi', 'ho_ten', 'giu'),         -- tên NHÂN VIÊN tự điền khi báo lỗi
     ('lan_don_du_lieu_thu', 'boi_ten', 'giu'),
     ('cskh_log', 'confirmed_by', 'giu'),
     ('cskh_log', 'cskh_by', 'giu');
