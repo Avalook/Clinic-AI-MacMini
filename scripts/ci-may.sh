@@ -128,6 +128,9 @@ job_frontend() {
   export NEXT_PUBLIC_SUPABASE_ANON_KEY="${KHOA_ANON_GIA}"
   export SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
   if [ "$SACH" = 1 ] || [ ! -d node_modules ]; then npm ci; fi
+  # `.next/types` do `next dev/build` sinh, trỏ tới trang của nhánh TRƯỚC khi đổi
+  # nhánh → tsc đỏ giả (03/11, LẶP 03/12). Không phải mã nguồn — xoá trước khi kiểm.
+  rm -rf .next/types .next/dev/types
   ./node_modules/.bin/tsc --noEmit
   npm run lint -- --max-warnings=0
   for t in audit ops boundary roster luu-nhap khung gio-ca bo-nho nhip hanh-trinh sua-mau phieu-kham thanh-ngay o-so clinical-sync tu-luu lam-them so-trang; do

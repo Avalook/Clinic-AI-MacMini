@@ -15,7 +15,7 @@ import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
 import { INPUT, TBL_HEAD, TBL_WRAP } from "../../form-ui";
 import DongLechChot from "./DongLechChot";
 import type { InvBatch } from "./InventoryBoard";
-import { dongCanDem, hanNgan, khoaDong, soCuaDong, soDaNhap } from "./dong-kiem-ca";
+import { dongCuaPhieu, hanNgan, khoaDong, soCuaDong, soDaNhap } from "./dong-kiem-ca";
 import { soKho } from "./gui-kho";
 import { DAU_NHOM, O_TEN } from "./nhom-thuoc";
 import { dongCanGui, type ManDem } from "./gui-dem";
@@ -111,7 +111,7 @@ export default function KiemKeCa({
     };
   }, [ngay]);
 
-  const dong = useMemo(() => dongCanDem(batches, phieu?.dong ?? []), [batches, phieu]);
+  const dong = useMemo(() => dongCuaPhieu(batches, phieu), [batches, phieu]);
   // Trạng thái hàng đợi tự lưu đọc LÚC GỬI (gui-dem.ts) — một đường ghi duy nhất.
   const man = useMemo<ManDem | null>(
     () =>
@@ -308,8 +308,7 @@ export default function KiemKeCa({
   const coLech = (phieu?.dong ?? []).some(
     (d) => d.lech !== null && d.lech !== 0 && d.giao_da_tach === null,
   );
-  // Đã chốt / bản sửa: chỉ dòng của phiếu (từng lô nếu đếm theo lô), không thêm lô quầy.
-  const hang = daChot || phieu?.phieu_truoc_id ? dongCanDem([], phieu?.dong ?? []) : dong;
+  const hang = dong; // cùng dòng `luu()` gửi — `dongCuaPhieu`
   const tuKhoa = boDauThuoc(timThuoc.trim());
   // Chỉ lọc những gì đang nhìn thấy; `luu()` vẫn gửi mọi số đã nhập trong nháp.
   const hangHien = hang.filter((d) => !tuKhoa || boDauThuoc(d.ten).includes(tuKhoa));

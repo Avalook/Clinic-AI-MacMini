@@ -143,10 +143,33 @@ test("Kiểm ca: chỉ đếm lô QUẦY còn thuốc — bỏ lô quầy tồn 
     ten(dongCanDem([lo("a", "HetQuay", "QUAY", 0)], [{ drug_catalog_id: "a", don_vi: "hộp", ten: "HetQuay" }])),
     ["HetQuay"],
   );
-  // KiemKeCa dùng đúng hàm này, không còn vòng tự tính riêng.
+  // KiemKeCa dùng đúng hàm này (qua `dongCuaPhieu`), không còn vòng tự tính riêng.
   const kiem = doc("app/(dashboard)/pharmacy/inventory/KiemKeCa.tsx");
-  assert.match(kiem, /dongCanDem\(batches, phieu\?\.dong \?\? \[\]\)/);
+  assert.match(kiem, /dongCuaPhieu\(batches, phieu\)/);
   assert.doesNotMatch(kiem, /donViCoTon/);
+});
+
+// 03/12 prod: bản sửa — màn HIỆN dòng của phiếu (theo thuốc) nhưng lúc lưu/chốt lại
+// dùng dòng lô quầy → số đã nhập không khớp dòng nào → "Chưa đếm thuốc nào".
+test("Kiểm ca: dòng hiện = dòng gửi — mọi số đã nhập của phiếu đều có dòng để gửi", () => {
+  const dongCuaPhieu = DONG_KIEM.dongCuaPhieu as (b: unknown[], p: unknown) => DongCanDem[];
+  const soDaNhap = DONG_KIEM.soDaNhap as (d: unknown[]) => Record<string, string>;
+  const loQuay = [
+    { id: "l1", batch_code: "L1", expiry_date: "2028-01-01", drug_catalog_id: "x", unit: "hộp", noi_chua: "QUAY", quantity_on_hand: 11, drug: { name_base: "Aktiv" } },
+  ];
+  const khoa = (b: unknown[], p: unknown) => new Set(JSON.parse(JSON.stringify(dongCuaPhieu(b, p))).map((d: DongCanDem) => d.khoa));
+  const theoThuoc = [{ drug_catalog_id: "x", don_vi: "hộp", ten: "Aktiv", dem: 11 }];
+  const theoLo = [{ ...theoThuoc[0], lo: [{ drug_batch_id: "l1", batch_code: "L1", expiry_date: "2028-01-01", dem: 11 }] }];
+  for (const p of [
+    { dong: theoThuoc, phieu_truoc_id: "goc", trang_thai: "NHAP" }, // bản sửa cũ, quầy đã có lô
+    { dong: theoLo, phieu_truoc_id: "goc", trang_thai: "NHAP" }, // bản sửa theo lô
+    { dong: theoLo, phieu_truoc_id: null, trang_thai: "NHAP" }, // phiếu thường
+  ]) {
+    const co = khoa(loQuay, p);
+    for (const k of Object.keys(soDaNhap(p.dong))) assert.ok(co.has(k), `số của ${k} không có dòng để gửi`);
+  }
+  const kiem = doc("app/(dashboard)/pharmacy/inventory/KiemKeCa.tsx");
+  assert.doesNotMatch(kiem, /dongCanDem\(\[\]/, "màn không được tự dựng danh sách dòng thứ hai");
 });
 
 // 02/12: đếm theo LÔ — mỗi lô quầy còn thuốc một dòng, gom dưới tên thuốc.
