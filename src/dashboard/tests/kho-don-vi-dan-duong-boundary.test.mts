@@ -94,5 +94,6 @@ test("bảng lô thuốc trên điện thoại: cột Mã lô và Giá nhập �
   assert.ok(b.includes('sm:min-w-2xl'), "bảng chỉ ép rộng từ cỡ sm");
   assert.ok(b.includes('hidden py-2 pl-6 pr-3 sm:table-cell">Mã lô'));
   assert.ok(b.includes("sm:table-cell\">Giá nhập"));
-  assert.ok(b.includes('<span className="block text-ink sm:hidden">Lô {b.batch_code}</span>'));
+  // Dòng "Lô …" chỉ để đọc trên điện thoại — Excel bỏ (đã có cột Mã lô).
+  assert.ok(b.includes('<span data-excel-ignore className="block text-ink sm:hidden">Lô {b.batch_code}</span>'));
 });

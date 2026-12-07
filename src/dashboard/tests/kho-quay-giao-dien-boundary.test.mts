@@ -50,6 +50,7 @@ const MOCK = {
   "next/navigation": { useRouter: () => ({ refresh() {} }) },
   "@/components/ui/Button": Nut,
   "@/components/ui/Chip": Chip,
+  "@/components/ui/BangChiXuat": { __esModule: true, default: () => null, soThoExcel: Number },
   "@/lib/datetime": datetime,
   "../../form-ui": { INPUT: "i", TBL_DIV: "d", TBL_HEAD: "h", TBL_WRAP: "w" },
   "./gui-kho": {

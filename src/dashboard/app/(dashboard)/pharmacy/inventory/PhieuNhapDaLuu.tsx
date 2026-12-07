@@ -8,6 +8,7 @@ import { Printer } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import BangChiXuat, { soThoExcel } from "@/components/ui/BangChiXuat";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
@@ -109,8 +110,18 @@ function PhieuKhachTra({ lanTai, ghiDuoc, gat }: { lanTai: number; ghiDuoc: bool
           {loi}
         </p>
       ) : null}
+      <BangChiXuat
+        ten="Phiếu khách trả thuốc"
+        cot={["Mã phiếu", "Về", "Lúc", "Khách", "SĐT", "Thuốc", "Mã lô", "Số lượng", "Đơn vị",
+          "Tiền trả lại (cả phiếu)", "Người lập", "Trạng thái"]}
+        dong={(ds ?? []).flatMap((p) => (p.dong.length ? p.dong : [null]).map((d) => [
+          p.ma_phieu, p.noi_ve === "KHO" ? "Kho" : p.noi_ve === "QUAY" ? "Quầy" : "", gio(p.tao_luc),
+          p.khach, p.sdt, d?.ten, d?.lo, soThoExcel(d?.so_luong), d?.don_vi, soThoExcel(p.tong_tien),
+          p.nguoi_tao, p.hoan_tac_cua ? "Phiếu hoàn tác" : p.da_hoan_tac ? "Đã hoàn tác" : "",
+        ]))}
+      />
       <div className={`${TBL_WRAP} overflow-x-auto`}>
-        <table className="w-full min-w-2xl text-left text-body">
+        <table data-excel-ignore className="w-full min-w-2xl text-left text-body">
           <thead className={TBL_HEAD}>
             <tr>
               <th className="px-3 py-2">Mã phiếu</th>
