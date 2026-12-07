@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { crc32, taoXlsx, tenTrang } from "./xlsx-don-gian.ts";
+import { cotCanPhai, crc32, maKieu, taoXlsx, tenTrang } from "./xlsx-don-gian.ts";
 import { boCotTrong, giaTriTrang, gonChu, traiLuoi, traiLuoiGoc, vungGop } from "./xuat-bang-excel.ts";
 
 const chuXlsx = (du: Uint8Array) => new TextDecoder().decode(du); // zip "stored" → XML đọc thẳng
@@ -42,7 +42,7 @@ test("xlsx: ô gộp, mã lô dạng chữ, công thức không chạy, nhiều 
   ]));
   assert.match(xml, /<mergeCell ref="A2:A3"\/>/);
   assert.match(xml, /t="inlineStr"><is><t xml:space="preserve">030629<\/t>/);
-  assert.match(xml, /<c r="C3" s="2"><v>-2<\/v><\/c>/);
+  assert.match(xml, new RegExp(`<c r="C3" s="${maKieu(1, true)}"><v>-2</v></c>`));
   assert.doesNotMatch(xml, /<f>/);
   assert.match(xml, /=HYPERLINK\(&quot;https:\/\/bad&quot;\)/);
   assert.match(xml, /<sheet name="Phiếu nhập đã lưu" sheetId="1"/);
@@ -61,9 +61,19 @@ test("tên trang tính: bỏ ký tự cấm, ≤ 31 ký tự, không trùng", ()
 
 test("số lẻ (tồn 1,5 viên) dùng định dạng có phần lẻ, không bị làm tròn thành 2", () => {
   const xml = chuXlsx(taoXlsx([{ ten: "A", tieuDe: ["Tồn"], dong: [[1.5], [1050]] }]));
-  assert.match(xml, /<c r="A2" s="4"><v>1.5<\/v>/);
-  assert.match(xml, /<c r="A3" s="2"><v>1050<\/v>/);
+  assert.match(xml, new RegExp(`<c r="A2" s="${maKieu(2, true)}"><v>1.5</v>`));
+  assert.match(xml, new RegExp(`<c r="A3" s="${maKieu(1, true)}"><v>1050</v>`));
   assert.match(xml, /formatCode="#,##0\.###"/);
+});
+
+test("căn lề theo CỘT: cột chữ (kể cả mã lô trông như số) căn trái hết, cột số căn phải hết", () => {
+  const dong = [["Aspilet", "516841", 0, "—"], ["", "M00570", 200, 3]];
+  assert.deepEqual(cotCanPhai(dong, 4), [false, false, true, true]);
+  const xml = chuXlsx(taoXlsx([{ ten: "A", tieuDe: ["Thuốc", "Mã lô", "Tồn", "Lệch"], dong }]));
+  assert.match(xml, new RegExp(`<c r="B2" s="${maKieu(0, false)}" t="inlineStr"><is><t xml:space="preserve">516841<`));
+  assert.match(xml, new RegExp(`<c r="B3" s="${maKieu(0, false)}" t="inlineStr"><is><t xml:space="preserve">M00570<`));
+  assert.match(xml, new RegExp(`<c r="C1" s="${maKieu(3, true)}"`), "tiêu đề cột số căn phải theo cột");
+  assert.match(xml, new RegExp(`<c r="A1" s="${maKieu(3, false)}"`));
 });
 
 test("hàng bỏ ở ĐẦU vùng gộp: chữ của ô gộp chuyển xuống hàng còn lại; hàng ngắn không tạo vùng gộp giả", () => {
