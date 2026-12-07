@@ -303,7 +303,7 @@ export default function DanhMucKho({
       ) : null}
 
       <div className={`${TBL_WRAP} overflow-x-auto`}>
-        <table className="w-full min-w-2xl text-left text-body">
+        <table data-excel-ten="Danh mục thuốc" className="w-full min-w-2xl text-left text-body">
           <thead className={TBL_HEAD}>
             <tr>
               <th className="px-3 py-2">Thuốc</th>

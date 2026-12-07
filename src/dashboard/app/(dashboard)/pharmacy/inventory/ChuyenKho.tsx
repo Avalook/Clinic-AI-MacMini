@@ -290,12 +290,12 @@ export default function ChuyenKho({
               ten="Phiếu chuyển đã lưu"
               cot={["Mã phiếu", "Lúc", "Chiều", "Lý do", "Người lập", "Trạng thái", "STT", "Thuốc",
                 "Mã lô", "Số lượng", "Đơn vị", "Đến"]}
-              dong={(ds ?? []).flatMap((p) => (p.dong.length ? p.dong : [null]).map((d) => [
-                p.ma_phieu, gio(p.tao_luc), p.huong ? NHAN_HUONG[p.huong] : "", p.ly_do, p.nguoi_tao,
-                p.hoan_tac_cua ? "Phiếu hoàn tác" : p.da_hoan_tac ? "Đã hoàn tác" : "",
-                d?.stt, d?.ten, d?.so_lo, soThoExcel(d?.so_luong), d?.don_vi,
-                d ? (d.noi_chua === "KHO" ? "Kho" : "Quầy") : "",
-              ]))}
+              nhom={(ds ?? []).map((p) => ({
+                chung: [p.ma_phieu, gio(p.tao_luc), p.huong ? NHAN_HUONG[p.huong] : "", p.ly_do, p.nguoi_tao,
+                  p.hoan_tac_cua ? "Phiếu hoàn tác" : p.da_hoan_tac ? "Đã hoàn tác" : ""],
+                con: p.dong.map((d) => [d.stt, d.ten, d.so_lo, soThoExcel(d.so_luong), d.don_vi,
+                  d.noi_chua === "KHO" ? "Kho" : "Quầy"]),
+              }))}
             />
             <div className={`${TBL_WRAP} overflow-x-auto`}>
               <table data-excel-ignore className="w-full min-w-2xl text-left text-body">

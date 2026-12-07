@@ -229,7 +229,7 @@ export default function InventoryBoard({
       <div className={`${TBL_WRAP} overflow-x-auto`}>
         {/* Điện thoại: bỏ cột Mã lô (hiện trên hạn dùng) và Giá nhập để cột TỒN nằm trong
             màn hình, không phải vuốt ngang mới thấy (đo 17/10 ở 375px). */}
-        <table className="w-full text-left text-body sm:min-w-2xl">
+        <table data-excel-ten="Thuốc trong kho" className="w-full text-left text-body sm:min-w-2xl">
           <thead className={TBL_HEAD}>
             <tr>
               <th className="px-3 py-2">Thuốc</th>

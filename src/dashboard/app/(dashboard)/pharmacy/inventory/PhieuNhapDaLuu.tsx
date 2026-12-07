@@ -112,13 +112,14 @@ function PhieuKhachTra({ lanTai, ghiDuoc, gat }: { lanTai: number; ghiDuoc: bool
       ) : null}
       <BangChiXuat
         ten="Phiếu khách trả thuốc"
-        cot={["Mã phiếu", "Về", "Lúc", "Khách", "SĐT", "Thuốc", "Mã lô", "Số lượng", "Đơn vị",
-          "Tiền trả lại (cả phiếu)", "Người lập", "Trạng thái"]}
-        dong={(ds ?? []).flatMap((p) => (p.dong.length ? p.dong : [null]).map((d) => [
-          p.ma_phieu, p.noi_ve === "KHO" ? "Kho" : p.noi_ve === "QUAY" ? "Quầy" : "", gio(p.tao_luc),
-          p.khach, p.sdt, d?.ten, d?.lo, soThoExcel(d?.so_luong), d?.don_vi, soThoExcel(p.tong_tien),
-          p.nguoi_tao, p.hoan_tac_cua ? "Phiếu hoàn tác" : p.da_hoan_tac ? "Đã hoàn tác" : "",
-        ]))}
+        cot={["Mã phiếu", "Về", "Lúc", "Khách", "SĐT", "Tiền trả lại", "Người lập", "Trạng thái",
+          "Thuốc", "Mã lô", "Số lượng", "Đơn vị"]}
+        nhom={(ds ?? []).map((p) => ({
+          chung: [p.ma_phieu, p.noi_ve === "KHO" ? "Kho" : p.noi_ve === "QUAY" ? "Quầy" : "", gio(p.tao_luc),
+            p.khach, p.sdt, soThoExcel(p.tong_tien), p.nguoi_tao,
+            p.hoan_tac_cua ? "Phiếu hoàn tác" : p.da_hoan_tac ? "Đã hoàn tác" : ""],
+          con: p.dong.map((d) => [d.ten, d.lo, soThoExcel(d.so_luong), d.don_vi]),
+        }))}
       />
       <div className={`${TBL_WRAP} overflow-x-auto`}>
         <table data-excel-ignore className="w-full min-w-2xl text-left text-body">

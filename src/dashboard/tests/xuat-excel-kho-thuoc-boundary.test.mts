@@ -18,9 +18,28 @@ test("phiếu đã lưu: bảng ẩn một dòng mỗi thuốc + bảng trên m�
     const src = doc(KHO + tep);
     assert.match(src, /<BangChiXuat/, `${tep}: thiếu bảng xuất`);
     assert.ok(src.includes(cotThuoc), `${tep}: bảng xuất thiếu cột Thuốc`);
-    assert.match(src, /p\.dong\.length \? p\.dong : \[null\]/, `${tep}: phiếu rỗng phải còn một dòng`);
+    assert.match(src, /chung: \[p\.ma_phieu/, `${tep}: mã phiếu phải là ô chung (gộp dọc), không lặp mỗi dòng`);
+    assert.match(src, /con: p\.dong\.map/, `${tep}: mỗi thuốc một hàng`);
     assert.match(src, /<table data-excel-ignore/, `${tep}: bảng trên màn phải bỏ khỏi Excel`);
   }
+  const bang = doc("components/ui/BangChiXuat.tsx");
+  assert.match(bang, /n\.con\.length \? n\.con : \[\[\]\]/, "phiếu rỗng vẫn một hàng");
+  assert.match(bang, /rowSpan=\{rowSpan\}/, "ô chung gộp dọc qua các dòng thuốc");
+});
+
+test("xuất ra .xlsx (gộp ô được), không còn CSV", () => {
+  const x = doc("lib/xuat-bang-excel.ts");
+  assert.match(x, /\.xlsx`/);
+  assert.doesNotMatch(x, /text\/csv|\.csv`/);
+});
+
+test("Thu tiền dịch vụ: Tổng nằm sau Giảm giá, trước Xuất hoá đơn; hàng nút không còn số tổng", () => {
+  const h = doc("app/(dashboard)/thu-ngan/HoaDonMot.tsx");
+  const giam = h.indexOf("<GiamGia ");
+  const tong = h.indexOf("Tổng:");
+  const congTy = h.indexOf("<CongTyKhiThu");
+  assert.ok(giam > 0 && tong > giam && congTy > tong, "thứ tự Giảm giá → Tổng → Xuất hoá đơn");
+  assert.doesNotMatch(h, /text-emph font-semibold tabular-nums/, "số tổng cạnh nút Tạo bill đã chuyển lên");
 });
 
 test("bảng lô: tên thuốc (nút xem thẻ) giữ trong Excel, cột thao tác bỏ, số tồn thô", () => {

@@ -1,20 +1,60 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { boCotTrong, gonChu, taoCsvExcel, traiLuoi } from "./xuat-bang-excel.ts";
+import { crc32, taoXlsx, tenTrang } from "./xlsx-don-gian.ts";
+import { boCotTrong, giaTriTrang, gonChu, traiLuoi, traiLuoiGoc, vungGop } from "./xuat-bang-excel.ts";
 
-test("CSV Excel giữ dấu tiếng Việt và quote dấu phẩy, dấu ngoặc kép, xuống dòng", () => {
-  const csv = taoCsvExcel(["Tên vật tư", "Ghi chú"], [["Găng tay", 'hộp, size "M"\nkiểm']]);
-  assert.ok(csv.startsWith("﻿"));
-  assert.equal(csv, '﻿"Tên vật tư","Ghi chú"\r\n"Găng tay","hộp, size ""M""\nkiểm"');
+const chuXlsx = (du: Uint8Array) => new TextDecoder().decode(du); // zip "stored" → XML đọc thẳng
+
+test("zip: CRC32 chuẩn, tệp bắt đầu bằng chữ ký PK", () => {
+  assert.equal(crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
+  const du = taoXlsx([{ ten: "A", tieuDe: ["x"], dong: [["y"]] }]);
+  assert.deepEqual([...du.slice(0, 4)], [0x50, 0x4b, 0x03, 0x04]);
 });
 
-test("CSV ngăn công thức chạy khi mở trong Excel nhưng giữ số âm", () => {
-  const csv = taoCsvExcel(["Mã", "Lệch"], [["=HYPERLINK(\"https://bad\")", -2], ["-SUM(A1:A2)", 0], ["  =1+1", 1]]);
-  assert.match(csv, /'=HYPERLINK/);
-  assert.match(csv, /"-2"/);
-  assert.match(csv, /'-SUM/);
-  assert.match(csv, /'  =1\+1/);
+test("thuốc gộp cho các lô → một vùng gộp; hàng thao tác bỏ ở giữa chỉ làm vùng ngắn lại", () => {
+  const luoi = traiLuoiGoc([
+    [{ chu: "Dermolivo", hang: 4 }, { chu: "2615481" }, { chu: "0", so: 0 }],
+    [{ chu: "form", boQua: true }, { chu: "" }],
+    [{ chu: "2615482" }, { chu: "80", so: 80 }],
+    [{ chu: "030629" }, { chu: "5", so: 5 }],
+    [{ chu: "Diane" }, { chu: "M00570" }, { chu: "0", so: 0 }],
+  ]).filter((_, i) => i !== 1);
+  assert.deepEqual(vungGop(luoi), [{ r1: 1, c1: 0, r2: 3, c2: 0 }]);
+  assert.deepEqual(giaTriTrang(luoi), [
+    ["Dermolivo", "2615481", 0],
+    ["", "2615482", 80],
+    ["", "030629", 5],
+    ["Diane", "M00570", 0],
+  ]);
+});
+
+test("cột chỉ toàn số nguyên (STT) ghi số; cột có số 0 đầu giữ chữ cả cột", () => {
+  const luoi = traiLuoiGoc([[{ chu: "1" }, { chu: "0641" }], [{ chu: "2" }, { chu: "641" }]]);
+  assert.deepEqual(giaTriTrang(luoi), [[1, "0641"], [2, "641"]]);
+});
+
+test("xlsx: ô gộp, mã lô dạng chữ, công thức không chạy, nhiều bảng thành nhiều trang", () => {
+  const xml = chuXlsx(taoXlsx([
+    { ten: "Phiếu nhập đã lưu", tieuDe: ["Mã phiếu", "Mã lô", "SL"],
+      dong: [["PN-1", "030629", 70], ["", "=HYPERLINK(\"https://bad\")", -2]], gop: [{ r1: 1, c1: 0, r2: 2, c2: 0 }] },
+    { ten: "Phiếu nhập đã lưu", tieuDe: ["x"], dong: [] },
+  ]));
+  assert.match(xml, /<mergeCell ref="A2:A3"\/>/);
+  assert.match(xml, /t="inlineStr"><is><t xml:space="preserve">030629<\/t>/);
+  assert.match(xml, /<c r="C3" s="2"><v>-2<\/v><\/c>/);
+  assert.doesNotMatch(xml, /<f>/);
+  assert.match(xml, /=HYPERLINK\(&quot;https:\/\/bad&quot;\)/);
+  assert.match(xml, /<sheet name="Phiếu nhập đã lưu" sheetId="1"/);
+  assert.match(xml, /<sheet name="Phiếu nhập đã lưu 2" sheetId="2"/);
+});
+
+test("tên trang tính: bỏ ký tự cấm, ≤ 31 ký tự, không trùng", () => {
+  const ten = tenTrang(["Lô đang ở kho/quầy", "", "x".repeat(40), "x".repeat(40)]);
+  assert.equal(ten[0], "Lô đang ở kho quầy");
+  assert.equal(ten[1], "Bảng 2");
+  assert.ok(ten.every((t) => t.length <= 31));
+  assert.notEqual(ten[2], ten[3]);
 });
 
 test("Ô tên thuốc gộp nhiều lô lặp lại ở mọi lô — các cột sau không lệch", () => {

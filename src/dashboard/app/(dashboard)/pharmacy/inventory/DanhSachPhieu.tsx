@@ -7,11 +7,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
-import BangChiXuat, { soThoExcel } from "@/components/ui/BangChiXuat";
+import BangChiXuat, { soThoExcel, type NhomXuat } from "@/components/ui/BangChiXuat";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
-import type { OExcel } from "@/lib/xuat-bang-excel";
 import { TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
 import { guiKho, soKho, tienVnd } from "./gui-kho";
 
@@ -59,25 +58,26 @@ const gio = (iso: string) =>
 const ngay = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("vi-VN") : "—";
 
-const COT_NHAP = ["Mã phiếu", "Lúc", "Ngày chứng từ", "Nhà cung cấp", "Số hoá đơn", "STT", "Thuốc",
-  "Nơi chứa", "Mã lô", "Hạn dùng", "Số lượng", "Đơn vị", "Giá nhập", "Thành tiền", "Người lập", "Ghi chú"];
-const COT_KIEM = ["Mã phiếu", "Lúc", "STT", "Thuốc", "Nơi chứa", "Mã lô", "Hạn dùng", "Đơn vị",
-  "Tồn sổ", "Thực tế", "Chờ gán lô", "Lệch", "Lý do", "Người lập", "Trạng thái"];
+// Cột chung của phiếu đứng trước (gộp dọc), rồi cột của từng dòng thuốc.
+const COT_NHAP = ["Mã phiếu", "Lúc", "Ngày chứng từ", "Nhà cung cấp", "Số hoá đơn", "Người lập", "Ghi chú",
+  "STT", "Thuốc", "Nơi chứa", "Mã lô", "Hạn dùng", "Số lượng", "Đơn vị", "Giá nhập", "Thành tiền"];
+const COT_KIEM = ["Mã phiếu", "Lúc", "Người lập", "Trạng thái", "STT", "Thuốc", "Nơi chứa", "Mã lô",
+  "Hạn dùng", "Đơn vị", "Tồn sổ", "Thực tế", "Chờ gán lô", "Lệch", "Lý do"];
 
 const noi = (n?: "KHO" | "QUAY") => (n === "KHO" ? "Kho" : n === "QUAY" ? "Quầy" : "");
 
-/** Excel: một dòng cho mỗi thuốc của phiếu (mã phiếu lặp lại); phiếu rỗng vẫn một dòng. */
-function dongExcel(p: Phieu, nhap: boolean): OExcel[][] {
-  const dong: (DongPhieu | null)[] = p.dong.length ? p.dong : [null];
-  return dong.map((d) => nhap
-    ? [p.ma_phieu, gio(p.tao_luc), p.ngay_chung_tu ? ngay(p.ngay_chung_tu) : "", p.nha_cung_cap,
-      p.so_hoa_don, d?.stt, d?.ten, noi(d?.noi_chua), d?.so_lo, d?.han_dung ? ngay(d.han_dung) : "",
-      soThoExcel(d?.so_luong), d?.don_vi, soThoExcel(d?.gia_nhap),
-      d && d.gia_nhap != null ? Number(d.so_luong ?? 0) * Number(d.gia_nhap) : "", p.nguoi_tao, p.ghi_chu]
-    : [p.ma_phieu, gio(p.tao_luc), d?.stt, d?.ten, noi(d?.noi_chua), d?.so_lo,
-      d?.han_dung ? ngay(d.han_dung) : "", d?.don_vi, soThoExcel(d?.ton_may), soThoExcel(d?.thuc_te),
-      soThoExcel(d?.giao_chua_gan_lo), soThoExcel(d?.lech), d?.ly_do, p.nguoi_tao,
-      p.hoan_tac_cua ? "Phiếu hoàn tác" : p.da_hoan_tac ? "Đã hoàn tác" : ""]);
+/** Excel: ô chung của phiếu gộp dọc, mỗi thuốc một hàng. */
+function nhomExcel(p: Phieu, nhap: boolean): NhomXuat {
+  const han = (d: DongPhieu) => (d.han_dung ? ngay(d.han_dung) : "");
+  return nhap
+    ? { chung: [p.ma_phieu, gio(p.tao_luc), p.ngay_chung_tu ? ngay(p.ngay_chung_tu) : "", p.nha_cung_cap,
+        p.so_hoa_don, p.nguoi_tao, p.ghi_chu],
+      con: p.dong.map((d) => [d.stt, d.ten, noi(d.noi_chua), d.so_lo, han(d), soThoExcel(d.so_luong), d.don_vi,
+        soThoExcel(d.gia_nhap), d.gia_nhap != null ? Number(d.so_luong ?? 0) * Number(d.gia_nhap) : ""]) }
+    : { chung: [p.ma_phieu, gio(p.tao_luc), p.nguoi_tao,
+        p.hoan_tac_cua ? "Phiếu hoàn tác" : p.da_hoan_tac ? "Đã hoàn tác" : ""],
+      con: p.dong.map((d) => [d.stt, d.ten, noi(d.noi_chua), d.so_lo, han(d), d.don_vi, soThoExcel(d.ton_may),
+        soThoExcel(d.thuc_te), soThoExcel(d.giao_chua_gan_lo), soThoExcel(d.lech), d.ly_do]) };
 }
 
 export default function DanhSachPhieu({
@@ -152,7 +152,7 @@ export default function DanhSachPhieu({
       <BangChiXuat
         ten={nhap ? "Phiếu nhập đã lưu" : "Phiếu kiểm đã lưu"}
         cot={nhap ? COT_NHAP : COT_KIEM}
-        dong={(ds ?? []).flatMap((p) => dongExcel(p, nhap))}
+        nhom={(ds ?? []).map((p) => nhomExcel(p, nhap))}
       />
       <div className={`${TBL_WRAP} overflow-x-auto`}>
         <table data-excel-ignore className="w-full min-w-2xl text-left text-body">
