@@ -92,7 +92,7 @@ function Dong({ d, ghiDuoc }: { d: DongChoGanLo; ghiDuoc: boolean }) {
         {d.thuoc ?? "—"}
         {/* Điện thoại: tên khách nằm dưới tên thuốc (cột Khách và Giao lúc ẩn) để cột
             Gán lô — nơi nói LÝ DO không gắn được — nằm trong màn hình. */}
-        <span className="block text-meta font-normal text-ink-muted sm:hidden">
+        <span data-excel-ignore className="block text-meta font-normal text-ink-muted sm:hidden">
           {d.khach ?? "—"}
         </span>
       </td>

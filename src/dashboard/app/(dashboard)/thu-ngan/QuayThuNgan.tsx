@@ -1315,6 +1315,19 @@ export function NhomThu({
         </div>
       ) : null}
 
+      {/* Tổng ngay dưới Giảm giá, thẳng cột tiền — thấy số sau giảm trước khi chọn hình thức trả. */}
+      <p className="mt-3 border-t border-line pt-3 text-right text-body font-semibold text-ink">
+        {giamGia?.params ? <span className="text-meta text-ink-muted">{tien(tongGoc)} − {tien(giamGia.tienGiam)} = </span> : null}
+        Tổng:{" "}
+        {dangTinhLai ? (
+          <span role="status" className="text-meta font-normal text-ink-muted">
+            đang tính lại…
+          </span>
+        ) : (
+          <span className="tabular-nums">{mienPhi ? "Miễn phí" : hd ? tien(tongSauGiam) : "—"}</span>
+        )}
+      </p>
+
       {/* Xuất hoá đơn về công ty (16/10/2026) — theo lượt thu */}
       {moGiam ? (
         <div className="mt-3 border-t border-line pt-3">
@@ -1332,21 +1345,6 @@ export function NhomThu({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
         <div>
-          <p className="text-body font-semibold text-ink">
-            {giamGia?.params ? (
-              <span className="text-meta text-ink-muted">
-                {tien(tongGoc)} − {tien(giamGia.tienGiam)} ={" "}
-              </span>
-            ) : null}
-            Tổng:{" "}
-            {dangTinhLai ? (
-              <span role="status" className="text-meta font-normal text-ink-muted">
-                đang tính lại…
-              </span>
-            ) : (
-              <span className="tabular-nums">{mienPhi ? "Miễn phí" : hd ? tien(tongSauGiam) : "—"}</span>
-            )}
-          </p>
           {hd && hd.van_de.length > 0 ? (
             // KHÔNG cho bấm thu khi còn dòng chưa thu được (thiếu giá, giá mâu
             // thuẫn, chưa xác định thuốc kho): máy chủ cũng từ chối y như vậy.

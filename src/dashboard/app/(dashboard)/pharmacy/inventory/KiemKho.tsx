@@ -220,7 +220,7 @@ export default function KiemKho({
                             {b.unit}
                           </span>
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-ink">
+                        <td data-excel-value={Number(b.quantity_on_hand)} className="px-3 py-2 text-right tabular-nums text-ink">
                           {soKho(b.quantity_on_hand)}
                         </td>
                         <td className="px-3 py-2">

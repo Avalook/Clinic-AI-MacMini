@@ -10,6 +10,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import BangChiXuat, { soThoExcel } from "@/components/ui/BangChiXuat";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import { fmtDate } from "@/lib/datetime";
@@ -228,14 +229,14 @@ export default function ChuyenKho({
                 </Button>
               </div>
               <div className={`${TBL_WRAP} overflow-x-auto`}>
-                <table className="w-full text-left text-body sm:min-w-xl">
+                <table data-excel-ten={`Lô đang ở ${nguon === "KHO" ? "kho" : "quầy"}`} className="w-full text-left text-body sm:min-w-xl">
                   <thead className={TBL_HEAD}>
                     <tr>
                       <th className="px-3 py-2">Thuốc</th>
                       <th className="py-2 pl-6 pr-3">Mã lô</th>
                       <th className="px-3 py-2">Hạn dùng</th>
                       <th className="px-3 py-2 text-right">Tồn ở {nguon === "KHO" ? "kho" : "quầy"}</th>
-                      <th className="px-3 py-2">Chuyển</th>
+                      <th data-excel-ignore className="px-3 py-2">Chuyển</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -265,7 +266,7 @@ export default function ChuyenKho({
                           <td className="px-3 py-2 text-right tabular-nums text-ink">
                             {soKho(b.quantity_on_hand)} {b.unit}
                           </td>
-                          <td className="px-3 py-2">
+                          <td data-excel-ignore className="px-3 py-2">
                             <input
                               value={so[b.id] ?? ""}
                               inputMode="decimal"
@@ -285,8 +286,19 @@ export default function ChuyenKho({
 
           <section aria-label="Phiếu chuyển đã lưu" className="space-y-2">
             <h3 className="text-title text-ink">Phiếu chuyển đã lưu</h3>
+            <BangChiXuat
+              ten="Phiếu chuyển đã lưu"
+              cot={["Mã phiếu", "Lúc", "Chiều", "Lý do", "Người lập", "Trạng thái", "STT", "Thuốc",
+                "Mã lô", "Số lượng", "Đơn vị", "Đến"]}
+              dong={(ds ?? []).flatMap((p) => (p.dong.length ? p.dong : [null]).map((d) => [
+                p.ma_phieu, gio(p.tao_luc), p.huong ? NHAN_HUONG[p.huong] : "", p.ly_do, p.nguoi_tao,
+                p.hoan_tac_cua ? "Phiếu hoàn tác" : p.da_hoan_tac ? "Đã hoàn tác" : "",
+                d?.stt, d?.ten, d?.so_lo, soThoExcel(d?.so_luong), d?.don_vi,
+                d ? (d.noi_chua === "KHO" ? "Kho" : "Quầy") : "",
+              ]))}
+            />
             <div className={`${TBL_WRAP} overflow-x-auto`}>
-              <table className="w-full min-w-2xl text-left text-body">
+              <table data-excel-ignore className="w-full min-w-2xl text-left text-body">
                 <thead className={TBL_HEAD}>
                   <tr>
                     <th className="px-3 py-2">Mã phiếu</th>
