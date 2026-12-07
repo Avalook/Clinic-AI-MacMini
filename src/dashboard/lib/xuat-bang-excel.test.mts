@@ -50,11 +50,31 @@ test("xlsx: ô gộp, mã lô dạng chữ, công thức không chạy, nhiều 
 });
 
 test("tên trang tính: bỏ ký tự cấm, ≤ 31 ký tự, không trùng", () => {
-  const ten = tenTrang(["Lô đang ở kho/quầy", "", "x".repeat(40), "x".repeat(40)]);
+  const ten = tenTrang(["Lô đang ở kho/quầy", "", "x".repeat(40), "x".repeat(40), "'Kho'", "History"]);
   assert.equal(ten[0], "Lô đang ở kho quầy");
   assert.equal(ten[1], "Bảng 2");
   assert.ok(ten.every((t) => t.length <= 31));
   assert.notEqual(ten[2], ten[3]);
+  assert.equal(ten[4], "Kho");
+  assert.equal(ten[5], "History 2");
+});
+
+test("số lẻ (tồn 1,5 viên) dùng định dạng có phần lẻ, không bị làm tròn thành 2", () => {
+  const xml = chuXlsx(taoXlsx([{ ten: "A", tieuDe: ["Tồn"], dong: [[1.5], [1050]] }]));
+  assert.match(xml, /<c r="A2" s="4"><v>1.5<\/v>/);
+  assert.match(xml, /<c r="A3" s="2"><v>1050<\/v>/);
+  assert.match(xml, /formatCode="#,##0\.###"/);
+});
+
+test("hàng bỏ ở ĐẦU vùng gộp: chữ của ô gộp chuyển xuống hàng còn lại; hàng ngắn không tạo vùng gộp giả", () => {
+  const luoi = traiLuoiGoc([
+    [{ chu: "Magnella", hang: 3 }, { chu: "an" }],
+    [{ chu: "L1" }],
+    [{ chu: "L2" }],
+    [{ chu: "X" }],
+  ]).filter((_, i) => i !== 0);
+  assert.deepEqual(giaTriTrang(luoi), [["Magnella", "L1"], ["", "L2"], ["X"]]);
+  assert.deepEqual(vungGop(luoi), [{ r1: 1, c1: 0, r2: 2, c2: 0 }]);
 });
 
 test("Ô tên thuốc gộp nhiều lô lặp lại ở mọi lô — các cột sau không lệch", () => {

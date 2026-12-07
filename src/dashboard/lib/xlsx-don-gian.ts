@@ -75,32 +75,36 @@ export const tenCot = (c: number): string => {
   return s;
 };
 
-// Kiểu ô: 1 = chữ, 2 = số "#,##0", 3 = tiêu đề. Mọi ô căn PHẢI, giữa theo chiều dọc
+// Kiểu ô: 1 = chữ, 2 = số nguyên "#,##0", 3 = tiêu đề, 4 = số lẻ "#,##0.###" (tồn 1,5 viên
+// khi khai đơn vị con — "#,##0" sẽ hiện thành 2). Mọi ô căn PHẢI, giữa theo chiều dọc
 // (Tuyền 07/12: một kiểu căn cho cả cột — số và mã lô có chữ không lệch nhau).
 const KIEU = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.###"/></numFmts>
 <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7E6E6"/></patternFill></fill></fills>
 <borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
 <xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
 </cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
 const oXml = (r: number, c: number, v: GiaTriO | undefined, tieuDe: boolean): string => {
   const ref = `${tenCot(c)}${r + 1}`;
-  if (typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}" s="2"><v>${v}</v></c>`;
+  if (typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}" s="${Number.isInteger(v) ? 2 : 4}"><v>${v}</v></c>`;
   const s = tieuDe ? 3 : 1;
   return v ? `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xml(String(v))}</t></is></c>` : `<c r="${ref}" s="${s}"/>`;
 };
 
 function trangXml(t: TrangTinh): string {
   const hang = [t.tieuDe, ...t.dong];
-  const soCot = Math.max(1, ...hang.map((h) => h.length));
+  // reduce, không spread: bảng rất dài spread vào Math.max sẽ tràn stack.
+  const soCot = hang.reduce((m, h) => Math.max(m, h.length), 1);
   const rong = Array.from({ length: soCot }, (_, c) =>
-    Math.min(60, Math.max(6, ...hang.map((h) => String(h[c] ?? "").length + 2))));
+    Math.min(60, hang.reduce((m, h) => Math.max(m, String(h[c] ?? "").length + 2), 6)));
   const cols = rong.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join("");
   const rows = hang.map((h, r) => `<row r="${r + 1}">${Array.from({ length: soCot }, (_, c) =>
     oXml(r, c, h[c], r === 0)).join("")}</row>`).join("");
@@ -109,11 +113,13 @@ function trangXml(t: TrangTinh): string {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${rows}</sheetData>${gop.length ? `<mergeCells count="${gop.length}">${gop.join("")}</mergeCells>` : ""}</worksheet>`;
 }
 
-/** Tên trang tính: ≤ 31 ký tự, không []:*?/\, không trùng. */
+/** Tên trang tính: ≤ 31 ký tự, không []:*?/\, không nháy ' ở đầu/cuối, không "History"
+ *  (tên dành riêng), không trùng — sai một điều Excel báo "tệp hỏng". */
 export function tenTrang(ten: readonly string[]): string[] {
-  const daDung = new Set<string>();
+  const daDung = new Set<string>(["history"]);
   return ten.map((t, i) => {
-    const goc = (t.replace(/[[\]:*?/\\]/g, " ").trim() || `Bảng ${i + 1}`).slice(0, 31);
+    const sach = t.replace(/[[\]:*?/\\]/g, " ").trim().replace(/^'+|'+$/g, "").trim();
+    const goc = (sach || `Bảng ${i + 1}`).slice(0, 31);
     let s = goc;
     for (let k = 2; daDung.has(s.toLowerCase()); k += 1) s = `${goc.slice(0, 31 - String(k).length - 1)} ${k}`;
     daDung.add(s.toLowerCase());
