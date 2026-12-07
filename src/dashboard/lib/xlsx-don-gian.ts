@@ -75,9 +75,16 @@ export const tenCot = (c: number): string => {
   return s;
 };
 
-// Kiểu ô: 1 = chữ, 2 = số nguyên "#,##0", 3 = tiêu đề, 4 = số lẻ "#,##0.###" (tồn 1,5 viên
-// khi khai đơn vị con — "#,##0" sẽ hiện thành 2). Mọi ô căn PHẢI, giữa theo chiều dọc
-// (Tuyền 07/12: một kiểu căn cho cả cột — số và mã lô có chữ không lệch nhau).
+// Căn lề theo CỘT, không theo ô (Tuyền 07/12): cột toàn số căn phải, cột còn lại căn
+// trái — kể cả ô trông như số trong cột chữ (mã lô "300628" cạnh "M00570"). Trước đó
+// Excel/Numbers tự căn theo từng ô nên cột Mã lô lởm chởm trái/phải.
+// Loại ô: 0 chữ, 1 số nguyên "#,##0", 2 số lẻ "#,##0.###" (tồn 1,5 viên khi khai đơn vị con
+// — "#,##0" sẽ hiện thành 2), 3 tiêu đề. Mã kiểu = loai * 2 + (phải ? 1 : 0) + 1.
+const LOAI = [
+  { fmt: 0, font: 0, fill: 0 }, { fmt: 3, font: 0, fill: 0 }, { fmt: 164, font: 0, fill: 0 }, { fmt: 0, font: 1, fill: 2 },
+];
+const XF = LOAI.flatMap((l) => ["left", "right"].map((can) =>
+  `<xf numFmtId="${l.fmt}" fontId="${l.font}" fillId="${l.fill}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${can}" vertical="center"${l.font ? ' wrapText="1"' : ""}/></xf>`));
 const KIEU = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.###"/></numFmts>
@@ -85,19 +92,27 @@ const KIEU = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7E6E6"/></patternFill></fill></fills>
 <borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
-<xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
-<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
-<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
-</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+<cellXfs count="${XF.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${XF.join("")}</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
-const oXml = (r: number, c: number, v: GiaTriO | undefined, tieuDe: boolean): string => {
+export const maKieu = (loai: 0 | 1 | 2 | 3, phai: boolean) => loai * 2 + (phai ? 1 : 0) + 1;
+
+const oXml = (r: number, c: number, v: GiaTriO | undefined, tieuDe: boolean, phai: boolean): string => {
   const ref = `${tenCot(c)}${r + 1}`;
-  if (typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}" s="${Number.isInteger(v) ? 2 : 4}"><v>${v}</v></c>`;
-  const s = tieuDe ? 3 : 1;
+  if (typeof v === "number" && Number.isFinite(v)) {
+    return `<c r="${ref}" s="${maKieu(Number.isInteger(v) ? 1 : 2, phai)}"><v>${v}</v></c>`;
+  }
+  const s = maKieu(tieuDe ? 3 : 0, phai);
   return v ? `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xml(String(v))}</t></is></c>` : `<c r="${ref}" s="${s}"/>`;
 };
+
+/** Cột căn phải khi mọi ô có giá trị trong thân bảng đều là số ("—" = trống, không tính). */
+export function cotCanPhai(dong: readonly (readonly GiaTriO[])[], soCot: number): boolean[] {
+  return Array.from({ length: soCot }, (_, c) => {
+    const co = dong.map((h) => h[c]).filter((v) => v !== "" && v != null && v !== "—" && v !== "-");
+    return co.length > 0 && co.every((v) => typeof v === "number");
+  });
+}
 
 function trangXml(t: TrangTinh): string {
   const hang = [t.tieuDe, ...t.dong];
@@ -106,8 +121,9 @@ function trangXml(t: TrangTinh): string {
   const rong = Array.from({ length: soCot }, (_, c) =>
     Math.min(60, hang.reduce((m, h) => Math.max(m, String(h[c] ?? "").length + 2), 6)));
   const cols = rong.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join("");
+  const phai = cotCanPhai(t.dong, soCot);
   const rows = hang.map((h, r) => `<row r="${r + 1}">${Array.from({ length: soCot }, (_, c) =>
-    oXml(r, c, h[c], r === 0)).join("")}</row>`).join("");
+    oXml(r, c, h[c], r === 0, phai[c])).join("")}</row>`).join("");
   const gop = (t.gop ?? []).map((g) => `<mergeCell ref="${tenCot(g.c1)}${g.r1 + 1}:${tenCot(g.c2)}${g.r2 + 1}"/>`);
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${rows}</sheetData>${gop.length ? `<mergeCells count="${gop.length}">${gop.join("")}</mergeCells>` : ""}</worksheet>`;
