@@ -1,65 +1,102 @@
+import { taoXlsx, type GiaTriO, type TrangTinh, type VungGop } from "./xlsx-don-gian.ts";
+
 export type OExcel = string | number | null | undefined;
 
-const oCsv = (giaTri: OExcel): string => {
-  const raw = giaTri == null ? "" : String(giaTri);
-  const laSoAm = /^-\d+(?:[.,]\d+)?$/.test(raw);
-  const anToan = /^[\s]*[=+@]/.test(raw) || (raw.trimStart().startsWith("-") && !laSoAm) ? `'${raw}` : raw;
-  return `"${anToan.replace(/"/g, '""')}"`;
-};
-
-export function taoCsvExcel(tieuDe: readonly OExcel[], dong: readonly (readonly OExcel[])[]): string {
-  return `﻿${[tieuDe, ...dong].map((hang) => hang.map(oCsv).join(",")).join("\r\n")}`;
-}
-
-/** Một ô đã đọc từ bảng: chữ, ô gộp mấy hàng/cột, có bị bỏ không. */
+/** Một ô đã đọc từ bảng: chữ, ô gộp mấy hàng/cột, có bị bỏ không, số thô (nếu có). */
 export interface ODoc {
   chu: string;
   hang?: number;
   cot?: number;
   boQua?: boolean;
+  so?: number;
+}
+
+/** Ô trên lưới đều cột. `goc` = mã ô gốc trên màn: các ô cùng `goc` là MỘT ô gộp. */
+export interface OLuoi {
+  chu: string;
+  goc: number;
+  so?: number;
 }
 
 /** Trải bảng có ô gộp (rowSpan/colSpan) thành lưới đều cột: ô gộp nhiều hàng
- *  (tên thuốc gộp cho các lô) lặp lại ở MỌI hàng nó phủ — thiếu bước này các lô
- *  sau bị lệch sang trái một cột và mất tên thuốc. Ô gộp nhiều cột chỉ giữ chữ
- *  ở cột đầu. Ô `boQua` thành rỗng (vẫn giữ chỗ để cột không lệch). */
-export function traiLuoi(hang: readonly (readonly ODoc[])[]): string[][] {
-  const treo: { con: number; chu: string }[] = [];
+ *  (tên thuốc gộp cho các lô, mã phiếu gộp cho các dòng thuốc) có mặt ở MỌI hàng nó
+ *  phủ — thiếu bước này các lô sau lệch sang trái một cột. Ô gộp nhiều cột chỉ giữ
+ *  chữ ở cột đầu. Ô `boQua` thành rỗng (vẫn giữ chỗ để cột không lệch). */
+export function traiLuoiGoc(hang: readonly (readonly ODoc[])[]): OLuoi[][] {
+  const treo: { con: number; o: OLuoi }[] = [];
+  let dem = 0;
   return hang.map((oHang) => {
-    const ra: string[] = [];
+    const ra: OLuoi[] = [];
     let cot = 0;
     const lapTreo = () => {
       while ((treo[cot]?.con ?? 0) > 0) {
-        ra[cot] = treo[cot].chu;
+        ra[cot] = treo[cot].o;
         treo[cot].con -= 1;
         cot += 1;
       }
     };
     for (const o of oHang) {
       lapTreo();
-      const chu = o.boQua ? "" : o.chu;
+      const goc = dem++;
       const soHang = Math.max(1, o.hang ?? 1);
       for (let k = 0; k < Math.max(1, o.cot ?? 1); k += 1) {
-        ra[cot] = k === 0 ? chu : "";
-        if (soHang > 1) treo[cot] = { con: soHang - 1, chu: k === 0 ? chu : "" };
+        const oLuoi: OLuoi = k === 0 && !o.boQua ? { chu: o.chu, goc, so: o.so } : { chu: "", goc };
+        ra[cot] = oLuoi;
+        if (soHang > 1) treo[cot] = { con: soHang - 1, o: oLuoi };
         cot += 1;
       }
     }
     lapTreo();
-    return Array.from(ra, (x) => x ?? "");
+    return Array.from(ra, (x) => x ?? { chu: "", goc: dem++ });
   });
 }
 
-/** Bỏ cột thao tác: tiêu đề trống VÀ không dòng nào có chữ (nút đã bị gỡ). */
-export function boCotTrong(tieuDe: string[], dong: string[][]): { tieuDe: string[]; dong: string[][] } {
+export const traiLuoi = (hang: readonly (readonly ODoc[])[]): string[][] =>
+  traiLuoiGoc(hang).map((h) => h.map((o) => o.chu));
+
+/** Cột giữ lại: bỏ cột thao tác — tiêu đề trống VÀ không dòng nào có chữ (nút đã gỡ). */
+function cotGiu(tieuDe: readonly string[], dong: readonly (readonly string[])[]): number[] {
   const soCot = Math.max(tieuDe.length, ...dong.map((d) => d.length));
-  const giu = Array.from({ length: soCot }, (_, i) => i).filter(
+  return Array.from({ length: soCot }, (_, i) => i).filter(
     (i) => Boolean(tieuDe[i]) || dong.some((d) => Boolean(d[i])),
   );
-  return {
-    tieuDe: giu.map((i) => tieuDe[i] || `Cột ${i + 1}`),
-    dong: dong.map((d) => giu.map((i) => d[i] ?? "")),
-  };
+}
+
+export function boCotTrong(tieuDe: string[], dong: string[][]): { tieuDe: string[]; dong: string[][] } {
+  const giu = cotGiu(tieuDe, dong);
+  return { tieuDe: giu.map((i) => tieuDe[i] || `Cột ${i + 1}`), dong: dong.map((d) => giu.map((i) => d[i] ?? "")) };
+}
+
+/** Vùng gộp của Excel: mỗi ô gốc phủ > 1 ô trên lưới (sau khi đã bỏ hàng/cột) thành
+ *  một vùng. Hàng bỏ đi ở giữa chỉ làm vùng ngắn lại — các ô còn lại vẫn liền nhau.
+ *  Toạ độ hàng cộng `dau` (dòng tiêu đề). */
+export function vungGop(dong: readonly (readonly OLuoi[])[], dau = 1): VungGop[] {
+  const vung = new Map<number, VungGop>();
+  dong.forEach((h, r) => h.forEach((o, c) => {
+    const v = vung.get(o.goc);
+    if (!v) vung.set(o.goc, { r1: r + dau, c1: c, r2: r + dau, c2: c });
+    else { v.r2 = Math.max(v.r2, r + dau); v.c2 = Math.max(v.c2, c); }
+  }));
+  return [...vung.values()].filter((v) => v.r2 > v.r1 || v.c2 > v.c1);
+}
+
+const SO_NGUYEN = /^-?(0|[1-9]\d{0,14})$/;
+
+/** Giá trị ghi vào Excel. Ô có số thô (`data-excel-value`) ghi số. Ô chữ chỉ thành số
+ *  khi CẢ CỘT là số nguyên không có số 0 đầu — cột Mã lô có "030629" hay "M00570" giữ
+ *  nguyên chữ, không bị Excel cắt số 0 hay căn lệch nhau. Ô phủ bởi ô gộp phía trên/bên
+ *  trái để rỗng (Excel chỉ hiện ô đầu vùng gộp). */
+export function giaTriTrang(dong: readonly (readonly OLuoi[])[]): GiaTriO[][] {
+  const soCot = Math.max(0, ...dong.map((h) => h.length));
+  const cotSo = Array.from({ length: soCot }, (_, c) => {
+    const co = dong.map((h) => h[c]).filter((o) => o && (o.so != null || o.chu));
+    return co.length > 0 && co.every((o) => o.so != null || SO_NGUYEN.test(o.chu));
+  });
+  return dong.map((h, r) => h.map((o, c) => {
+    if (dong[r - 1]?.[c]?.goc === o.goc || h[c - 1]?.goc === o.goc) return "";
+    if (o.so != null) return o.so;
+    return cotSo[c] && SO_NGUYEN.test(o.chu) ? Number(o.chu) : o.chu;
+  }));
 }
 
 /** Gộp chữ đã tách: bỏ " · " thừa ở đầu/cuối và lặp liền nhau. */
@@ -101,18 +138,22 @@ const noiDungO = (o: Element): string => {
   return gonChu(banSao.textContent ?? "");
 };
 
+const soTho = (o: Element): number | undefined => {
+  const v = o.getAttribute("data-excel-value");
+  return v != null && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined;
+};
+
 const docHang = (tr: Element): ODoc[] =>
   Array.from(tr.querySelectorAll(":scope > td, :scope > th"), (o) => ({
     chu: o.hasAttribute("data-excel-ignore") ? "" : noiDungO(o),
     hang: (o as HTMLTableCellElement).rowSpan,
     cot: (o as HTMLTableCellElement).colSpan,
     boQua: o.hasAttribute("data-excel-ignore"),
+    so: soTho(o),
   }));
 
-interface BangXuat { ten: string | null; tieuDe: string[]; dong: string[][] }
-
-function cacBang(container: HTMLElement): BangXuat[] {
-  const bang: BangXuat[] = [];
+function cacBang(container: HTMLElement): TrangTinh[] {
+  const bang: TrangTinh[] = [];
   const nguonRieng = container.querySelectorAll("table[data-excel-source]");
   const tatCa = nguonRieng.length ? nguonRieng : container.querySelectorAll("table:not([data-excel-ignore])");
   for (const table of Array.from(tatCa)) {
@@ -122,36 +163,39 @@ function cacBang(container: HTMLElement): BangXuat[] {
     if (!tieuDe.some(Boolean)) continue;
     // Trải lưới trên MỌI hàng (cả hàng ẩn / bỏ qua — chúng vẫn ăn rowSpan), lọc sau.
     const tr = Array.from(table.querySelectorAll("tbody tr"));
-    const luoi = traiLuoi(tr.map(docHang));
-    const dong = luoi.filter((cells, i) =>
+    const luoi = traiLuoiGoc(tr.map(docHang)).filter((cells, i) =>
       !tr[i].hasAttribute("data-excel-ignore")
       && getComputedStyle(tr[i]).display !== "none"
-      && cells.some(Boolean));
-    bang.push({ ten: table.getAttribute("data-excel-ten"), ...boCotTrong(tieuDe, dong) });
+      && cells.some((o) => o.chu));
+    const giu = cotGiu(tieuDe, luoi.map((h) => h.map((o) => o.chu)));
+    let thieu = -1; // ô thiếu ở hàng ngắn: mỗi ô một mã riêng, không bị coi là ô gộp
+    const dong = luoi.map((h) => giu.map((i) => h[i] ?? { chu: "", goc: thieu-- }));
+    bang.push({
+      ten: table.getAttribute("data-excel-ten") ?? "",
+      tieuDe: giu.map((i) => tieuDe[i] || `Cột ${i + 1}`),
+      dong: giaTriTrang(dong),
+      gop: vungGop(dong),
+    });
   }
   for (const list of Array.from(nguonRieng.length ? [] : container.querySelectorAll("ul.rounded-card, ul.space-y-3"))) {
     if (list.closest("table")) continue;
     const items = Array.from(list.querySelectorAll(":scope > li")).map(noiDungO).filter(Boolean);
-    if (items.length) bang.push({ ten: null, tieuDe: ["Nội dung"], dong: items.map((item) => [item]) });
+    if (items.length) bang.push({ ten: "Nội dung", tieuDe: ["Nội dung"], dong: items.map((item) => [item]) });
   }
-  return bang;
+  // Nhiều bảng → mỗi bảng một trang tính (tab), tên lấy từ `data-excel-ten`.
+  return bang.map((b, i) => ({ ...b, ten: b.ten || (bang.length > 1 ? `Bảng ${i + 1}` : "Dữ liệu") }));
 }
 
 export function xuatBangDangXem(container: HTMLElement, tenTep: string): boolean {
-  const cacDong = cacBang(container);
-  if (!cacDong.length) return false;
-  const hang: OExcel[][] = [];
-  cacDong.forEach((bang, index) => {
-    if (index) hang.push([]);
-    if (cacDong.length > 1) hang.push([bang.ten ?? `Bảng ${index + 1}`]);
-    hang.push(bang.tieuDe, ...bang.dong);
+  const trang = cacBang(container);
+  if (!trang.length) return false;
+  const blob = new Blob([taoXlsx(trang) as Uint8Array<ArrayBuffer>], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
-  const [tieuDe = [], ...dong] = hang;
-  const blob = new Blob([taoCsvExcel(tieuDe, dong)], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${tenTep}.csv`;
+  link.download = `${tenTep}.xlsx`;
   link.click();
   URL.revokeObjectURL(url);
   return true;

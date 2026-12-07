@@ -555,7 +555,7 @@ export default function KiemKeCa({
                 Đã đếm {soDaDem} / {hang.length} {hang.some((d) => d.lo) ? "lô" : "mặt hàng"}
               </span>
             </div>
-            <table className="w-full min-w-xl text-left text-body">
+            <table data-excel-ten="Kiểm ca quầy" className="w-full min-w-xl text-left text-body">
               <thead className={TBL_HEAD}>
                 <tr>
                   <th className="px-3 py-2">Thuốc</th>

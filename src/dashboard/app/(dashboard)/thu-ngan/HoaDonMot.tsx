@@ -382,6 +382,11 @@ export default function HoaDonMot({
           <GiamGia tong={tong} giamDuoc={qt.giam_duoc} onDoi={setGiamGia} />
         </div>
       ) : null}
+      {/* Tổng ngay dưới Giảm giá, thẳng cột tiền — như khối thu thuốc (Tuyền 07/12). */}
+      <p className="border-t border-line pt-3 text-right text-body font-semibold text-ink">
+        {giamGia?.params ? <span className="text-meta text-ink-muted">{tien(tong)} − {tien(giamGia.tienGiam)} = </span> : null}
+        Tổng: <span className="tabular-nums">{mienPhi ? "Miễn phí" : tien(tongSauGiam)}</span>
+      </p>
 
       {/* Xuất hoá đơn về công ty (16/10/2026) — theo lượt thu */}
       {tong > 0 ? (
@@ -401,14 +406,6 @@ export default function HoaDonMot({
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-3">
         <div className="flex flex-wrap items-center justify-end gap-3">
-          {giamGia?.params ? (
-            <span className="text-meta text-ink-muted">
-              {tien(tong)} − {tien(giamGia.tienGiam)} ={" "}
-            </span>
-          ) : null}
-          <span className="text-emph font-semibold tabular-nums text-ink">
-            {mienPhi ? "Miễn phí" : tien(tongSauGiam)}
-          </span>
           {onChotThuSau && conQuyet && !chiChot && !mienPhi && lamTruoc?.chot_thu_sau_duoc ? (
             <Button
               variant="secondary"
