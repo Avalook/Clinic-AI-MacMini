@@ -20,6 +20,7 @@ from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import CLINIC_TZ, hom_nay_vn
 from clinicai.core.tran import canh_bao_neu_day
 from clinicai.permissions.can import can
+from clinicai.permissions.kho_quay import QUYEN_THU_KHO
 from clinicai.services.kho_thuoc_service import dau_ngay_vn, khoang_xnt
 from clinicai.services.kiem_ke_ap_lech import ap_lech_chia, ghi_adjust
 from clinicai.services.kiem_ke_ca_service import (
@@ -32,10 +33,6 @@ from clinicai.services.kiem_ke_ca_service import (
     so_hoac_none,
 )
 from clinicai.services.pharmacy_service import ghi_nhat_ky
-
-#: Ai sửa được số sau cùng: người xem báo cáo hoặc quản trị phòng khám — không phải
-#: mọi người đang đứng quầy. Router gác cửa bằng đúng hai quyền này.
-QUYEN_SUA_SO = ("report.view", "config.clinic.manage")
 
 TRAN_DONG = 1000
 
@@ -142,10 +139,9 @@ async def ds_lech(
 
 
 async def _sua_duoc(conn: asyncpg.Connection, identity: StaffIdentity) -> bool:
-    for q in QUYEN_SUA_SO:
-        if await can(conn, identity, q):
-            return True
-    return False
+    # Sửa số sau cùng ở Báo cáo kho: chỉ Thủ kho (Tuyền 08/12/2026); router gác cùng
+    # quyền bằng `cua_thu_kho`.
+    return await can(conn, identity, QUYEN_THU_KHO)
 
 
 def _dong(

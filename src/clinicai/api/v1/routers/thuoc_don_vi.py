@@ -14,12 +14,12 @@ from pydantic import BaseModel, Field
 
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.database import get_db_pool
-from clinicai.permissions.cua_quyen import cua_quyen
+from clinicai.permissions.cua_kho_quay import cua_thu_kho
 from clinicai.services.thuoc import doi_ten_goc
 
 router = APIRouter()
-# Cùng cửa ghi danh mục; quyền sửa giá kiểm thêm trong service (đổi gốc đổi giá).
-_GHI = cua_quyen("pharmacy.dispense")
+# Cùng cửa ghi danh mục (Thủ kho); quyền sửa giá kiểm thêm trong service.
+_GHI = cua_thu_kho
 
 
 class DoiTenGocBody(BaseModel):

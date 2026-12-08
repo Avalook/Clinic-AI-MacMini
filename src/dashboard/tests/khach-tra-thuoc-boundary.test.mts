@@ -13,7 +13,7 @@ test("08/12: Khách trả thuốc là tab ở QUẦY; Kho → Nhập thuốc h�
   const kho = doc(`${KHO}/KhoThuoc.tsx`);
   assert.match(kho, /TAB_QUAY[^\n]*"khach_tra"/);
   assert.match(kho, /ma: "khach_tra" as const, nhan: "Khách trả thuốc"/);
-  assert.match(kho, /tab === "khach_tra" \? \(\s*<PhieuKhachTra ghiDuoc=\{ghiDuoc\} \/>/);
+  assert.match(kho, /tab === "khach_tra" \? \(\s*<PhieuKhachTra ghiDuoc=\{ghiQuay\} \/>/); // luật QUẦY (08/12)
   // Đường cũ chết: Phiếu nhập không còn nút gạt / hộp khách trả, chỉ phiếu NCC.
   const pn = doc(`${KHO}/PhieuNhap.tsx`);
   assert.doesNotMatch(pn, /NguonNhap|KhachTraThuoc|PhieuNhapDaLuu|PhieuKhachTra/);

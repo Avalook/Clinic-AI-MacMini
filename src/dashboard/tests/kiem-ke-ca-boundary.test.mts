@@ -296,13 +296,11 @@ test("Kho thuốc: lọc mã lô và các nhãn nói rõ nghĩa", () => {
   const ton = doc("app/(dashboard)/pharmacy/inventory/InventoryBoard.tsx");
   const nhap = doc("app/(dashboard)/pharmacy/inventory/PhieuNhap.tsx");
   const dm = doc("app/(dashboard)/pharmacy/inventory/DanhMucKho.tsx");
-  const gan = doc("app/(dashboard)/pharmacy/inventory/ChoGanLo.tsx");
   const baoCao = doc("app/(dashboard)/pharmacy/inventory/XuatNhapTon.tsx");
   assert.match(ton, /aria-label="Lọc tồn kho theo tên thuốc hoặc mã lô"/);
   assert.match(ton, /placeholder="Nhập tên thuốc hoặc mã lô/);
   assert.match(nhap, /Thêm thuốc vào phiếu nhập/);
   assert.match(dm, /Thông tin thuốc cần kiểm tra/);
-  assert.match(gan, /SL đã giao cho khách/);
   assert.doesNotMatch(baoCao, /Các cột nghĩa là gì/);
 });
 
