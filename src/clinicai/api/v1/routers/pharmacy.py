@@ -421,7 +421,7 @@ class GanLoRequest(BaseModel):
 @router.post("/pharmacy/gan-lo")
 async def gan_lo(
     body: GanLoRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lo),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Gán một lần giao chưa gán lô vào lô thật — kho trừ lúc này."""

@@ -46,6 +46,7 @@ THEO_LO = {
     ("POST", f"{P}/hoan-huy-lo"),
     ("POST", f"{P}/adjust"),
     ("POST", f"{P}/discard"),
+    ("POST", f"{P}/gan-lo"),  # tab đã ẩn, cửa còn trừ kho
 }
 THEO_LAN = {
     ("POST", f"{P}/kiem-ke-ca/{{phieu_id}}/{viec}")
