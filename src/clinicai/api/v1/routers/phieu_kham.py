@@ -54,10 +54,6 @@ class DongDon(BaseModel):
     #: (`thuoc.cach_dung_db.chuan_hoa_dong`), `duong_dung` ghép phía trước như cũ.
     duong_dung: str | None = Field(default=None, max_length=300)
     cach_dung_ct: CachDung | None = None
-    #: Liều 1 ngày + số ngày (Tuyền 03/12): có cả hai thì máy chủ tính số lượng.
-    #: Nhận chữ/số thô — rác trả 422 câu tiếng Việt ở `cach_dung_db.chuan_hoa_dong`.
-    lieu_ngay: str | int | float | None = None
-    so_ngay: str | int | float | None = None
 
 
 class LuuDon(BaseModel):
