@@ -1017,10 +1017,15 @@ async def _co_kiem_sau(
     moc: datetime,
 ) -> bool:
     """Có lần kiểm chốt SAU chưa — có thì số cũ không áp nữa (áp là sửa lần hai).
-    KIEM_KE xét theo thứ tự CHỐT: lần chốt sau (kể cả dùng lại số lần cũ) là ★ mới."""
+    KIEM_KE xét thứ tự CHỐT của LẦN GỐC (dùng lại số lần cũ = ★ mới; bản sửa theo lần
+    của nó). $3 là phieu_kho (`lo_co_kiem_sau`): không có chuỗi → so với $6."""
     return bool(
         await conn.fetchval(
             """
+            WITH RECURSIVE r AS (SELECT id, phieu_truoc_id, chot_luc
+                FROM public.kiem_ke_ca WHERE id = $3::uuid UNION ALL
+              SELECT c.id, c.phieu_truoc_id, c.chot_luc FROM public.kiem_ke_ca c
+                JOIN r ON c.id = r.phieu_truoc_id)
             SELECT EXISTS (
                 SELECT 1 FROM public.kiem_ke_ca_dong d
                   JOIN public.kiem_ke_ca k ON k.id = d.kiem_ke_ca_id
@@ -1028,9 +1033,9 @@ async def _co_kiem_sau(
                    AND k.id <> $3::uuid AND k.trang_thai = 'CHOT'
                    AND k.hoan_tac_luc IS NULL AND NOT k.chi_ghi_so
                    AND d.drug_catalog_id = $4::uuid AND d.don_vi = $5
-                   AND CASE WHEN k.loai = 'KIEM_KE' THEN k.chot_luc > coalesce(
-                     (SELECT coalesce(c.chot_luc, now()) FROM public.kiem_ke_ca c
-                       WHERE c.id = $3::uuid), $6)
+                   AND CASE WHEN k.loai = 'KIEM_KE' THEN k.phieu_truoc_id IS NULL
+                     AND k.chot_luc > coalesce((SELECT coalesce(chot_luc, now())
+                       FROM r WHERE phieu_truoc_id IS NULL), $6)
                      ELSE coalesce(d.dem_luc, k.chot_luc) > $6 END)
             OR EXISTS (
                 SELECT 1 FROM public.phieu_kho_dong d

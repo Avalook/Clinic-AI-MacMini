@@ -210,7 +210,7 @@ async def test_nhieu_lan_cuoi_la_lan_chot_sau_theo_tung_thuoc(co: Co) -> None:
 async def test_dung_lai_lan_cu_thanh_sao_ton_tinh_tai_luc_dem(co: Co) -> None:
     a, _ = await _thuoc_co_ton(co, 8)
     l1 = await _lan(co, **{a: 7})  # lệch −1 → 7
-    await _lan(co, **{a: 8})  # lần 2 lệch +1 → 8
+    l2 = await _lan(co, **{a: 8})  # lần 2 lệch +1 → 8
     await _nhap_kho(co, a, 3)  # nhập sau lần 2 → 11
     assert await _ton(co, a) == 11
     p = await _lan(co)
@@ -224,8 +224,26 @@ async def test_dung_lai_lan_cu_thanh_sao_ton_tinh_tai_luc_dem(co: Co) -> None:
     ds = {r["id"]: r for r in await danh_sach_lan(co.q.pool, identity=co.ds)}
     assert ds[p]["la_cuoi_ngay"] and ds[p]["chep_tu_id"] == l1
     assert ds[l1]["dung_lai_duoc"] and not ds[p]["dung_lai_duoc"]
-    with pytest.raises(ConflictError):  # hoàn tác chỉ được lần mới nhất
-        await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=l1)
+    for cu in (l1, l2):  # hoàn tác chỉ được lần mới nhất — cả lần nguồn lẫn lần 2
+        with pytest.raises(ConflictError):
+            await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=cu)
+
+
+async def test_ban_sua_khong_thanh_lan_kiem_sau_cua_chinh_lan_do(co: Co) -> None:
+    a, _ = await _thuoc_co_ton(co, 10)
+    goc = await _lan(co, **{a: 10})
+    sua = await lan.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=goc, ly_do="nhầm")
+    await _dem(co, sua["id"], **{a: 9})
+    await _chot(co, sua["id"])  # bản sửa thường, chốt muộn hơn lần gốc
+    async with co.q.pool.acquire() as conn:
+        moc = await conn.fetchval(
+            "SELECT dem_luc FROM kiem_ke_ca_dong WHERE kiem_ke_ca_id = $1::uuid", goc
+        )
+        for pid in (goc, sua["id"]):
+            assert not await kk._co_kiem_sau(conn, co.ds, pid, a, "viên", moc)
+        l2 = await _lan(co, **{a: 9})
+        assert await kk._co_kiem_sau(conn, co.ds, sua["id"], a, "viên", moc)
+        assert not await kk._co_kiem_sau(conn, co.ds, l2, a, "viên", moc)
 
 
 async def test_dung_lai_chan_nhap_co_so_va_lan_ngay_khac(co: Co) -> None:
