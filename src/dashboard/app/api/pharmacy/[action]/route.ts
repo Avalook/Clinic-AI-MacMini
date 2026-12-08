@@ -94,6 +94,11 @@ const DOC: Record<string, (q: URLSearchParams) => string | null> = {
       tu: q.get("tu") ?? "",
       den: q.get("den") ?? "",
     })}`,
+  "bao-cao-tong-hop": (q) =>
+    `/api/v1/pharmacy/bao-cao-tong-hop?${new URLSearchParams({
+      tu: q.get("tu") ?? "",
+      den: q.get("den") ?? "",
+    })}`,
   "lech-kiem-ke": (q) =>
     `/api/v1/pharmacy/lech-kiem-ke?${new URLSearchParams({
       tu: q.get("tu") ?? "",

@@ -1,10 +1,5 @@
-"""Nhà thuốc: hàng đợi đơn, tồn kho, và bốn thao tác ghi.
-
-Trước file này, bốn màn `/pharmacy` đọc thẳng Supabase và không có đường ghi
-nào — RLS chỉ cấp SELECT, nên kể cả có nút thì trình duyệt cũng không ghi được.
-Mọi thao tác kho đi qua đây, chạy `service_role` phía sau, đúng luật CLAUDE.md:
-"Frontend = UI only. All business logic belongs in the FastAPI backend."
-"""
+"""Nhà thuốc: hàng đợi đơn, tồn kho, và các thao tác ghi. Mọi thao tác kho đi
+qua đây (luật CLAUDE.md: frontend chỉ là giao diện, luật nằm ở FastAPI)."""
 
 from __future__ import annotations
 
@@ -24,6 +19,9 @@ from clinicai.api.idempotency import (
     tra_khoa_neu_bi_tu_choi,
 )
 from clinicai.api.identity import StaffIdentity
+from clinicai.api.v1.routers.bao_cao_kho_tong_hop import (
+    router as bao_cao_kho_tong_hop_router,
+)
 from clinicai.api.v1.routers.khach_tra_thuoc import router as khach_tra_thuoc_router
 from clinicai.api.v1.routers.thuoc_don_vi import router as thuoc_don_vi_router
 from clinicai.core.clock import doc_ngay, hom_nay_vn
@@ -50,8 +48,8 @@ from clinicai.services.pharmacy_service import (
 from clinicai.services.thuoc.don_vi_nhap import xem_truoc_quy_doi
 
 router = APIRouter()
-router.include_router(thuoc_don_vi_router)
-router.include_router(khach_tra_thuoc_router)
+for _con in (thuoc_don_vi_router, khach_tra_thuoc_router, bao_cao_kho_tong_hop_router):
+    router.include_router(_con)
 
 # ĐỌC mở rộng hơn GHI: thu ngân / trưởng ca / quản lý cần thấy đơn và tồn, nhưng
 # chỉ khối "Nhà thuốc" chạm kho. Hỏi QUYỀN, không hỏi vai.
