@@ -72,6 +72,7 @@ const KHO_MOCK = {
   "./TheoDoiThuoc": rong,
   "./XuatNhapTon": rong,
   "./ThuocDaXoa": rong,
+  "./BaoCaoTongHop": () => React.createElement("p", {}, "bao-cao-tong-hop"),
 };
 
 const BATCHES = [lo("k1", "KHO", 10), lo("k2", "KHO", 0), lo("q1", "QUAY", 4), lo("q0", "QUAY", 0)];
@@ -116,6 +117,18 @@ test("chưa tách: không có nút quầy, tab kho vẽ đủ mọi lô như cũ
   const link = ve({ tachKhoQuay: false, tabDau: "thuoc-quay" });
   assert.doesNotMatch(link, /Thuốc tại quầy|bang:/);
   assert.match(link, /kiem-ke-ca/);
+});
+
+test("ba nút khu chia đều KHO · QUẦY · BÁO CÁO TỔNG HỢP; ?tab=tong-hop mở báo cáo, không vẽ bảng lô (08/12)", () => {
+  const html = ve({ tachKhoQuay: true, tabDau: "tong-hop" });
+  const khu = [...html.matchAll(/role="tab" aria-selected="(true|false)"[^>]*>.*?<span[^>]*>([^<]+)/g)].map(
+    (m) => [m[2], m[1]],
+  );
+  assert.deepEqual(khu, [["KHO", "false"], ["QUẦY", "false"], ["BÁO CÁO TỔNG HỢP", "true"]]);
+  assert.match(html, /sm:grid-cols-3/);
+  assert.match(html, /bao-cao-tong-hop/);
+  // Khu báo cáo không có dãy tab nhỏ, không vẽ bảng lô kho / quầy.
+  assert.doesNotMatch(html, /bang:|\[Thuốc trong kho|\[Kiểm đầu ca\]/);
 });
 
 test("bảng quầy không có [+ Nhập lô] (nhập khi đã tách luôn vào KHO)", () => {
