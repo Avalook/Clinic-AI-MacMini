@@ -52,6 +52,8 @@ export interface Phieu {
   ly_do_sua: string | null;
   mot_phan: boolean;
   dung_so_ca_truoc: boolean;
+  /** Lý do của lần (bắt buộc từ lần 2 trong ngày — `kiem_ke/lan.mo_lan`). */
+  ghi_chu: string | null;
   /** Bản sửa chỉ ghi số: tồn giữ theo lần kiểm sau (Q2, 08/12). */
   chi_ghi_so: boolean;
   chot_luc: string | null;
@@ -88,8 +90,11 @@ export interface TomTat {
   nhan_lan: string | null;
   /** Lần chốt muộn nhất của ngày = ★ cuối ngày (Tuyền 08/12). */
   la_cuoi_ngay: boolean;
-  /** Ngày có ≥ 2 lần: lần 1 = đầu ngày (bấm "Kiểm kê cuối ngày"). */
-  la_dau_ngay: boolean;
+  /** Lệch ghi trên lần này so với đâu: "sổ" (lần 1) hoặc "Lần N-1" — lần trước chốt đã
+   *  đưa sổ về số của nó. Báo cáo luôn ghi lệch so với sổ. */
+  lech_so_voi: string | null;
+  /** Lý do của lần (bắt buộc từ lần 2 trong ngày). */
+  ghi_chu: string | null;
   /** Lần của hôm nay, chưa là ★: "★ Dùng lại số lần này" được. */
   dung_lai_duoc: boolean;
   chep_tu_id: string | null;

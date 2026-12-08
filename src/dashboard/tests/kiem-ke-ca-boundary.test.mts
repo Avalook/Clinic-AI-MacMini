@@ -59,6 +59,9 @@ const MOCK = {
   // 08/12: danh sách lần (toggle) tách khỏi KiemKeCa.tsx.
   "./DanhSachLan": { __esModule: true, default: () => null, gioVn: () => "", tenPhieu: () => "" },
   "./DauCuoiNgay": { __esModule: true, default: () => null, mauChep: () => ({ lop: "", ghi: null }) },
+  // 08/12: hỏi lý do "Kiểm kê lại" và chân phiếu đã chốt tách khỏi KiemKeCa.tsx.
+  "./HoiLyDoLan": () => null,
+  "./ChanPhieuChot": () => null,
   // 20/11: kiểu + lời gọi API và tự lưu nháp tách khỏi KiemKeCa.tsx.
   "./kiem-ca-kieu": { goi: () => new Promise(() => {}) },
   "./gui-dem": { dongCanGui: () => [] },
@@ -261,8 +264,9 @@ test("Kiểm đầu/cuối ca: tìm từng thuốc, giữ số đã nhập khi l
   assert.match(kieu, /loiKyThuat = \/mã lỗi/);
   assert.match(kieu, /lỗi chưa lường trước\/i/);
   assert.match(kiem, /import \{\s*goi,[\s\S]*?\} from "\.\/kiem-ca-kieu"/);
-  // Mở lần: POST không gửi ngày / ca / loại — máy chủ mở lần hoặc trả nháp của cơ sở.
-  assert.match(kiem, /\("POST", URL_GOC, \{\}\)/);
+  // Mở lần: POST không gửi ngày / ca / loại — máy chủ mở lần hoặc trả nháp của cơ sở;
+  // chỉ gửi lý do (bắt buộc từ lần 2 trong ngày — máy chủ ép).
+  assert.match(kiem, /\("POST", URL_GOC, \{ ghi_chu: lyDo \|\| null \}\)/);
   assert.doesNotMatch(kiem, /loai: loaiDangKiem|Phiếu đầu ca trong ngày|Phiếu cuối ca trong ngày/);
 });
 
@@ -273,10 +277,10 @@ test("Kiểm kê hai nút (08/12): ★ / đầu-cuối ngày / màu ô chép ch�
   // Lần thứ mấy / ★ cuối ngày do máy chủ xếp; màn không tự đếm thứ tự.
   assert.match(lan, /g\.lan_thu/);
   assert.match(lan, /g\.nhan_lan/);
-  // Tuyền 08/12: một hàng nút gọn, không toggle, không chữ "nháp".
-  assert.match(lan, /<nav aria-label="Các lần kiểm kê trong ngày"/);
-  assert.doesNotMatch(lan, /<details|nháp|đang nhập/i);
-  assert.doesNotMatch(lan, /Đầu ngày|Cuối ngày/);
+  // Tuyền 08/12: MỘT ô chọn lần, cùng hàng với ô đầu / cuối ngày; không chữ "nháp".
+  assert.match(lan, /<OChon\s+aria-label="Các lần kiểm kê trong ngày"/);
+  assert.doesNotMatch(lan, /<details|<nav|nháp|đang nhập/i);
+  assert.doesNotMatch(lan, /Đầu ngày|Cuối ngày/); // ô chọn + lý do: kiem-ke-lan-cuoi-boundary
   assert.doesNotMatch(kiem, />\s*Lưu nháp|"Nháp"/);
   // Ô đầu / cuối ngày: ★ theo cờ `la_cuoi_ngay`, đầu ngày theo `nhac.dau_ngay`.
   assert.match(dc, /p\.la_cuoi_ngay/);
