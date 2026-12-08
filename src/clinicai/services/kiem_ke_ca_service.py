@@ -594,7 +594,7 @@ async def danh_sach(
                    k.phien_ban, k.phieu_truoc_id::text, k.ly_do_sua, k.chi_ghi_so,
                    (SELECT n.id::text FROM public.kiem_ke_ca n
                      WHERE n.phieu_truoc_id = k.id) AS phieu_sau_id,
-                   k.chep_tu_id::text, s.full_name AS nguoi_tao,
+                   k.chep_tu_id::text, k.ghi_chu, s.full_name AS nguoi_tao,
                    (SELECT count(*) FROM public.kiem_ke_ca_dong d
                      WHERE d.kiem_ke_ca_id = k.id) AS so_dong,
                    (SELECT count(*) FROM public.kiem_ke_ca_dong d
@@ -1398,7 +1398,7 @@ async def bi_kiem_sau_chan(
     conn: asyncpg.Connection, identity: StaffIdentity, pid: str
 ) -> bool:
     """Có dòng lệch nào của phiếu đã có lần kiểm sau không — có thì không hoàn tác
-    được (`KIEM_SAU`), bản sửa chỉ được ghi số (`kiem_ke.lan.sua_so_dem`)."""
+    được (`KIEM_SAU`), bản sửa (dữ liệu cũ, trước 08/12) chỉ được ghi số."""
     for d in await conn.fetch(
         "SELECT d.drug_catalog_id::text AS thuoc, d.don_vi,"
         " coalesce(d.dem_luc, k.chot_luc) AS moc"

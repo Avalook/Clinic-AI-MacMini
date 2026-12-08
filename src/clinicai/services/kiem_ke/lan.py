@@ -1,4 +1,4 @@
-"""Lần kiểm kê: mở lần, chép số lần gần nhất, nhắc, bản sửa (kể cả "chỉ ghi số")."""
+"""Lần kiểm kê: mở lần (lý do từ lần 2 trong ngày), chép số lần gần nhất, nhắc."""
 
 from __future__ import annotations
 
@@ -8,17 +8,15 @@ from typing import Any
 import asyncpg
 from pydantic import BaseModel
 
-from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationError
+from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import CLINIC_TZ, doc_ngay_xem, hom_nay_vn
-from clinicai.services.kiem_ca_ban_sua import chep_lo_ban_sua
 from clinicai.services.kiem_ca_theo_lo import chep_lo_ca_truoc
 from clinicai.services.kiem_ke_ca_service import (
     _co_so,
     _doc_phieu,
     _doc_uuid,
     _khoa_phieu_nhap,
-    bi_kiem_sau_chan,
     ca_cua_gio,
 )
 from clinicai.services.pharmacy_service import ghi_nhat_ky
@@ -43,7 +41,10 @@ async def mo_lan(
 
     Ngày / ca của lần = lúc mở. Lần nháp bỏ quên từ hôm trước: chưa đếm dòng nào thì
     dời sang hôm nay; đã có số thì GIỮ (không tự xoá số người đã gõ) và trả
-    ``nhap_ngay_cu`` để màn nói "chốt hoặc xoá số rồi kiểm lại"."""
+    ``nhap_ngay_cu`` để màn nói "chốt hoặc xoá số rồi kiểm lại".
+
+    Lý do (`ghi_chu`, Tuyền 08/12): mỗi lần là một lần kiểm; hôm nay đã có lần chốt
+    thì lần MỚI phải ghi lý do kiểm lại. Lần 1 trong ngày không cần."""
     if str(loai or "KIEM_KE").strip().upper() != "KIEM_KE":  # tab cũ chưa tải lại
         raise ConflictError("Kiểm đầu / cuối ca đã gộp thành Kiểm kê — tải lại trang.")
     co_so = _co_so(identity)
@@ -69,6 +70,10 @@ async def mo_lan(
             identity.staff_id,
         )
         moi = pid is not None
+        if moi and ghi is None and await _da_kiem_hom_nay(conn, identity, hom_nay):
+            raise ValidationError(  # giao dịch huỷ — không để lại lần nháp
+                "Hôm nay đã kiểm kê — ghi lý do kiểm lại (vd: lần trước đếm sai)."
+            )
         nhap_ngay_cu = False
         if pid is None:
             cu = await conn.fetchrow(_NHAP_SQL, identity.clinic_id, co_so)
@@ -101,6 +106,21 @@ async def mo_lan(
             )
         kq = await _doc_phieu(conn, identity, str(pid))
     return {**kq, "moi_mo": moi, "nhap_ngay_cu": nhap_ngay_cu}
+
+
+async def _da_kiem_hom_nay(
+    conn: asyncpg.Connection, identity: StaffIdentity, hom_nay: date
+) -> bool:
+    return bool(
+        await conn.fetchval(
+            "SELECT 1 FROM public.kiem_ke_ca WHERE clinic_id = $1::uuid AND"
+            " location_id = $2::uuid AND ngay = $3 AND loai = 'KIEM_KE'"
+            " AND phieu_truoc_id IS NULL AND trang_thai = 'CHOT' LIMIT 1",
+            identity.clinic_id,
+            _co_so(identity),
+            hom_nay,
+        )
+    )
 
 
 #: Lần chốt gần nhất theo GIỜ CHỐT của lần gốc (mọi loại, cả cùng ca) — hoặc đúng
@@ -254,91 +274,6 @@ async def nhac_kiem_ke(
     }
 
 
-async def cach_sua(conn: asyncpg.Connection, identity: StaffIdentity, p: Any) -> str:
-    """Phiếu đã chốt `p` thêm bản sửa theo cách nào — câu hỏi này chỉ trả lời ở đây
-    (nút "Sửa số đếm" của màn đọc nó qua danh sách lần).
-    THUONG: bản sửa chốt thì tồn theo nó · CHI_GHI_SO: tồn giữ theo lần kiểm sau ·
-    PHAI_HOAN_TAC: còn điều chỉnh tồn mà chưa có lần kiểm sau — hoàn tác trước."""
-    if p["chi_ghi_so"]:
-        return "CHI_GHI_SO"
-    if p["dieu_chinh_luc"] is not None and p["hoan_tac_luc"] is None:
-        if await bi_kiem_sau_chan(conn, identity, str(p["id"])):
-            return "CHI_GHI_SO"
-        return "PHAI_HOAN_TAC"
-    return "THUONG"
-
-
-async def sua_so_dem(
-    pool: asyncpg.Pool, *, identity: StaffIdentity, phieu_id: Any, ly_do: Any
-) -> dict[str, Any]:
-    """Thêm bản sửa có lý do; giữ nguyên số đếm và snapshot phiếu đã chốt (thêm, không
-    ghi đè). Gọi lại trả bản sửa đang mở.
-
-    Phiếu còn điều chỉnh tồn: chưa có lần kiểm sau thì phải hoàn tác trước (bản sửa
-    đối chiếu cùng nền tồn gốc, không trừ tồn lần hai). Đã có lần kiểm sau chặn hoàn
-    tác (Q2, Tuyền 08/12): vẫn cho thêm bản sửa nhưng CHỈ GHI SỐ — tồn giữ theo lần
-    kiểm sau. Bản sửa của bản chỉ-ghi-số cũng chỉ ghi số (Postgres ép)."""
-    pid = _doc_uuid(phieu_id, "Mã phiếu")
-    ly = str(ly_do or "").strip()
-    if not ly or len(ly) > 1000:
-        raise ValidationError("Ghi lý do sửa số đếm (từ 1 đến 1000 ký tự).")
-    async with pool.acquire() as conn, conn.transaction():
-        p = await conn.fetchrow(
-            "SELECT * FROM public.kiem_ke_ca WHERE id=$1::uuid AND clinic_id=$2::uuid"
-            " AND location_id=$3::uuid FOR UPDATE",
-            pid,
-            identity.clinic_id,
-            _co_so(identity),
-        )
-        if p is None:
-            raise NotFoundError("Không tìm thấy phiếu kiểm kê này.")
-        if p["trang_thai"] != "CHOT":
-            raise ConflictError("Phiếu chưa chốt — sửa trực tiếp số đếm rồi lưu.")
-        moi = await conn.fetchval(
-            "SELECT id::text FROM public.kiem_ke_ca WHERE phieu_truoc_id=$1::uuid", pid
-        )
-        if moi:
-            return await _doc_phieu(conn, identity, moi)
-        cach = await cach_sua(conn, identity, p)
-        if cach == "PHAI_HOAN_TAC":
-            raise ConflictError("Hoàn tác điều chỉnh tồn trước khi sửa số đếm.")
-        chi_ghi_so = cach == "CHI_GHI_SO"
-        moi = await conn.fetchval(
-            "INSERT INTO public.kiem_ke_ca (clinic_id, location_id, ngay, ca, loai,"
-            " tao_boi, phieu_truoc_id, phien_ban, ly_do_sua, chi_ghi_so) VALUES"
-            " ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7::uuid, $8, $9, $10)"
-            " RETURNING id::text",
-            identity.clinic_id,
-            _co_so(identity),
-            p["ngay"],
-            p["ca"],
-            p["loai"],
-            identity.staff_id,
-            pid,
-            p["phien_ban"] + 1,
-            ly,
-            chi_ghi_so,
-        )
-        await conn.execute(
-            "INSERT INTO public.kiem_ke_ca_dong (clinic_id, kiem_ke_ca_id,"
-            " drug_catalog_id, don_vi, dem, dem_luc, ly_do) SELECT clinic_id,"
-            " $2::uuid, drug_catalog_id, don_vi, dem, dem_luc, ly_do"
-            " FROM public.kiem_ke_ca_dong WHERE kiem_ke_ca_id=$1::uuid",
-            pid,
-            moi,
-        )
-        await chep_lo_ban_sua(conn, pid, moi)
-        await ghi_nhat_ky(
-            conn,
-            identity=identity,
-            event_type="pharmacy.kiem_ke_ca_sua_so_dem",
-            aggregate_type="kiem_ke_ca",
-            aggregate_id=moi,
-            payload={
-                "phieu_truoc_id": pid,
-                "phien_ban": p["phien_ban"] + 1,
-                "ly_do": ly,
-                "chi_ghi_so": chi_ghi_so,
-            },
-        )
-        return await _doc_phieu(conn, identity, moi)
+# "Sửa số đếm" (thêm bản sửa cho lần đã chốt) đã đóng 08/12/2026 — Tuyền: sai thì kiểm
+# lần mới, có lý do. Bản sửa cũ vẫn nằm trong dữ liệu và vẫn được đọc / chốt đúng
+# (`kiem_ca_ban_sua`); test dựng chúng bằng `tests/kiem_ca_cu.sua_so_dem`.

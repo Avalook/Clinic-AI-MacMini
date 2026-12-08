@@ -75,7 +75,9 @@ const MOCK = {
 
 test("proxy kiểm kê: danh sách trắng bước ghi, id phải là uuid, không có đường lạ", () => {
   const buoc = doc("app/api/pharmacy/kiem-ke-ca/[id]/[buoc]/route.ts");
-  for (const b of ["dem", "chep-lan-gan-nhat", "chot", "dieu-chinh", "hoan-tac-dieu-chinh", "sua-so-dem"]) {
+  // Đường cũ "Sửa số đếm" đã đóng (Tuyền 08/12: sai thì kiểm lần mới, có lý do).
+  assert.doesNotMatch(buoc, /"sua-so-dem"/);
+  for (const b of ["dem", "chep-lan-gan-nhat", "chot", "dieu-chinh", "hoan-tac-dieu-chinh"]) {
     assert.match(buoc, new RegExp(`"${b}"`));
   }
   assert.doesNotMatch(buoc, /"dung-so-cuoi-ca-truoc"/); // cửa cũ đã xoá ở máy chủ (08/12)

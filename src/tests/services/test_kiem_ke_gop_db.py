@@ -16,13 +16,13 @@ from typing import Any
 import asyncpg
 import pytest
 
-from clinicai.api.exceptions import ConflictError
+from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.kiem_ke import lan
 from clinicai.services.kiem_ke.bao_cao import kiem_trong_khoang
 from clinicai.services.kiem_ke.danh_sach import danh_sach_lan
-from tests.kiem_ca_cu import mo_phieu_cu
+from tests.kiem_ca_cu import mo_phieu_cu, sua_so_dem
 from tests.services.test_kho_quay_db import Co, _nhap_kho, co  # noqa: F401
 from tests.services.test_kiem_ke_ca_db import _chot, _dem, _thuoc_co_ton, _ton
 from tests.services.test_tien_thuoc_cp1_db import q  # noqa: F401
@@ -34,8 +34,8 @@ D = Decimal
 
 
 async def _lan(co: Co, **dem: Any) -> str:
-    """Mở lần kiểm kê, đếm, chốt — trả mã lần."""
-    pid = str((await lan.mo_lan(co.q.pool, identity=co.ds))["id"])
+    """Mở lần kiểm kê (lý do kiểm lại — luật từ lần 2), đếm, chốt — trả mã lần."""
+    pid = str((await lan.mo_lan(co.q.pool, identity=co.ds, ghi_chu="kiểm lại"))["id"])
     if dem:
         await _dem(co, pid, **dem)
         await _chot(co, pid)
@@ -69,8 +69,23 @@ async def test_hai_nguoi_bam_cung_luc_chi_mot_lan_nhap(co: Co) -> None:
     drug, _ = await _thuoc_co_ton(co)
     await _dem(co, a["id"], **{drug: 10})
     await _chot(co, a["id"])
-    c = await lan.mo_lan(co.q.pool, identity=co.ds)  # chốt rồi thì mở lần mới
+    # Chốt rồi thì mở lần mới — hôm nay đã có lần chốt nên phải ghi lý do (Tuyền
+    # 08/12: mỗi lần là một lần kiểm có lý do; lần 1 trong ngày không cần).
+    with pytest.raises(ValidationError, match="lý do"):
+        await lan.mo_lan(co.q.pool, identity=co.ds, ghi_chu="  ")
+    assert (
+        await co.q.pool.fetchval(  # không để lại lần nháp nào
+            "SELECT count(*) FROM kiem_ke_ca WHERE location_id = $1::uuid", co.loc
+        )
+        == 1
+    )
+    c = await lan.mo_lan(co.q.pool, identity=co.ds, ghi_chu="lần trước đếm sót kệ 2")
     assert c["id"] != a["id"] and c["moi_mo"] is True
+    assert c["ghi_chu"] == "lần trước đếm sót kệ 2"
+    # Đang có lần nháp thì bấm lại (không lý do) chỉ mở tiếp đúng lần đó.
+    assert (await lan.mo_lan(co.q.pool, identity=co.ds))["id"] == c["id"]
+    ds = {r["id"]: r["ghi_chu"] for r in await danh_sach_lan(co.q.pool, identity=co.ds)}
+    assert ds[c["id"]] == "lần trước đếm sót kệ 2"
 
 
 async def test_tab_cu_mo_dau_cuoi_ca_bi_tu_choi_khong_ghi(co: Co) -> None:
@@ -146,7 +161,7 @@ async def test_chep_khong_tinh_lai_dieu_chinh_cua_lan_nguon(co: Co) -> None:
 async def test_chep_lay_ban_sua_moi_nhat_cua_lan_gan_nhat(co: Co) -> None:
     a, _ = await _thuoc_co_ton(co, 10)
     goc = await _lan(co, **{a: 10})  # khớp, không điều chỉnh → sửa được ngay
-    sua = await lan.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=goc, ly_do="nhầm")
+    sua = await sua_so_dem(co.q.pool, identity=co.ds, phieu_id=goc, ly_do="nhầm")
     await _dem(co, sua["id"], **{a: 9})
     await _chot(co, sua["id"])
     p = await _lan(co)
@@ -160,7 +175,7 @@ async def test_chep_lay_ban_sua_moi_nhat_cua_lan_gan_nhat(co: Co) -> None:
 
 async def _lan_hom_qua(co: Co, **dem: Any) -> str:
     """Lần kiểm kê của hôm qua (giả lập ★ ngày trước): dời ngày khi còn nháp."""
-    pid = str((await lan.mo_lan(co.q.pool, identity=co.ds))["id"])
+    pid = str((await lan.mo_lan(co.q.pool, identity=co.ds, ghi_chu="x"))["id"])
     await _dem(co, pid, **dem)
     await co.q.pool.execute(
         "UPDATE kiem_ke_ca SET ngay = ngay - 1 WHERE id = $1::uuid", pid
@@ -185,9 +200,9 @@ async def test_dau_ngay_la_sao_hom_truoc_khong_phai_lan_som_nhat(co: Co) -> None
     k = await _bao_cao(co)
     assert k[(a, "viên", "DAU")]["phieu_id"] == pid  # một lần hôm nay → ★ hôm qua
     assert k[(a, "viên", "DAU")]["dem"] == D(8)
-    nay = await _lan(co, **{a: 7})  # "Kiểm kê cuối ngày" → hôm nay có 2 lần
+    nay = await _lan(co, **{a: 7})  # kiểm lại → hôm nay có 2 lần
     k = await _bao_cao(co)
-    assert k[(a, "viên", "DAU")]["phieu_id"] == mot  # đầu ngày = lần 1 hôm nay
+    assert k[(a, "viên", "DAU")]["phieu_id"] == pid  # vẫn ★ hôm qua, không lần 1
     assert k[(a, "viên", "CUOI")]["phieu_id"] == nay
     n = await lan.nhac_kiem_ke(co.q.pool, identity=co.ds)
     assert n["dau_ngay"] == hom_nay_vn() - timedelta(days=1)
@@ -203,10 +218,24 @@ async def test_nhieu_lan_cuoi_la_lan_chot_sau_theo_tung_thuoc(co: Co) -> None:
     assert k[(a, "viên", "CUOI")]["phieu_id"] == l2
     assert k[(a, "viên", "CUOI")]["dem"] == D(9)
     assert k[(b, "viên", "CUOI")]["phieu_id"] == l1
-    # "Kiểm kê cuối ngày": thuốc đếm ≥ 2 lần trong ngày → đầu ngày = lần 1 của hôm đó.
-    assert k[(a, "viên", "DAU")]["phieu_id"] == l1
-    assert k[(a, "viên", "DAU")]["dem"] == D(10)
-    assert (b, "viên", "DAU") not in k  # một lần → không vừa đầu vừa cuối
+    # Hai lần trong ngày KHÔNG tự thành đầu ngày (lần 2 thường là kiểm lại).
+    assert (a, "viên", "DAU") not in k
+    assert (b, "viên", "DAU") not in k
+
+
+async def test_kiem_lai_bao_cao_lech_so_voi_so_khong_so_voi_lan_truoc(co: Co) -> None:
+    # Ví dụ Tuyền duyệt 08/12: sổ 10, lần 1 đếm nhầm 8 (−2, sổ về 8), lần 2 đếm lại 9.
+    a, _ = await _thuoc_co_ton(co, 10)
+    await _lan(co, **{a: 8})
+    l2 = await _lan(co, **{a: 9})
+    assert await _ton(co, a) == 9
+    x = (await _bao_cao(co))[(a, "viên", "CUOI")]
+    assert (x["phieu_id"], x["dem"], x["lech"]) == (l2, D(9), D(-1))  # không +1
+    ds = {
+        r["id"]: r["lech_so_voi"]
+        for r in await danh_sach_lan(co.q.pool, identity=co.ds)
+    }
+    assert ds[l2] == "Lần 1"  # màn ghi rõ +1 trên lần 2 là so với lần 1
 
 
 # ── ★ Dùng lại số lần này ────────────────────────────────────────────────
@@ -237,7 +266,7 @@ async def test_dung_lai_lan_cu_thanh_sao_ton_tinh_tai_luc_dem(co: Co) -> None:
 async def test_ban_sua_khong_thanh_lan_kiem_sau_cua_chinh_lan_do(co: Co) -> None:
     a, _ = await _thuoc_co_ton(co, 10)
     goc = await _lan(co, **{a: 10})
-    sua = await lan.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=goc, ly_do="nhầm")
+    sua = await sua_so_dem(co.q.pool, identity=co.ds, phieu_id=goc, ly_do="nhầm")
     await _dem(co, sua["id"], **{a: 9})
     await _chot(co, sua["id"])  # bản sửa thường, chốt muộn hơn lần gốc
     async with co.q.pool.acquire() as conn:
@@ -311,16 +340,16 @@ async def test_sua_lan_cu_da_co_lan_sau_chi_ghi_so_khong_doi_ton(co: Co) -> None
     assert await _ton(co, a) == 8
     l2 = await _lan(co, **{a: 7})  # lần sau cũng lệch → tồn về 7
     with pytest.raises(ConflictError, match="Hoàn tác"):  # lần mới nhất: như cũ
-        await lan.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=l2, ly_do="x")
+        await sua_so_dem(co.q.pool, identity=co.ds, phieu_id=l2, ly_do="x")
     with pytest.raises(ConflictError):  # lần cũ không hoàn tác được nữa
         await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=l1)
     ds = {
-        r["id"]: (r["lan_thu"], r["nhan_lan"], r["cach_sua"], r["co_the_hoan_tac"])
+        r["id"]: (r["lan_thu"], r["nhan_lan"], r["co_the_hoan_tac"])
         for r in await danh_sach_lan(co.q.pool, identity=co.ds)
-    }  # màn đọc đúng câu trả lời mà sua_so_dem / hoan_tac_dieu_chinh dùng
-    assert ds[l1] == (1, "Đầu ngày", "CHI_GHI_SO", False)
-    assert ds[l2] == (2, "★ Cuối ngày", "PHAI_HOAN_TAC", True)
-    sua = await lan.sua_so_dem(
+    }  # màn đọc đúng câu trả lời mà hoan_tac_dieu_chinh dùng
+    assert ds[l1] == (1, None, False)
+    assert ds[l2] == (2, "★ Cuối ngày", True)
+    sua = await sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=l1, ly_do="đếm sót 1 hộp"
     )
     assert sua["chi_ghi_so"] is True and sua["phien_ban"] == 2
@@ -331,9 +360,7 @@ async def test_sua_lan_cu_da_co_lan_sau_chi_ghi_so_khong_doi_ton(co: Co) -> None
     (d,) = chot["dong"]
     assert d["chua_ap"] == d["lech"] and "chỉ ghi số" in d["chua_ap_ly_do"]
     # Bản sửa của bản chỉ-ghi-số cũng chỉ ghi số; lần sau vẫn hoàn tác được.
-    sua3 = await lan.sua_so_dem(
-        co.q.pool, identity=co.ds, phieu_id=sua["id"], ly_do="y"
-    )
+    sua3 = await sua_so_dem(co.q.pool, identity=co.ds, phieu_id=sua["id"], ly_do="y")
     assert sua3["chi_ghi_so"] is True and sua3["phien_ban"] == 3
     await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=l2)
     assert await _ton(co, a) == 8

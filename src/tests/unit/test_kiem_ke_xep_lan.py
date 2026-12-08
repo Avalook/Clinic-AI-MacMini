@@ -1,18 +1,17 @@
 """Xếp phiếu kiểm kê thành LẦN cho màn (`services/kiem_ke/danh_sach.xep_lan`).
 
-Tuyền 08/12: lần chốt muộn nhất của ngày là ★ cuối ngày; đầu ngày = ★ hôm trước
-(không nhãn "Đầu ngày" trên lần nào của hôm nay)."""
+Tuyền 08/12: kiểm bao nhiêu lần cũng được, mỗi lần là một lần kiểm; lần chốt muộn
+nhất của ngày là ★ (số báo cáo). Không lần nào tự thành "Đầu ngày"."""
 
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from typing import Any
 
-from clinicai.services.kiem_ke.danh_sach import CUOI_NGAY, DANG_DEM, DAU_NGAY, xep_lan
+from clinicai.services.kiem_ke.danh_sach import CUOI_NGAY, DANG_DEM, SO, xep_lan
 
 D = date(2026, 12, 8)
 SAO = CUOI_NGAY
-DAU = DAU_NGAY
 
 
 def _p(
@@ -45,8 +44,18 @@ def test_mot_lan_la_sao_cuoi_ngay() -> None:
 
 def test_thu_tu_theo_gio_chot_khong_theo_thu_tu_dong() -> None:
     kq = _theo([_p("c", 9), _p("a", 1), _p("b", 5)])
-    # Ngày có ≥ 2 lần (bấm "Kiểm kê cuối ngày"): lần 1 = đầu ngày, chốt sau cùng = ★.
-    assert kq == {"a": ("a", 1, DAU), "b": ("b", 2, None), "c": ("c", 3, SAO)}
+    # Lần 2 thường là kiểm lại vì lần 1 sai — không tự gắn "Đầu ngày" cho lần 1.
+    assert kq == {"a": ("a", 1, None), "b": ("b", 2, None), "c": ("c", 3, SAO)}
+
+
+def test_lech_so_voi_so_hay_lan_truoc() -> None:
+    rows = xep_lan([_p("c", 9), _p("a", 1), _p("b", 5), _p("n", None)])
+    assert {r["id"]: r["lech_so_voi"] for r in rows} == {
+        "a": SO,
+        "b": "Lần 1",  # lần 1 chốt đã đưa sổ về số của nó
+        "c": "Lần 2",
+        "n": "Lần 3",
+    }
 
 
 def test_ban_sua_thuoc_lan_goc_khong_doi_thu_tu() -> None:
@@ -54,8 +63,8 @@ def test_ban_sua_thuoc_lan_goc_khong_doi_thu_tu() -> None:
     kq = _theo(
         [_p("a", 1), _p("b", 5), _p("a2", 8, truoc="a"), _p("a3", 9, truoc="a2")]
     )
-    assert kq["a2"] == ("a", 1, DAU)
-    assert kq["a3"] == ("a", 1, DAU)
+    assert kq["a2"] == ("a", 1, None)
+    assert kq["a3"] == ("a", 1, None)
     assert kq["b"] == ("b", 2, SAO)
 
 
