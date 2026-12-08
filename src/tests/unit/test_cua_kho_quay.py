@@ -54,7 +54,6 @@ THEO_LAN = {
         "dem",
         "chep-lan-gan-nhat",
         "chot",
-        "sua-so-dem",
         "dieu-chinh",
         "hoan-tac-dieu-chinh",
     )

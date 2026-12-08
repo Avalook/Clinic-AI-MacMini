@@ -57,6 +57,7 @@ from clinicai.services.kiem_ca_theo_lo import (
     luu_so_lo,
 )
 from clinicai.services.kiem_ke.bao_cao import kiem_trong_khoang
+from clinicai.services.kiem_ke.chep import danh_dau_chep
 from clinicai.services.kiem_ke_ap_lech import ap_lech_chia, ghi_adjust
 from clinicai.services.kiem_ke_chua_khop import cau_cho_dong
 from clinicai.services.pharmacy_service import ghi_nhat_ky
@@ -575,13 +576,8 @@ async def _doc_phieu(
         identity.clinic_id,
     )
     lo = await doc_lo_phieu(conn, identity.clinic_id, pid)
-    return {
-        **dict(p),
-        "dong": [
-            {**dict(r), "lo": lo.get((r["drug_catalog_id"], r["don_vi"]), [])}
-            for r in dong
-        ],
-    }
+    ds = [{**r, "lo": lo.get((r["drug_catalog_id"], r["don_vi"]), [])} for r in dong]
+    return await danh_dau_chep(conn, {**dict(p), "dong": ds})
 
 
 async def danh_sach(
@@ -598,7 +594,7 @@ async def danh_sach(
                    k.phien_ban, k.phieu_truoc_id::text, k.ly_do_sua, k.chi_ghi_so,
                    (SELECT n.id::text FROM public.kiem_ke_ca n
                      WHERE n.phieu_truoc_id = k.id) AS phieu_sau_id,
-                   s.full_name AS nguoi_tao,
+                   k.chep_tu_id::text, k.ghi_chu, s.full_name AS nguoi_tao,
                    (SELECT count(*) FROM public.kiem_ke_ca_dong d
                      WHERE d.kiem_ke_ca_id = k.id) AS so_dong,
                    (SELECT count(*) FROM public.kiem_ke_ca_dong d
@@ -683,13 +679,9 @@ async def luu_dem(
     phieu_id: Any,
     dong: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Lưu số đếm (nháp, ghi đè theo từng thuốc + đơn vị). `dem` rỗng / null = bỏ
-    dòng ấy khỏi phiếu (rỗng KHÔNG phải số 0). Số rác (âm, chữ, quá lớn) → 422,
-    KHÔNG ghi gì (cả lệnh).
-
-    `dem_luc` = lúc người đếm gõ số (trình duyệt gửi, vì đếm xong có thể một lúc sau
-    mới bấm lưu); rác / tương lai / trước lúc mở phiếu → giờ máy chủ. Số không đổi
-    thì giữ giờ cũ — màn gửi lại mọi dòng mỗi lần lưu."""
+    """Lưu số đếm (nháp, ghi đè theo thuốc + đơn vị). `dem` rỗng = bỏ dòng (KHÔNG
+    phải số 0). Số rác → 422, KHÔNG ghi gì. `dem_luc` = lúc gõ số (trình duyệt gửi);
+    rác / tương lai / trước lúc mở phiếu → giờ máy chủ; số không đổi thì giữ giờ cũ."""
     pid = _doc_uuid(phieu_id, "Mã phiếu")
     if not dong or len(dong) > DONG_TOI_DA:
         raise ValidationError(f"Gửi từ 1 đến {DONG_TOI_DA} dòng mỗi lần.")
@@ -1024,11 +1016,16 @@ async def _co_kiem_sau(
     don_vi: str,
     moc: datetime,
 ) -> bool:
-    """Thuốc này đã có lần kiểm đã chốt SAU mốc đếm chưa. Có thì số cũ không được áp
-    nữa: lần kiểm sau đã đưa sổ về đúng thực tế, áp thêm là sửa lần hai."""
+    """Có lần kiểm chốt SAU chưa — có thì số cũ không áp nữa (áp là sửa lần hai).
+    KIEM_KE xét thứ tự CHỐT của LẦN GỐC (dùng lại số lần cũ = ★ mới; bản sửa theo lần
+    của nó). $3 là phieu_kho (`lo_co_kiem_sau`): không có chuỗi → so với $6."""
     return bool(
         await conn.fetchval(
             """
+            WITH RECURSIVE r AS (SELECT id, phieu_truoc_id, chot_luc
+                FROM public.kiem_ke_ca WHERE id = $3::uuid UNION ALL
+              SELECT c.id, c.phieu_truoc_id, c.chot_luc FROM public.kiem_ke_ca c
+                JOIN r ON c.id = r.phieu_truoc_id)
             SELECT EXISTS (
                 SELECT 1 FROM public.kiem_ke_ca_dong d
                   JOIN public.kiem_ke_ca k ON k.id = d.kiem_ke_ca_id
@@ -1036,7 +1033,10 @@ async def _co_kiem_sau(
                    AND k.id <> $3::uuid AND k.trang_thai = 'CHOT'
                    AND k.hoan_tac_luc IS NULL AND NOT k.chi_ghi_so
                    AND d.drug_catalog_id = $4::uuid AND d.don_vi = $5
-                   AND coalesce(d.dem_luc, k.chot_luc) > $6)
+                   AND CASE WHEN k.loai = 'KIEM_KE' THEN k.phieu_truoc_id IS NULL
+                     AND k.chot_luc > coalesce((SELECT coalesce(chot_luc, now())
+                       FROM r WHERE phieu_truoc_id IS NULL), $6)
+                     ELSE coalesce(d.dem_luc, k.chot_luc) > $6 END)
             OR EXISTS (
                 SELECT 1 FROM public.phieu_kho_dong d
                   JOIN public.phieu_kho pk ON pk.id = d.phieu_kho_id
@@ -1398,7 +1398,7 @@ async def bi_kiem_sau_chan(
     conn: asyncpg.Connection, identity: StaffIdentity, pid: str
 ) -> bool:
     """Có dòng lệch nào của phiếu đã có lần kiểm sau không — có thì không hoàn tác
-    được (`KIEM_SAU`), bản sửa chỉ được ghi số (`kiem_ke.lan.sua_so_dem`)."""
+    được (`KIEM_SAU`), bản sửa (dữ liệu cũ, trước 08/12) chỉ được ghi số."""
     for d in await conn.fetch(
         "SELECT d.drug_catalog_id::text AS thuoc, d.don_vi,"
         " coalesce(d.dem_luc, k.chot_luc) AS moc"

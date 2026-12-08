@@ -6,8 +6,6 @@ import type { LoPhieu } from "./dong-kiem-ca";
 export type Ca = "SANG" | "CHIEU" | "TOI";
 /** DAU / CUOI / DOT_XUAT: phiếu cũ (trước 08/12/2026), chỉ còn để xem và sửa. */
 export type Loai = "KIEM_KE" | "DAU" | "CUOI" | "DOT_XUAT";
-/** Máy chủ trả lời (`kiem_ke/lan.cach_sua`): thêm bản sửa theo cách nào. */
-export type CachSua = "THUONG" | "CHI_GHI_SO" | "PHAI_HOAN_TAC";
 
 export interface DongKiem {
   drug_catalog_id: string;
@@ -25,6 +23,9 @@ export interface DongKiem {
   giao_da_tach: number | null;
   /** Số từng lô (đếm theo lô, 02/12/2026); rỗng = phiếu đếm theo thuốc. */
   lo?: LoPhieu[];
+  /** Máy chủ tính (`kiem_ke/chep.py`): số chép từ lần nguồn, và còn nguyên chưa đếm lại. */
+  chep_goc?: number | null;
+  chep_chua_dem?: boolean;
 }
 
 /** Dòng lệch máy chủ tính trước khi chốt. */
@@ -51,6 +52,8 @@ export interface Phieu {
   ly_do_sua: string | null;
   mot_phan: boolean;
   dung_so_ca_truoc: boolean;
+  /** Lý do của lần (bắt buộc từ lần 2 trong ngày — `kiem_ke/lan.mo_lan`). */
+  ghi_chu: string | null;
   /** Bản sửa chỉ ghi số: tồn giữ theo lần kiểm sau (Q2, 08/12). */
   chi_ghi_so: boolean;
   chot_luc: string | null;
@@ -60,6 +63,7 @@ export interface Phieu {
   hoan_tac_luc: string | null;
   nguoi_chot: string | null;
   nguoi_dieu_chinh: string | null;
+  chep_tu_id: string | null;
   dong: DongKiem[];
 }
 
@@ -84,20 +88,29 @@ export interface TomTat {
   goc_id: string;
   lan_thu: number | null;
   nhan_lan: string | null;
-  /** null = chưa chốt hoặc đã có bản sửa sau. */
-  cach_sua: CachSua | null;
-  /** Máy chủ tính (`kiem_ke/danh_sach`): còn hoàn tác điều chỉnh tồn được không. */
-  co_the_hoan_tac: boolean;
+  /** Lần chốt muộn nhất của ngày = ★ cuối ngày (Tuyền 08/12). */
+  la_cuoi_ngay: boolean;
+  /** Lệch ghi trên lần này so với đâu: "sổ" (lần 1) hoặc "Lần N-1" — lần trước chốt đã
+   *  đưa sổ về số của nó. Báo cáo luôn ghi lệch so với sổ. */
+  lech_so_voi: string | null;
+  /** Lý do của lần (bắt buộc từ lần 2 trong ngày). */
+  ghi_chu: string | null;
+  /** Lần của hôm nay, chưa là ★: "★ Dùng lại số lần này" được. */
+  dung_lai_duoc: boolean;
+  chep_tu_id: string | null;
   /** Máy chủ tính (`permissions/kho_quay.sua_lan_duoc`): người đang xem sửa được lần
    *  này không — nháp: Thủ kho / đang trực; đã chốt: Thủ kho / trực ĐÚNG ngày + ca. */
   sua_duoc: boolean;
 }
 
+/** Máy chủ (`kiem_ke/lan.NhacKiemKe`): cuối ngày = ★ hôm nay; đầu ngày = ★ ngày trước. */
 export interface Nhac {
   ngay: string;
   so_lan: number;
   chua_kiem: boolean;
   lan_cuoi_luc: string | null;
+  dau_ngay: string | null;
+  dau_ngay_luc: string | null;
 }
 
 /** Kết quả nút "Chép số lần kiểm gần nhất" (`kiem_ke/lan.chep_lan_gan_nhat`). */
@@ -105,10 +118,6 @@ export interface KetQuaChep {
   da_chep: number;
   giu_tay: number;
   nguon_chot_luc: string;
-}
-
-export interface KetQuaDieuChinh {
-  bo_qua: { ly_do: string }[];
 }
 
 export type KetQua<T> = { ok: true; data: T } | { ok: false; loi: string | null };
