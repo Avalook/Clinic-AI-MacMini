@@ -23,7 +23,8 @@ Ai được đính chính: vai Bác sĩ, là bác sĩ chính của lượt (ho�
 bác sĩ siêu âm đơn thuần không đủ; chéo bác sĩ mặc định từ chối. Thư ký chỉ nhập
 nháp; bác sĩ duyệt nháp mà đụng dòng có dấu vết thì cũng phải ghi lý do.
 
-Hồ sơ ĐÃ KÝ: bước 4c. Bản chụp `cach_dung_ct` + liều 1 ngày / số ngày đi cùng dòng.
+Hồ sơ ĐÃ KÝ không đi đường này (`_writable_visit` từ chối; DB chặn) — bước 4c.
+Cách dùng có cấu trúc (PR E): bản chụp `cach_dung_ct` đi cùng chữ cách dùng.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ from clinicai.services.clinical_prescription_service import (
 )
 from clinicai.services.thu_ky_bac_si import bac_si_cua_thu_ky, kiem_thu_ky_duoc_lam
 from clinicai.services.thuoc.cach_dung import doc_ct
-from clinicai.services.thuoc.cach_dung_db import ct_json, lieu_cot
+from clinicai.services.thuoc.cach_dung_db import ct_json
 from clinicai.services.thuoc.ke_con_hang import ma_thuoc_dong
 
 LY_DO_NHA_PHAN_LO = "Bác sĩ đính chính đơn"
@@ -202,7 +203,6 @@ def _doi_huong_dan(cu: dict[str, Any], moi: dict[str, Any]) -> bool:
         _chu(cu["dosage_instructions"]) != _chu(moi.get("dosage"))
         or _chu(cu["caution"]) != _chu(moi.get("caution"))
         or (ct is not None and doc_ct(cu.get("cach_dung_ct")) != doc_ct(ct))
-        or ("lieu_ngay" in moi and lieu_cot(cu) != lieu_cot(moi))
     )
 
 
@@ -337,7 +337,8 @@ async def chuan_bi_don_da_ky(
     hien_hanh = {str(row["id"]) for row in cu}
     moi = _validated_prescription_items(prescriptions, hien_hanh)
     kh = lap_ke_hoach(cu, moi)
-    # Hồ sơ đã ký không DELETE dòng mức A: bỏ dòng luôn đi qua correction.
+    # Hồ sơ đã ký không được DELETE dòng mức A. Bỏ dòng luôn đi qua correction;
+    # sửa tại chỗ mức A/B vẫn giữ đúng semantics 4a/4b và được snapshot đầy đủ.
     kh.bo.extend(kh.xoa)
     kh.xoa = []
     can_correction = bool(kh.thay or kh.bo or kh.them)
@@ -553,8 +554,9 @@ async def ap_dung_don_da_ky(
             lan=lan,
             row_id=plan.addition_ids[id(item)],
         )
-    # Mọi thay đổi Rx của hồ sơ đã ký có event (sửa tại chỗ: correction_id NULL).
-    # Nội dung thuốc/liều, lý do không chép sang event_log — tra ở amendment (RLS).
+    # Mọi thay đổi Rx của hồ sơ đã ký đều có event, kể cả sửa tại chỗ A/B
+    # (correction_id khi đó là NULL). Nội dung thuốc/liều và lý do tự do không
+    # chép sang event_log; amendment là nguồn có RLS để tra chi tiết.
     await record_event(
         conn,
         event_type="prescription.corrected",
@@ -608,8 +610,8 @@ async def luu_don_chua_ky(
         dict(r)
         for r in await conn.fetch(
             """
-            SELECT r.id, r.drug_catalog_id, r.drug_name_raw, r.quantity, r.so_ngay,
-                   r.dosage_instructions, r.caution, r.cach_dung_ct, r.lieu_ngay,
+            SELECT r.id, r.drug_catalog_id, r.drug_name_raw, r.quantity,
+                   r.dosage_instructions, r.caution, r.cach_dung_ct,
                    -- DB tính mức dấu vết, kể cả đã cấp, chốt hoặc khách từ chối.
                    greatest(public.prescription_muc_dau_vet(r.id, r.clinic_id),
                             CASE WHEN r.dispensed_qty > 0 OR r.closed_at IS NOT NULL
@@ -708,14 +710,13 @@ async def luu_don_chua_ky(
     for r, m in kh.sua_huong_dan:
         await conn.execute(
             "UPDATE prescription SET dosage_instructions = $3, caution = $4,"
-            " cach_dung_ct = $5::jsonb, lieu_ngay = $6, so_ngay = $7,"
+            " cach_dung_ct = $5::jsonb,"
             " updated_at = now() WHERE id = $1::uuid AND clinic_id = $2::uuid",
             r["id"],
             clinic_id,
             _chu(m.get("dosage")),
             _chu(m.get("caution")),
             ct_json(m),
-            *lieu_cot(m),
         )
     for r, m in kh.sua_thuoc:
         # Mức A: chưa ai làm gì ngoài xác định thuốc kho — đổi thuốc thì làm lại.
@@ -734,7 +735,7 @@ async def luu_don_chua_ky(
                    quantity_num = public.so_luong_tu_van_ban($4),
                    unit = public.don_vi_tu_van_ban($4),
                    dosage_instructions = $5, caution = $6, cach_dung_ct = $9::jsonb,
-                   lieu_ngay = $10, so_ngay = $11, drug_catalog_id = $7::uuid,
+                   drug_catalog_id = $7::uuid,
                    drug_mapped_by =
                        CASE WHEN $7::uuid IS NULL THEN NULL ELSE $8::uuid END,
                    drug_mapped_at =
@@ -758,7 +759,6 @@ async def luu_don_chua_ky(
             catalog_id,
             created_by,
             ct_json(m),
-            *lieu_cot(m),
         )
     if kh.xoa:
         await conn.execute(
@@ -841,7 +841,8 @@ async def luu_don_chua_ky(
     }
 
 
-#: Mã thuốc kho của một dòng đơn — ở `thuoc.ke_con_hang`; giữ tên cũ cho lối gọi.
+#: Mã thuốc kho của một dòng đơn — ở `thuoc.ke_con_hang`; giữ tên cũ
+#: để mọi lối gọi (và bài kiểm giả nó) không đổi.
 _ma_kho = ma_thuoc_dong
 
 
@@ -883,8 +884,9 @@ async def _chen(
     row_id: str | None = None,
 ) -> Any:
     # Dòng THAY THẾ của lần đính chính bắt đầu không thuốc kho (trigger
-    # prescription_dinh_chinh_guard) — KHÔNG chép `drug_catalog_id` của form (từng nổ
-    # 500 khi sửa số lượng thuốc đã thu); xác định thuốc lại ở nhà thuốc.
+    # prescription_dinh_chinh_guard) — KHÔNG chép `drug_catalog_id` của form (từng
+    # nổ 500 khi sửa số lượng thuốc đã thu). Chỉ tự gắn thuốc kho cho dòng thường;
+    # dòng thay thế chưa có mã thì chưa vào hoá đơn — xác định thuốc ở nhà thuốc.
     catalog_id = (
         await _ma_kho(conn, clinic_id=clinic_id, item=item, visit_id=visit_id)
         if lan is None
@@ -903,15 +905,14 @@ async def _chen(
             id, source_ref, clinic_patient_id, visit_id, drug_name_raw,
             quantity, dosage_instructions, caution, clinic_id,
             quantity_num, unit, created_by, created_in_correction_id,
-            drug_catalog_id, drug_mapped_by, drug_mapped_at, cach_dung_ct,
-            lieu_ngay, so_ngay
+            drug_catalog_id, drug_mapped_by, drug_mapped_at, cach_dung_ct
         )
         VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7, $8, $9::uuid,
                 public.so_luong_tu_van_ban($6),
-                public.don_vi_tu_van_ban($6), $10::uuid, $11::uuid, $12::uuid,
+                public.don_vi_tu_van_ban($6), $10::uuid, $11::uuid,
+                $12::uuid,
                 CASE WHEN $12::uuid IS NULL THEN NULL ELSE $10::uuid END,
-                CASE WHEN $12::uuid IS NULL THEN NULL ELSE now() END, $13::jsonb,
-                $14, $15)
+                CASE WHEN $12::uuid IS NULL THEN NULL ELSE now() END, $13::jsonb)
         RETURNING id
         """,
         row_id or str(uuid.uuid4()),
@@ -928,7 +929,6 @@ async def _chen(
         lan,
         catalog_id,
         ct_json(item),
-        *lieu_cot(item),
     )
 
 
