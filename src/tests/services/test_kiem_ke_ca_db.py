@@ -844,10 +844,22 @@ async def test_migration_dinh_chinh_chay_lai_khong_mat_du_lieu(co: Co) -> None:
         Path(__file__).resolve().parents[3]
         / "supabase/migrations/20261018120000_kiem_ke_ca_dinh_chinh.sql"
     )
-    await co.q.pool.execute(migration.read_text())
-    assert (await kk.doc_phieu(co.q.pool, identity=co.ds, phieu_id=sua["id"]))[
-        "phien_ban"
-    ] == 2
-    assert (await kk.doc_phieu(co.q.pool, identity=co.ds, phieu_id=p["id"]))["dong"][0][
-        "dem"
-    ] == D(10)
+    # Chạy trong giao dịch rồi ROLLBACK: migration cũ ghi đè hàm trigger bằng bản cũ —
+    # để lại thì test khác cùng worker gặp trigger cũ và rớt theo thứ tự (CI 08/12).
+    async with co.q.pool.acquire() as conn:
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            await conn.execute(migration.read_text())
+            assert (
+                await conn.fetchval(
+                    "SELECT phien_ban FROM kiem_ke_ca WHERE id = $1::uuid", sua["id"]
+                )
+                == 2
+            )
+            assert await conn.fetchval(
+                "SELECT dem FROM kiem_ke_ca_dong WHERE kiem_ke_ca_id = $1::uuid",
+                p["id"],
+            ) == D(10)
+        finally:
+            await tx.rollback()
