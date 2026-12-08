@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import ThanhTab from "@/components/ui/ThanhTab";
 import XuatBangTrongVung from "@/components/ui/XuatBangTrongVung";
+import BaoCaoTongHop from "./BaoCaoTongHop";
 import ChoGanLo, { type DongChoGanLo } from "./ChoGanLo";
 import ChuyenKho from "./ChuyenKho";
 import DanhMucKho, { type ThuocKho } from "./DanhMucKho";
@@ -18,14 +19,14 @@ import TheoDoiThuoc, { type ChonThuoc } from "./TheoDoiThuoc";
 import XuatNhapTon from "./XuatNhapTon";
 import ThuocDaXoa from "./ThuocDaXoa";
 
-type Khu = "kho" | "quay";
+type Khu = "kho" | "quay" | "tong_hop";
 type Tab =
   | "bao_cao_kho" | "ton" | "nhap" | "chuyen_kho" | "theo_doi" | "danh_muc" | "kiem_kho"
-  | "thuoc_quay" | "kiem_dau" | "kiem_cuoi" | "cho_gan_lo";
+  | "thuoc_quay" | "kiem_dau" | "kiem_cuoi" | "cho_gan_lo" | "tong_hop";
 
 const TAB_KHO: readonly Tab[] = ["ton", "nhap", "chuyen_kho", "bao_cao_kho", "theo_doi", "danh_muc", "kiem_kho"];
 const TAB_QUAY: readonly Tab[] = ["thuoc_quay", "kiem_dau", "kiem_cuoi", "cho_gan_lo"];
-const TAB_HOP_LE: readonly Tab[] = [...TAB_KHO, ...TAB_QUAY];
+const TAB_HOP_LE: readonly Tab[] = [...TAB_KHO, ...TAB_QUAY, "tong_hop"];
 
 /** Tên tab CŨ trong link đã lưu / link từ báo cáo hàng hoá → tab mới tương ứng. */
 const TAB_CU: Record<string, Tab> = {
@@ -37,7 +38,7 @@ const TAB_CU: Record<string, Tab> = {
   "xnt": "bao_cao_kho",
 };
 
-const khuCua = (t: Tab): Khu => (TAB_QUAY.includes(t) ? "quay" : "kho");
+const khuCua = (t: Tab): Khu => (t === "tong_hop" ? "tong_hop" : TAB_QUAY.includes(t) ? "quay" : "kho");
 
 /** `?tab=kiem-ke-ca` → "kiem_cuoi"; mã lạ / thiếu → "ton" (không ném). */
 function tabTuUrl(tab?: string): Tab {
@@ -133,12 +134,13 @@ export default function KhoThuoc({
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      {/* Hai KHU là hai nút TO, tách hẳn với dãy tab nhỏ bên dưới (Tuyền 16/10). */}
-      <div role="tablist" aria-label="Khu của kho thuốc" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {/* Ba KHU là ba nút TO chia đều, tách hẳn với dãy tab nhỏ bên dưới (Tuyền 16/10, 08/12). */}
+      <div role="tablist" aria-label="Khu của kho thuốc" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {(
           [
             { ma: "kho" as const, nhan: "KHO", mota: "Nhập và theo dõi thuốc", nhac: false },
             { ma: "quay" as const, nhan: "QUẦY", mota: "Kiểm ca, báo cáo cuối ngày", nhac: choGanLo.length > 0 },
+            { ma: "tong_hop" as const, nhan: "BÁO CÁO TỔNG HỢP", mota: "Kho · Quầy · Tổng theo lô", nhac: false },
           ] as const
         ).map((k) => {
           const dang = k.ma === khu;
@@ -148,7 +150,9 @@ export default function KhoThuoc({
               type="button"
               role="tab"
               aria-selected={dang}
-              onClick={() => setTab(k.ma === "kho" ? "ton" : tachKhoQuay ? "thuoc_quay" : "kiem_dau")}
+              onClick={() =>
+                setTab(k.ma === "kho" ? "ton" : k.ma === "tong_hop" ? "tong_hop" : tachKhoQuay ? "thuoc_quay" : "kiem_dau")
+              }
               className={`flex min-h-16 flex-col items-start justify-center rounded-card px-5 py-3 text-left ring-1 ring-inset ${
                 dang
                   ? "bg-brand-600 text-white ring-brand-600"
@@ -168,9 +172,13 @@ export default function KhoThuoc({
         tenTep={`kho-thuoc-${tab}`}
         thanhCongCu={khu === "kho"
           ? <ThanhTab nhan="Kho thuốc" chon={tab} onChon={setTab} muc={mucKho} />
-          : <ThanhTab nhan="Quầy thuốc" chon={tab} onChon={setTab} muc={mucQuay} />}
+          : khu === "quay"
+            ? <ThanhTab nhan="Quầy thuốc" chon={tab} onChon={setTab} muc={mucQuay} />
+            : undefined}
       >
-      {tab === "danh_muc" ? (
+      {tab === "tong_hop" ? (
+        <BaoCaoTongHop onXemThe={xemThe} />
+      ) : tab === "danh_muc" ? (
         <div className="space-y-3">
           <DanhMucKho thuoc={thuoc} ghiDuoc={ghiDuoc} suaGiaDuoc={suaGiaDuoc} onXemThe={xemThe} />
           {/* Thuốc đã xoá: bản lưu trước khi xoá, khôi phục được (26/11/2026). */}

@@ -65,3 +65,12 @@ test("khối thu: Tổng nằm sau Giảm giá, trước Xuất hoá đơn về 
   assert.equal(than.indexOf("Tổng:", tong + 1) > -1 && than.indexOf("Tổng:", tong + 1) < nutTao, false,
     "không còn dòng Tổng thứ hai cạnh nút Tạo bill");
 });
+
+test("Báo cáo tổng hợp: Excel giống bảng — tên thuốc giữ, số thô, trang tính mang tên bảng (08/12)", () => {
+  const b = doc(KHO + "BaoCaoTongHop.tsx");
+  assert.match(b, /data-excel-keep/, "nút tên thuốc phải giữ chữ trong Excel");
+  assert.match(b, /data-excel-value=\{d\[c\.ma\]\}/, "cột số ghi số thô, không chữ '1.050'");
+  assert.match(b, /data-excel-ten=\{bang \?/);
+  assert.match(b, /rowSpan=\{2\}[\s\S]*colSpan=\{Math\.max\(cot\.length, 1\)\}/, "hai tầng tiêu đề — bộ xuất đọc đủ (trangTuLuoi)");
+  assert.match(doc("lib/xuat-bang-excel.ts"), /docVung\("thead tr"/, "đọc MỌI hàng thead (lọc như hàng thân), không chỉ hàng cuối");
+});
