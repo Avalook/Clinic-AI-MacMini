@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { cotCanPhai, crc32, maKieu, taoXlsx, tenTrang } from "./xlsx-don-gian.ts";
-import { boCotTrong, giaTriTrang, gonChu, traiLuoi, traiLuoiGoc, vungGop } from "./xuat-bang-excel.ts";
+import { MA_TIEU_DE_GIUA, cotCanPhai, crc32, maKieu, taoXlsx, tenTrang } from "./xlsx-don-gian.ts";
+import { boCotTrong, giaTriTrang, gonChu, traiLuoi, traiLuoiGoc, trangTuLuoi, vungGop } from "./xuat-bang-excel.ts";
 
 const chuXlsx = (du: Uint8Array) => new TextDecoder().decode(du); // zip "stored" → XML đọc thẳng
 
@@ -131,4 +131,53 @@ test("Bỏ cột thao tác trống, giữ cột không tiêu đề nhưng có ch
   const kq = boCotTrong(["Thuốc", "", "Tồn", ""], [["A", "", "1", "Đã hoàn tác"], ["B", "", "2", ""]]);
   assert.deepEqual(kq.tieuDe, ["Thuốc", "Tồn", "Cột 4"]);
   assert.deepEqual(kq.dong, [["A", "1", "Đã hoàn tác"], ["B", "2", ""]]);
+});
+
+// Báo cáo tổng hợp kho thuốc (Tuyền 08/12): Excel phải giống bảng trên màn — hai tầng
+// tiêu đề, "Số lượng" gộp ngang trên các cột số, Tên thuốc / HSD / Lô gộp dọc hai tầng,
+// tên thuốc gộp dọc qua các lô. Trước đây chỉ đọc hàng tiêu đề cuối → tiêu đề lệch trái.
+const DAU_HAI_TANG = [
+  [{ chu: "Tên thuốc", hang: 2 }, { chu: "HSD", hang: 2 }, { chu: "Lô", hang: 2 }, { chu: "Số lượng", cot: 4 }],
+  [{ chu: "Đầu" }, { chu: "Nhập" }, { chu: "Xuất quầy" }, { chu: "Cuối" }],
+];
+const THAN_HAI_LO = [
+  [{ chu: "Aspilet · viên", hang: 2 }, { chu: "01/01/2027" }, { chu: "L1" },
+    { chu: "0", so: 0 }, { chu: "10", so: 10 }, { chu: "4", so: 4 }, { chu: "6", so: 6 }],
+  [{ chu: "01/02/2028" }, { chu: "L2" }, { chu: "1,5", so: 1.5 }, { chu: "0", so: 0 }, { chu: "0", so: 0 }, { chu: "1,5", so: 1.5 }],
+];
+
+test("tiêu đề hai tầng: đúng hàng, đúng cột, đúng ô gộp — như bảng trên màn", () => {
+  const t = trangTuLuoi("Bảng kho", traiLuoiGoc(DAU_HAI_TANG), traiLuoiGoc(THAN_HAI_LO));
+  assert.ok(t);
+  assert.deepEqual(t.tieuDeTren, [["Tên thuốc", "HSD", "Lô", "Số lượng", "", "", ""]]);
+  assert.deepEqual(t.tieuDe, ["", "", "", "Đầu", "Nhập", "Xuất quầy", "Cuối"]);
+  assert.deepEqual(t.dong, [
+    ["Aspilet · viên", "01/01/2027", "L1", 0, 10, 4, 6],
+    ["", "01/02/2028", "L2", 1.5, 0, 0, 1.5],
+  ]);
+  assert.deepEqual(t.gop, [
+    { r1: 0, c1: 0, r2: 1, c2: 0 }, { r1: 0, c1: 1, r2: 1, c2: 1 }, { r1: 0, c1: 2, r2: 1, c2: 2 },
+    { r1: 0, c1: 3, r2: 0, c2: 6 },
+    { r1: 2, c1: 0, r2: 3, c2: 0 },
+  ]);
+  const xml = chuXlsx(taoXlsx([t]));
+  for (const v of ["A1:A2", "B1:B2", "C1:C2", "D1:G1", "A3:A4"]) assert.match(xml, new RegExp(`<mergeCell ref="${v}"/>`));
+  assert.match(xml, /<pane ySplit="2" topLeftCell="A3"/, "cố định cả hai hàng tiêu đề");
+  assert.match(xml, new RegExp(`<c r="D1" s="${MA_TIEU_DE_GIUA}" t="inlineStr"><is><t xml:space="preserve">Số lượng<`));
+  assert.match(xml, new RegExp(`<c r="D2" s="${maKieu(3, true)}" t="inlineStr"><is><t xml:space="preserve">Đầu<`));
+  assert.match(xml, new RegExp(`<c r="A2" s="${maKieu(3, false)}"/>`), "ô bị phủ của Tên thuốc vẫn kiểu tiêu đề, rỗng");
+  assert.match(xml, /horizontal="center"/);
+});
+
+test("tiêu đề một tầng không đổi: không hàng trên, cột thao tác trống vẫn bỏ, cột không tên thành 'Cột N'", () => {
+  const t = trangTuLuoi(
+    "",
+    traiLuoiGoc([[{ chu: "Thuốc" }, { chu: "" }, { chu: "Tồn" }, { chu: "" }]]),
+    traiLuoiGoc([[{ chu: "A" }, { chu: "" }, { chu: "1" }, { chu: "Đã hoàn tác" }]]),
+  );
+  assert.ok(t);
+  assert.deepEqual(t.tieuDeTren, []);
+  assert.deepEqual(t.tieuDe, ["Thuốc", "Tồn", "Cột 4"]);
+  assert.match(chuXlsx(taoXlsx([t])), /<pane ySplit="1" topLeftCell="A2"/);
+  assert.equal(trangTuLuoi("", traiLuoiGoc([[{ chu: "" }]]), []), null, "bảng không tiêu đề → bỏ");
 });
