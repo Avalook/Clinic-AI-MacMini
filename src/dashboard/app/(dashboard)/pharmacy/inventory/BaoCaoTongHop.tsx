@@ -121,7 +121,13 @@ export default function BaoCaoTongHop({ onXemThe }: { onXemThe: (id: string) => 
         </p>
       ) : null}
       <div className={`${TBL_WRAP} overflow-x-auto`}>
-        <table aria-label={bang ? `Bảng ${bang.ten.toLowerCase()}` : "Báo cáo tổng hợp"} className="w-full min-w-3xl text-left text-body">
+        {/* Excel = đúng bảng đang xem (Tuyền 08/12): hai tầng tiêu đề + ô gộp, tên thuốc
+            giữ (`data-excel-keep`), số ghi số thô (`data-excel-value`). */}
+        <table
+          aria-label={bang ? `Bảng ${bang.ten.toLowerCase()}` : "Báo cáo tổng hợp"}
+          data-excel-ten={bang ? `Bảng ${bang.ten.toLowerCase()}` : undefined}
+          className="w-full min-w-3xl text-left text-body"
+        >
           <thead className={TBL_HEAD}>
             <tr>
               <th rowSpan={2} className="px-3 py-2 align-middle">Tên thuốc</th>
@@ -153,6 +159,7 @@ export default function BaoCaoTongHop({ onXemThe }: { onXemThe: (id: string) => 
                       <td rowSpan={gop} className="px-3 py-2 align-middle">
                         <button
                           type="button"
+                          data-excel-keep
                           onClick={() => onXemThe(d.drug_catalog_id)}
                           className="text-left font-medium text-brand-700 hover:underline"
                         >
@@ -166,6 +173,7 @@ export default function BaoCaoTongHop({ onXemThe }: { onXemThe: (id: string) => 
                     {cot.map((c) => (
                       <td
                         key={c.ma}
+                        data-excel-value={d[c.ma]}
                         className={`px-3 py-2 text-right tabular-nums ${c.ma === "cuoi" ? "font-semibold text-ink" : "text-ink-muted"}`}
                       >
                         {soKho(d[c.ma])}
