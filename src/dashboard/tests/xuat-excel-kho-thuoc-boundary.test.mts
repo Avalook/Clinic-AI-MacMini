@@ -12,7 +12,7 @@ const KHO = "app/(dashboard)/pharmacy/inventory/";
 test("phiếu đã lưu: bảng ẩn một dòng mỗi thuốc + bảng trên màn không xuất trùng", () => {
   for (const [tep, cotThuoc] of [
     ["DanhSachPhieu.tsx", '"Thuốc"'],
-    ["PhieuNhapDaLuu.tsx", '"Thuốc"'],
+    ["PhieuKhachTra.tsx", '"Thuốc"'],
     ["ChuyenKho.tsx", '"Thuốc"'],
   ] as const) {
     const src = doc(KHO + tep);

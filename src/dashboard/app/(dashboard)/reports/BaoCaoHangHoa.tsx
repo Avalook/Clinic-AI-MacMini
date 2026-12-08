@@ -114,7 +114,6 @@ export default function BaoCaoHangHoa({
   const linkKiemKe = new URLSearchParams({
     tab: "kiem-ke-ca",
     ...(motNgay ? { ngay: khoang.tu } : {}),
-    ...(motNgay && ca ? { ca } : {}),
   }).toString();
 
   const tai = useCallback(async () => {
@@ -197,11 +196,11 @@ export default function BaoCaoHangHoa({
         ) : null}
         <ChonCoSoO coSo={restricted && phamVi ? coSo.filter(c => phamVi.co_so_ids.includes(c.id)) : coSo} dangChon={coSoChon} onChon={setCoSoChon} />
         <div className="flex flex-wrap gap-2">
-          {/* Cột Tồn đầu / Nhập / Tồn cuối ca chỉ có ở bảng THUỐC; link mở đúng tab
-              "Kiểm kê ca", kèm ngày + ca đang xem (chỉ khi xem một ngày). */}
+          {/* Cột Tồn đầu / Nhập / Tồn cuối ca chỉ có ở bảng THUỐC; link mở tab
+              "Kiểm kê" của ngày đang xem (chỉ khi xem một ngày). */}
           {moKiemKe && loai === "thuoc" ? (
             <Link href={`/pharmacy/inventory?${linkKiemKe}`} className={buttonClass("secondary", "sm")}>
-              Xem bảng kiểm kê đầu – cuối ca
+              Xem các lần kiểm kê
             </Link>
           ) : null}
           <Button type="button" size="sm" onClick={() => window.print()} disabled={!hh}>

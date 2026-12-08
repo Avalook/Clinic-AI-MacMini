@@ -168,16 +168,20 @@ async def bao_chuong(conn: asyncpg.Connection, su_kien: SuKienDaNhan) -> None:
             )
         return
     if su_kien.event_type == "pharmacy.stocktake_mismatch" and su_kien.actor_staff_id:
+        p = su_kien.payload
+        ten = (  # 08/12: lần kiểm kê không theo ca
+            "Lần kiểm kê"
+            if p["loai"] == "KIEM_KE"
+            else f"Phiếu kiểm {p['loai']} ca {p['ca']}"
+        )
         for vai in day.vai:
             await ghi_chuong_vai(
                 conn,
                 clinic_id=su_kien.clinic_id,
                 vai=vai,
                 tieu_de="Kiểm kê thuốc có lệch",
-                noi_dung=f"Phiếu kiểm {su_kien.payload['loai']} ca "
-                f"{su_kien.payload['ca']} ({su_kien.payload['ngay']}): "
-                f"{su_kien.payload['so_dong_lech']} dòng lệch, tồn đã cập nhật theo "
-                "số đếm.",
+                noi_dung=f"{ten} ({p['ngay']}): {p['so_dong_lech']} dòng lệch,"
+                " tồn đã cập nhật theo số đếm.",
                 nguon="kiem_ke_ca",
                 nguon_id=str(su_kien.aggregate_id),
                 duong_dan="/pharmacy/inventory",

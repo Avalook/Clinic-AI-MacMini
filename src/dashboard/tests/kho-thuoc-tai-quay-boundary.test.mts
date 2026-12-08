@@ -69,6 +69,7 @@ const KHO_MOCK = {
   "./DanhMucKho": rong,
   "./KiemKho": rong,
   "./PhieuNhap": rong,
+  "./PhieuKhachTra": (p: { ghiDuoc: boolean }) => React.createElement("p", {}, `khach-tra:${p.ghiDuoc}`),
   "./TheoDoiThuoc": rong,
   "./XuatNhapTon": rong,
   "./ThuocDaXoa": rong,
@@ -79,6 +80,15 @@ const BATCHES = [lo("k1", "KHO", 10), lo("k2", "KHO", 0), lo("q1", "QUAY", 4), l
 const KhoThuoc = nap("app/(dashboard)/pharmacy/inventory/KhoThuoc.tsx", KHO_MOCK);
 const ve = (props: Record<string, unknown>) =>
   renderToStaticMarkup(React.createElement(KhoThuoc, { batches: BATCHES, thuoc: [], ...props }));
+
+test("08/12: ?tab=khach-tra mở tab Khách trả thuốc ở QUẦY, sau Đã giao chưa trừ kho", () => {
+  for (const tach of [true, false]) {
+    const html = ve({ tachKhoQuay: tach, tabDau: "khach-tra", ghiDuoc: true });
+    assert.match(html, /\[Đã giao, chưa trừ kho \(0\)\]<\/i><i>\[Khách trả thuốc\]/);
+    assert.match(html, /khach-tra:true/);
+    assert.doesNotMatch(html, /\[Nhập thuốc\]/, "đang ở khu QUẦY, không vẽ tab KHO");
+  }
+});
 
 test("đã tách: tab kho chỉ lô KHO, số trên nút chỉ đếm lô KHO", () => {
   const html = ve({ tachKhoQuay: true, tabDau: "ton" });
@@ -91,12 +101,12 @@ test("đã tách: nút Thuốc tại quầy đứng đầu hàng QUẦY, đếm 
   const html = ve({ tachKhoQuay: true, tabDau: "thuoc_quay" });
   const nhan = [...html.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]);
   assert.equal(nhan[0], "Thuốc tại quầy (1 lô còn thuốc)");
-  assert.equal(nhan[1], "Kiểm đầu ca");
+  assert.equal(nhan[1], "Kiểm kê");
   // Lô quầy tồn 0 (q0 — lô cũ mặc định ở QUẦY lúc bật tách) KHÔNG hiện; tồn > 0 (q1) hiện.
   assert.match(html, /bang:quay:q1</);
   assert.doesNotMatch(html, /q0/);
-  // Bấm khu QUẦY mở tab đầu hàng khi đã tách; chưa tách vẫn mở Kiểm đầu ca.
-  assert.match(doc("app/(dashboard)/pharmacy/inventory/KhoThuoc.tsx"), /tachKhoQuay \? "thuoc_quay" : "kiem_dau"/);
+  // Bấm khu QUẦY mở tab đầu hàng khi đã tách; chưa tách mở Kiểm kê.
+  assert.match(doc("app/(dashboard)/pharmacy/inventory/KhoThuoc.tsx"), /tachKhoQuay \? "thuoc_quay" : "kiem_ke"/);
 });
 
 test("đã tách, quầy chỉ có lô tồn 0: bảng quầy rỗng, nút ghi 0 lô còn thuốc", () => {

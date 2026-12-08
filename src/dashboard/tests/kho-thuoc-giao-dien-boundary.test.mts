@@ -28,13 +28,13 @@ test("trạng thái hạn thay cảnh báo kho và cho biết số lô theo từ
   assert.doesNotMatch(ton, /Tổng tồn \(theo từng đơn vị\)/);
 });
 
-test("phiếu kiểm đầu ca và cuối ca không lẫn; phiếu đột xuất có nhóm riêng", () => {
-  assert.match(kiem, /p\.loai === loaiCoDinh/);
-  assert.match(kiem, /Phiếu kiểm đột xuất trong ngày/);
-  assert.doesNotMatch(kiem, /Phiếu đầu ca trong ngày|Phiếu cuối ca trong ngày/);
+test("kiểm kê gộp (08/12): một tab, các lần trong toggle, phiếu cũ đầu / cuối ca vẫn xem được", () => {
+  assert.doesNotMatch(kiem, /loaiCoDinh|Phiếu kiểm đột xuất trong ngày/);
   assert.doesNotMatch(kiem, /Bắt đầu kiểm kê/);
-  assert.match(kiem, /aria-label="Phiếu kiểm trong ca này"/);
-  assert.match(kiem, /await goi<Phieu>\("POST", URL_GOC, \{ ngay, ca, loai: loaiDangKiem \}\)/);
+  assert.match(kiem, /<DanhSachLan /);
+  const lan = doc("../app/(dashboard)/pharmacy/inventory/DanhSachLan.tsx");
+  assert.match(lan, /DAU: "Kiểm đầu ca"/); // phiếu cũ trước 08/12 vẫn có nhãn
+  assert.match(lan, /aria-label="Các lần kiểm kê trong ngày"/);
 });
 
 test("nút xuất Excel lấy dữ liệu bảng/list đang hiển thị", () => {

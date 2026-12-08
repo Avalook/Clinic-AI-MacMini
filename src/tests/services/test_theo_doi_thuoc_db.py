@@ -28,6 +28,7 @@ from clinicai.services import lo_thuoc_service
 from clinicai.services import theo_doi_thuoc_service as td
 from clinicai.services.excel_export import xlsx_theo_doi_thuoc
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.kiem_ca_cu import mo_phieu_cu
 from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
@@ -92,9 +93,7 @@ async def _vong_doi(co: Co) -> Vong:
     quay = _id_dich(await _chuyen(co, kho_lo, 12))
 
     # Kiểm ca lệch −1 rồi hoàn tác.
-    phieu = await kk.mo_phieu(
-        pool, identity=co.ds, ngay=hom_nay_vn().isoformat(), ca="TOI", loai="CUOI"
-    )
+    phieu = await mo_phieu_cu(pool, identity=co.ds, ca="TOI", loai="CUOI")
     await kk.luu_dem(
         pool,
         identity=co.ds,

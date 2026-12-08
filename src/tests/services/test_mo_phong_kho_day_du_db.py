@@ -39,6 +39,7 @@ from clinicai.core.clock import CLINIC_TZ, hom_nay_vn
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.kiem_ca_cu import mo_phieu_cu
 from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.test_doi_chieu_kho_thuoc_db import khop
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
@@ -235,9 +236,7 @@ async def _ton_quay(co: Co, drug: str) -> Decimal:
 async def vong_kiem_ke(co: Co, thuoc: list[str], rng: random.Random, dau: str) -> None:
     """Mở → đếm → chốt (tồn cập nhật theo lệch) → hoàn tác."""
     pool = co.q.pool
-    p = await kk.mo_phieu(
-        pool, identity=co.ds, ngay=_hom_nay_iso(), ca="TOI", loai="CUOI"
-    )
+    p = await mo_phieu_cu(pool, identity=co.ds, ca="TOI", loai="CUOI")
     dem = {d: max(D(0), await _ton_quay(co, d) + rng.randint(-2, 2)) for d in thuoc}
     await kk.luu_dem(
         pool,
