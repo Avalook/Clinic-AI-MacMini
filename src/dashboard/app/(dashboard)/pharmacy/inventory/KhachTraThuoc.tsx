@@ -1,14 +1,13 @@
 "use client";
 
-// KHÁCH TRẢ THUỐC ở Kho → Nhập thuốc (Tuyền duyệt 03/12/2026, docs/KE-HOACH-
-// KHACH-TRA-THUOC.md). Nút gạt "Nhà cung cấp | Khách trả thuốc" đứng đúng chỗ
-// nhãn Nhà cung cấp; chọn Khách trả thuốc → hộp nổi, phiếu nhập bên dưới giữ
-// nguyên. Màn chỉ gom ô nhập: tiền trả lại, lý do, lỗi "vượt số" đều do máy chủ
-// tính (`/pharmacy/khach-tra-thuoc/xem-truoc`); ghi = MỘT phiếu HT- (khoá gửi).
+// Hộp nổi KHÁCH TRẢ THUỐC (docs/KE-HOACH-KHACH-TRA-THUOC.md), mở từ QUẦY → tab
+// Khách trả thuốc (`PhieuKhachTra`). Màn chỉ gom ô nhập: tiền trả lại, lý do, lỗi
+// "vượt số" đều do máy chủ tính (`/pharmacy/khach-tra-thuoc/xem-truoc`); ghi = MỘT
+// phiếu HT- (khoá gửi).
 
 import { Printer } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 
 import Button from "@/components/ui/Button";
 import ChipChon from "@/components/ui/ChipChon";
@@ -38,30 +37,7 @@ interface XemTruoc {
 export const inPhieuHoan = (phieuId: string) =>
   window.open(`/print/phieu-hoan-thuoc?phieu=${phieuId}`, "_blank", "noopener");
 
-/** Nút gạt nguồn nhập — `children` là ô Nhà cung cấp (giữ nguyên bên dưới). */
-export function NguonNhap({ children, onDaGhi }: { children: ReactNode; onDaGhi: () => void }) {
-  const [mo, setMo] = useState(false);
-  const nut = (chon: boolean) =>
-    `rounded-control px-2 py-0.5 text-meta font-medium ${
-      chon ? "bg-surface-selected text-brand-700 ring-1 ring-inset ring-brand-100" : "text-ink-soft"
-    }`;
-  return (
-    <div className="block">
-      <div role="group" aria-label="Nguồn nhập" className="mb-1 flex flex-wrap gap-1">
-        <button type="button" aria-pressed={!mo} className={nut(!mo)} onClick={() => setMo(false)}>
-          Nhà cung cấp
-        </button>
-        <button type="button" aria-pressed={mo} className={nut(mo)} onClick={() => setMo(true)}>
-          Khách trả thuốc
-        </button>
-      </div>
-      {children}
-      {mo ? <HopKhachTra onDong={() => setMo(false)} onDaGhi={onDaGhi} /> : null}
-    </div>
-  );
-}
-
-function HopKhachTra({ onDong, onDaGhi }: { onDong: () => void; onDaGhi: () => void }) {
+export function HopKhachTra({ onDong, onDaGhi }: { onDong: () => void; onDaGhi: () => void }) {
   const router = useRouter();
   const idTieuDe = useId();
   const [q, setQ] = useState("");

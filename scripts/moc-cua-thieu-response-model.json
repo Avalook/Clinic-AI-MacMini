@@ -39,7 +39,7 @@
     "src/clinicai/api/v1/routers/ops.py": 17,
     "src/clinicai/api/v1/routers/payment.py": 14,
     "src/clinicai/api/v1/routers/phan_quyen.py": 17,
-    "src/clinicai/api/v1/routers/pharmacy.py": 69,
+    "src/clinicai/api/v1/routers/pharmacy.py": 68,
     "src/clinicai/api/v1/routers/phieu.py": 10,
     "src/clinicai/api/v1/routers/phieu_kham.py": 15,
     "src/clinicai/api/v1/routers/quay_thuoc.py": 5,

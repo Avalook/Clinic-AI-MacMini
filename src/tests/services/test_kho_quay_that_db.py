@@ -38,6 +38,7 @@ from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.so_no_service import so_du_hien_tai
+from tests.kiem_ca_cu import mo_phieu_cu
 from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.khach_tra_moi import chay_lai_giu_ham_moi, tra_thuoc
 from tests.services.test_http_quy_doi_va_thuoc_tra_db import (
@@ -97,7 +98,7 @@ def _hom_nay() -> str:
 
 
 async def _mo(co: Co, loai: str = "DOT_XUAT", ca: str = "TOI", ngay: Any = None) -> str:
-    p = await kk.mo_phieu(
+    p = await mo_phieu_cu(
         co.q.pool, identity=co.ds, ngay=ngay or _hom_nay(), ca=ca, loai=loai
     )
     return str(p["id"])
@@ -255,22 +256,6 @@ async def test_dem_lai_cap_nhat_gio_cung_so_giu_gio_cu_gio_rac_ve_may_chu(
     assert (await gio()).year < 2099
     await _dem(co, pid, drug, 6, "không phải giờ")  # rác không ném
     assert await gio() is not None
-
-
-async def test_dung_so_cuoi_ca_truoc_khong_tinh_lai_dieu_chinh_cua_phieu_ay(
-    co: Co,
-) -> None:
-    drug = await _thuoc_moi(co.q)
-    await _nhap_kho(co, drug, 10)
-    cuoi = await _mo(co, "CUOI", "SANG")
-    await _dem(co, cuoi, drug, 8)
-    await _chot(co, cuoi)
-    assert (await _so(co, drug))["QUAY"] == 8
-    dau = await _mo(co, "DAU", "CHIEU")
-    await kk.dung_so_cuoi_ca_truoc(co.q.pool, identity=co.ds, phieu_id=dau)
-    d = (await _chot(co, dau))["dong"][0]
-    assert d["lech"] == 0  # ADJUST của ca trước không bị coi là thuốc đi
-    assert (await _so(co, drug))["QUAY"] == 8
 
 
 # ── 2. Ô trống khác số 0 ──────────────────────────────────────────────────

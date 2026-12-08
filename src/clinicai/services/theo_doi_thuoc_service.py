@@ -192,9 +192,9 @@ def _ma_phieu(r: asyncpg.Record) -> str | None:
         return str(r["ma_phieu"])
     if r["kiem_ngay"] is None:
         return None
-    ca = "" if r["kiem_loai"] == "DOT_XUAT" else f" {_CA.get(r['kiem_ca'], '')}"
-    return (
-        f"Kiểm {_LOAI_KIEM.get(r['kiem_loai'], '')}{ca} "
+    ca = f" {_CA.get(r['kiem_ca'], '')}" if r["kiem_loai"] in ("DAU", "CUOI") else ""
+    return (  # KIEM_KE (08/12) → "Kiểm kê dd/mm/yyyy", không theo ca
+        f"Kiểm {_LOAI_KIEM.get(r['kiem_loai'], 'kê')}{ca} "
         f"{r['kiem_ngay'].strftime('%d/%m/%Y')}"
     )
 

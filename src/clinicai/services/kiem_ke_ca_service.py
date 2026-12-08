@@ -1,4 +1,7 @@
-"""Kiểm kê đầu / cuối ca ở QUẦY + cột tồn của "Báo cáo hàng hoá" (G6, 14/10/2026).
+"""Kiểm kê ở QUẦY + cột tồn của "Báo cáo hàng hoá" (G6, 14/10/2026).
+
+Từ 08/12/2026 chỉ mở LẦN KIỂM KÊ (`services/kiem_ke/`); phiếu đầu / cuối ca cũ vẫn
+đọc, chốt, điều chỉnh, hoàn tác như dưới đây.
 
 Đứng trên sổ kho `inventory_txn` (chỉ-thêm, trigger cộng tồn) và trên G7 (tách
 KHO / QUẦY). Bốn điều Tuyền chốt (kế hoạch Q9, 2d, 2d+):
@@ -43,21 +46,17 @@ from clinicai.core.tran import canh_bao_neu_day
 from clinicai.events import emit_event, nguoi
 from clinicai.events.catalogue import KiemKeLech
 from clinicai.services.don_vi_thuoc import chuan
-from clinicai.services.kiem_ca_ban_sua import (
-    chep_lo_ban_sua,
-    kiem_ghi_ban_sua,
-    lech_ban_sua,
-)
+from clinicai.services.kiem_ca_ban_sua import kiem_ghi_ban_sua, lech_ban_sua
 from clinicai.services.kiem_ca_theo_lo import (
     ap_lech_dong,
     bo_lo_cua_dong,
-    chep_lo_ca_truoc,
     co_lech,
     doc_lo_phieu,
     ghep_lech_lo,
     luu_lo,
     luu_so_lo,
 )
+from clinicai.services.kiem_ke.bao_cao import kiem_trong_khoang
 from clinicai.services.kiem_ke_ap_lech import ap_lech_chia, ghi_adjust
 from clinicai.services.kiem_ke_chua_khop import cau_cho_dong
 from clinicai.services.pharmacy_service import ghi_nhat_ky
@@ -75,15 +74,10 @@ _LOAI_VAT_LY = (
     "CHUYEN_VAO",
 )
 
-LOAI_PHIEU = ("DAU", "CUOI", "DOT_XUAT")
-THU_TU_CA = {"SANG": 1, "CHIEU": 2, "TOI": 3}
-
 #: Số dòng đếm tối đa một lệnh lưu.
 DONG_TOI_DA = 500
 #: Số đếm lớn nhất nhận vào (rác kiểu 1e30 bị từ chối, không ghi).
 SO_TOI_DA = Decimal("1000000000")
-#: Ngày phiếu cho phép: lùi tối đa một năm, tới hết ngày mai.
-NGAY_LUI_TOI_DA = 366
 
 Q3 = Decimal("0.001")
 
@@ -217,8 +211,13 @@ def ghep_ton_ca(
                 ),
                 # Kiểm đầu ca lệch so với tồn đầu theo sổ (check chéo với Excel).
                 "kiem_dau": None if k_dau is None else _f(k_dau["dem"]),
+                # Lần kiểm kê giữa ngày: lệch là lệch lúc đếm, không so tồn 0 giờ.
                 "lech_dau": (
-                    None if k_dau is None else _f(k_dau["dem"] - r["ton_dau"])
+                    None
+                    if k_dau is None
+                    else _f(k_dau["lech"])
+                    if k_dau.get("theo_lan")
+                    else _f(k_dau["dem"] - r["ton_dau"])
                 ),
                 "phieu_dau_id": None if k_dau is None else k_dau["phieu_id"],
                 "phieu_cuoi_id": None if k_cuoi is None else k_cuoi["phieu_id"],
@@ -362,64 +361,6 @@ async def xnt_theo_ca(
         list(_LOAI_VAT_LY),
     )
     return [dict(r) for r in rows]
-
-
-async def kiem_trong_khoang(
-    conn: asyncpg.Connection,
-    *,
-    clinic_id: str,
-    location_id: str | None,
-    tu_ngay: date,
-    den_ngay: date,
-    ca: str | None = None,
-) -> dict[tuple[str, str, str], dict[str, Any]]:
-    """Số đếm ĐÃ CHỐT trong [tu_ngay, den_ngay]: phiếu DAU sớm nhất và phiếu CUOI
-    muộn nhất (mỗi cơ sở một phiếu mỗi loại; nhiều cơ sở thì cộng). Khoá
-    (thuốc, đơn vị, 'DAU'|'CUOI'). Thiếu phiếu = không có khoá → "chưa kiểm"."""
-    rows = await conn.fetch(
-        """
-        WITH ch AS (
-            SELECT k.id, k.location_id, k.loai, k.ngay, k.ca,
-                   row_number() OVER (
-                       PARTITION BY k.location_id, k.loai
-                       ORDER BY CASE WHEN k.loai = 'DAU' THEN 1 ELSE -1 END
-                                * (k.ngay - date '2020-01-01') * 10
-                                + CASE WHEN k.loai = 'DAU' THEN 1 ELSE -1 END
-                                * (CASE k.ca WHEN 'SANG' THEN 1 WHEN 'CHIEU' THEN 2
-                                             ELSE 3 END)) AS thu_tu
-              FROM public.kiem_ke_ca k
-             WHERE k.clinic_id = $1::uuid AND k.trang_thai = 'CHOT'
-               AND k.loai IN ('DAU', 'CUOI')
-               AND NOT EXISTS (SELECT 1 FROM public.kiem_ke_ca n
-                   WHERE n.phieu_truoc_id = k.id AND n.trang_thai = 'CHOT')
-               AND k.ngay BETWEEN $3 AND $4
-               AND ($2::uuid IS NULL OR k.location_id = $2::uuid)
-               AND ($5::text IS NULL OR k.ca = $5)
-        )
-        SELECT d.drug_catalog_id::text AS drug_catalog_id, d.don_vi,
-               ch.loai, sum(d.dem) AS dem, sum(d.lech) AS lech,
-               min(ch.id::text) AS phieu_id
-          FROM ch
-          JOIN public.kiem_ke_ca_dong d
-            ON d.kiem_ke_ca_id = ch.id AND d.clinic_id = $1::uuid
-         WHERE ch.thu_tu = 1
-         GROUP BY d.drug_catalog_id, d.don_vi, ch.loai
-        """,
-        clinic_id,
-        location_id,
-        tu_ngay,
-        den_ngay,
-        ca,
-    )
-    kq: dict[tuple[str, str, str], dict[str, Any]] = {}
-    for r in rows:
-        kq[(r["drug_catalog_id"], r["don_vi"], r["loai"])] = {
-            "dem": r["dem"],
-            "lech": r["lech"],
-            "phieu_id": r["phieu_id"],
-            "don_vi_hien": r["don_vi"],
-        }
-    return kq
 
 
 async def da_thu_chua_giao(
@@ -581,32 +522,6 @@ def _co_so(identity: StaffIdentity) -> str:
     return str(identity.location_id)
 
 
-def _doc_ngay(v: Any) -> date:
-    d = doc_ngay_xem(v)
-    if d is None:
-        raise ValidationError("Ngày kiểm kê không hợp lệ (cần dạng YYYY-MM-DD).")
-    hom_nay = hom_nay_vn()
-    if d > hom_nay + timedelta(days=1) or d < hom_nay - timedelta(days=NGAY_LUI_TOI_DA):
-        raise ValidationError(
-            "Ngày kiểm kê quá xa — chỉ nhận từ một năm trước tới ngày mai."
-        )
-    return d
-
-
-def _doc_ca(v: Any) -> str:
-    ca = str(v or "").strip().upper()
-    if ca not in CAC_CA:
-        raise ValidationError("Ca không hợp lệ (SANG, CHIEU hoặc TOI).")
-    return ca
-
-
-def _doc_loai(v: Any) -> str:
-    loai = str(v or "").strip().upper()
-    if loai not in LOAI_PHIEU:
-        raise ValidationError("Loại phiếu không hợp lệ (DAU, CUOI hoặc DOT_XUAT).")
-    return loai
-
-
 def _doc_uuid(v: Any, ten: str) -> str:
     try:
         return str(uuid.UUID(str(v)))
@@ -617,8 +532,8 @@ def _doc_uuid(v: Any, ten: str) -> str:
 _PHIEU_SQL = """
     SELECT k.id::text AS id, k.location_id::text AS location_id, k.ngay, k.ca,
            k.loai, k.trang_thai, k.mot_phan, k.dung_so_ca_truoc, k.ghi_chu,
-           k.phieu_truoc_id::text, k.phien_ban, k.ly_do_sua,
-           coalesce(k.moc_ton_luc, k.chot_luc) AS moc_ton_luc,
+           k.phieu_truoc_id::text, k.phien_ban, k.ly_do_sua, k.chi_ghi_so,
+           k.chep_tu_id::text, coalesce(k.moc_ton_luc, k.chot_luc) AS moc_ton_luc,
            (SELECT n.id::text FROM public.kiem_ke_ca n
              WHERE n.phieu_truoc_id = k.id) AS phieu_sau_id,
            k.tao_luc, k.chot_luc, k.dieu_chinh_luc, k.dieu_chinh_ly_do,
@@ -680,7 +595,7 @@ async def danh_sach(
             """
             SELECT k.id::text AS id, k.ngay, k.ca, k.loai, k.trang_thai, k.mot_phan,
                    k.tao_luc, k.chot_luc, k.dieu_chinh_luc, k.hoan_tac_luc,
-                   k.phien_ban, k.phieu_truoc_id::text, k.ly_do_sua,
+                   k.phien_ban, k.phieu_truoc_id::text, k.ly_do_sua, k.chi_ghi_so,
                    (SELECT n.id::text FROM public.kiem_ke_ca n
                      WHERE n.phieu_truoc_id = k.id) AS phieu_sau_id,
                    s.full_name AS nguoi_tao,
@@ -707,117 +622,6 @@ async def danh_sach(
         )
     canh_bao_neu_day("kho.kiem_ke_ca", len(rows), 60, clinic_id=identity.clinic_id)
     return [dict(r) for r in rows]
-
-
-async def nhac_thieu_kiem(
-    pool: asyncpg.Pool, *, identity: StaffIdentity, ngay: Any = None, ca: Any = None
-) -> dict[str, Any]:
-    """Nhắc (KHÔNG chặn bán): ca này chưa kiểm đầu ca / ca trước chưa kiểm cuối ca.
-    Ngày / ca rác → hôm nay / ca hiện tại, không ném."""
-    d = doc_ngay_xem(ngay) or hom_nay_vn()
-    async with pool.acquire() as conn:
-        settings = await conn.fetchval(
-            "SELECT settings FROM clinic WHERE id = $1::uuid", identity.clinic_id
-        )
-        ma = str(ca or "").strip().upper()
-        if ma not in CAC_CA:
-            ma = ca_cua_gio(datetime.now(CLINIC_TZ), settings)
-        thu_tu = THU_TU_CA[ma]
-        truoc_ngay, truoc_ca = (
-            (d, [k for k, v in THU_TU_CA.items() if v == thu_tu - 1][0])
-            if thu_tu > 1
-            else (d - timedelta(days=1), "TOI")
-        )
-        rows = await conn.fetch(
-            """
-            SELECT ngay, ca, loai, trang_thai FROM public.kiem_ke_ca
-             WHERE clinic_id = $1::uuid AND location_id = $2::uuid
-               AND ((ngay = $3 AND ca = $4 AND loai = 'DAU')
-                 OR (ngay = $5 AND ca = $6 AND loai = 'CUOI'))
-            """,
-            identity.clinic_id,
-            _co_so(identity),
-            d,
-            ma,
-            truoc_ngay,
-            truoc_ca,
-        )
-    chot = {r["loai"] for r in rows if r["trang_thai"] == "CHOT"}
-    return {
-        "ngay": d.isoformat(),
-        "ca": ma,
-        "thieu_dau_ca": "DAU" not in chot,
-        "ca_truoc": {"ngay": truoc_ngay.isoformat(), "ca": truoc_ca},
-        "thieu_cuoi_ca_truoc": "CUOI" not in chot,
-    }
-
-
-async def mo_phieu(
-    pool: asyncpg.Pool,
-    *,
-    identity: StaffIdentity,
-    ngay: Any,
-    ca: Any,
-    loai: Any,
-    ghi_chu: str | None = None,
-) -> dict[str, Any]:
-    """Mở phiếu kiểm. Đầu / cuối ca: hai người mở cùng ca → MỘT phiếu (UNIQUE từng
-    phần ép ở Postgres; người thứ hai nhận lại đúng phiếu ấy). Đột xuất: phiếu mới."""
-    d, c, lo = _doc_ngay(ngay), _doc_ca(ca), _doc_loai(loai)
-    co_so = _co_so(identity)
-    ghi = (ghi_chu or "").strip()[:500] or None
-    async with pool.acquire() as conn, conn.transaction():
-        if lo == "DOT_XUAT":
-            pid = await conn.fetchval(
-                "INSERT INTO public.kiem_ke_ca (clinic_id, location_id, ngay, ca,"
-                " loai, ghi_chu, tao_boi) VALUES ($1::uuid, $2::uuid, $3, $4, $5,"
-                " $6, $7::uuid) RETURNING id::text",
-                identity.clinic_id,
-                co_so,
-                d,
-                c,
-                lo,
-                ghi,
-                identity.staff_id,
-            )
-            moi = True
-        else:
-            pid = await conn.fetchval(
-                "INSERT INTO public.kiem_ke_ca (clinic_id, location_id, ngay, ca,"
-                " loai, ghi_chu, tao_boi) VALUES ($1::uuid, $2::uuid, $3, $4, $5,"
-                " $6, $7::uuid) ON CONFLICT (location_id, ngay, ca, loai)"
-                " WHERE loai IN ('DAU', 'CUOI') AND phieu_truoc_id IS NULL"
-                " DO NOTHING RETURNING id::text",
-                identity.clinic_id,
-                co_so,
-                d,
-                c,
-                lo,
-                ghi,
-                identity.staff_id,
-            )
-            moi = pid is not None
-            if pid is None:
-                pid = await conn.fetchval(
-                    "SELECT id::text FROM public.kiem_ke_ca WHERE location_id ="
-                    " $1::uuid AND ngay = $2 AND ca = $3 AND loai = $4"
-                    " ORDER BY phien_ban DESC LIMIT 1",
-                    co_so,
-                    d,
-                    c,
-                    lo,
-                )
-        if moi:
-            await ghi_nhat_ky(
-                conn,
-                identity=identity,
-                event_type="pharmacy.kiem_ke_ca_mo",
-                aggregate_type="kiem_ke_ca",
-                aggregate_id=pid,
-                payload={"ngay": d.isoformat(), "ca": c, "loai": lo},
-            )
-        kq = await _doc_phieu(conn, identity, str(pid))
-    return {**kq, "moi_mo": moi}
 
 
 async def _khoa_phieu_nhap(
@@ -946,56 +750,6 @@ async def luu_dem(
             except asyncpg.ForeignKeyViolationError as exc:
                 raise NotFoundError("Có thuốc không có trong danh mục kho.") from exc
         await luu_lo(conn, identity, _co_so(identity), p, ghi_lo, bay_gio)
-        return await _doc_phieu(conn, identity, pid)
-
-
-async def dung_so_cuoi_ca_truoc(
-    pool: asyncpg.Pool, *, identity: StaffIdentity, phieu_id: Any
-) -> dict[str, Any]:
-    """Phiếu ĐẦU ca: lấy số đếm của phiếu CUỐI ca gần nhất đã chốt (trước ca này)
-    làm số đếm đầu ca — dòng nào đã gõ tay thì giữ nguyên."""
-    pid = _doc_uuid(phieu_id, "Mã phiếu")
-    async with pool.acquire() as conn, conn.transaction():
-        p = await _khoa_phieu_nhap(conn, identity, pid)
-        if p["phieu_truoc_id"]:
-            raise ConflictError("Bản sửa chỉ sửa số đếm gốc, không sao chép ca khác.")
-        if p["loai"] != "DAU":
-            raise ConflictError("Chỉ phiếu ĐẦU ca mới dùng số cuối ca trước.")
-        truoc = await conn.fetchval(
-            """
-            SELECT id::text FROM public.kiem_ke_ca
-             WHERE clinic_id = $1::uuid AND location_id = $2::uuid
-               AND loai = 'CUOI' AND trang_thai = 'CHOT'
-               AND (ngay, CASE ca WHEN 'SANG' THEN 1 WHEN 'CHIEU' THEN 2 ELSE 3 END)
-                   < ($3::date, $4::int)
-             ORDER BY ngay DESC,
-                      CASE ca WHEN 'SANG' THEN 1 WHEN 'CHIEU' THEN 2 ELSE 3 END DESC,
-                      phien_ban DESC
-             LIMIT 1
-            """,
-            identity.clinic_id,
-            _co_so(identity),
-            p["ngay"],
-            THU_TU_CA[p["ca"]],
-        )
-        if truoc is None:
-            raise ConflictError("Chưa có phiếu cuối ca nào đã chốt trước ca này.")
-        # Số cuối ca trước đúng tại lúc phiếu ấy chốt: thuốc đi sau đó là phát sinh.
-        await conn.execute(
-            "INSERT INTO public.kiem_ke_ca_dong (clinic_id, kiem_ke_ca_id,"
-            " drug_catalog_id, don_vi, dem, dem_luc) SELECT d.clinic_id, $2::uuid,"
-            " d.drug_catalog_id, d.don_vi, d.dem, k.chot_luc"
-            " FROM public.kiem_ke_ca_dong d JOIN public.kiem_ke_ca k"
-            " ON k.id = d.kiem_ke_ca_id WHERE d.kiem_ke_ca_id = $1::uuid"
-            " ON CONFLICT (kiem_ke_ca_id, drug_catalog_id, don_vi) DO NOTHING",
-            truoc,
-            pid,
-        )
-        await chep_lo_ca_truoc(conn, truoc, pid)
-        await conn.execute(
-            "UPDATE public.kiem_ke_ca SET dung_so_ca_truoc = true WHERE id = $1::uuid",
-            pid,
-        )
         return await _doc_phieu(conn, identity, pid)
 
 
@@ -1280,7 +1034,7 @@ async def _co_kiem_sau(
                   JOIN public.kiem_ke_ca k ON k.id = d.kiem_ke_ca_id
                  WHERE k.clinic_id = $1::uuid AND k.location_id = $2::uuid
                    AND k.id <> $3::uuid AND k.trang_thai = 'CHOT'
-                   AND k.hoan_tac_luc IS NULL
+                   AND k.hoan_tac_luc IS NULL AND NOT k.chi_ghi_so
                    AND d.drug_catalog_id = $4::uuid AND d.don_vi = $5
                    AND coalesce(d.dem_luc, k.chot_luc) > $6)
             OR EXISTS (
@@ -1341,8 +1095,8 @@ async def chot(
     ly_do = _doc_ly_do_dong(ly_do_dong)
     async with pool.acquire() as conn, conn.transaction():
         p = await conn.fetchrow(
-            "SELECT id::text, ngay, ca, loai, trang_thai, phieu_truoc_id::text"
-            " FROM public.kiem_ke_ca"
+            "SELECT id::text, ngay, ca, loai, trang_thai, phieu_truoc_id::text,"
+            " chi_ghi_so FROM public.kiem_ke_ca"
             " WHERE id = $1::uuid AND clinic_id = $2::uuid AND location_id ="
             " $3::uuid FOR UPDATE",
             pid,
@@ -1398,12 +1152,17 @@ async def chot(
             theo_lo: dict[str, Decimal] = {}
             if co_lech(x):
                 so_lech += 1
-                if x["moc"] is not None and await _co_kiem_sau(
-                    conn, identity, pid, x["thuoc"], x["don_vi"], x["moc"]
+                if p["chi_ghi_so"] or (
+                    x["moc"] is not None
+                    and await _co_kiem_sau(
+                        conn, identity, pid, x["thuoc"], x["don_vi"], x["moc"]
+                    )
                 ):
                     chua_ap, chua_ap_ly_do = (
                         lech,
-                        "Đã có lần kiểm sau phiếu này — không sửa tồn theo số cũ.",
+                        "Bản sửa chỉ ghi số — tồn giữ theo lần kiểm sau."
+                        if p["chi_ghi_so"]
+                        else "Đã có lần kiểm sau phiếu này — không sửa tồn theo số cũ.",
                     )
                 else:
                     da_ap, thieu_ly_do, theo_lo = await ap_lech_dong(
@@ -1635,6 +1394,24 @@ def _dong_bo(r: asyncpg.Record) -> dict[str, Any]:
     }
 
 
+async def bi_kiem_sau_chan(
+    conn: asyncpg.Connection, identity: StaffIdentity, pid: str
+) -> bool:
+    """Có dòng lệch nào của phiếu đã có lần kiểm sau không — có thì không hoàn tác
+    được (`KIEM_SAU`), bản sửa chỉ được ghi số (`kiem_ke.lan.sua_so_dem`)."""
+    for d in await conn.fetch(
+        "SELECT d.drug_catalog_id::text AS thuoc, d.don_vi,"
+        " coalesce(d.dem_luc, k.chot_luc) AS moc"
+        " FROM public.kiem_ke_ca_dong d JOIN public.kiem_ke_ca k"
+        " ON k.id = d.kiem_ke_ca_id WHERE d.kiem_ke_ca_id = $1::uuid"
+        " AND (d.lech <> 0 OR d.ly_do IS NOT NULL)",  # ly_do: cả lô lệch bù nhau
+        pid,
+    ):
+        if await _co_kiem_sau(conn, identity, pid, d["thuoc"], d["don_vi"], d["moc"]):
+            return True
+    return False
+
+
 async def hoan_tac_dieu_chinh(
     pool: asyncpg.Pool, *, identity: StaffIdentity, phieu_id: Any
 ) -> dict[str, Any]:
@@ -1666,18 +1443,8 @@ async def hoan_tac_dieu_chinh(
             raise ConflictError(
                 "Quản lý đã sửa số sau cùng của phiếu này — sửa tiếp ở Báo cáo kho."
             )
-        for d in await conn.fetch(
-            "SELECT d.drug_catalog_id::text AS thuoc, d.don_vi,"
-            " coalesce(d.dem_luc, k.chot_luc) AS moc"
-            " FROM public.kiem_ke_ca_dong d JOIN public.kiem_ke_ca k"
-            " ON k.id = d.kiem_ke_ca_id WHERE d.kiem_ke_ca_id = $1::uuid"
-            " AND (d.lech <> 0 OR d.ly_do IS NOT NULL)",  # ly_do: cả lô lệch bù nhau
-            pid,
-        ):
-            if await _co_kiem_sau(
-                conn, identity, pid, d["thuoc"], d["don_vi"], d["moc"]
-            ):
-                raise ConflictError(KIEM_SAU)
+        if await bi_kiem_sau_chan(conn, identity, pid):
+            raise ConflictError(KIEM_SAU)
         txn = await conn.fetch(
             "SELECT drug_batch_id::text AS lo, quantity FROM public.inventory_txn"
             " WHERE clinic_id = $1::uuid AND ref_type = 'kiem_ke_ca' AND ref_id ="
@@ -1732,72 +1499,3 @@ async def hoan_tac_dieu_chinh(
             payload={"so_dong": len(txn)},
         )
         return {"ok": True, "phieu_id": pid, "so_dong": len(txn)}
-
-
-async def sua_so_dem(
-    pool: asyncpg.Pool, *, identity: StaffIdentity, phieu_id: Any, ly_do: Any
-) -> dict[str, Any]:
-    """Tạo bản đính chính có lý do; giữ nguyên số đếm và snapshot phiếu đã chốt.
-
-    Gọi lại trả bản sửa đã mở. Điều chỉnh tồn cũ phải hoàn tác trước, vì bản sửa
-    cần được đối chiếu với cùng nền tồn gốc và không được trừ tồn lần hai.
-    """
-    pid = _doc_uuid(phieu_id, "Mã phiếu")
-    ly = str(ly_do or "").strip()
-    if not ly or len(ly) > 1000:
-        raise ValidationError("Ghi lý do sửa số đếm (từ 1 đến 1000 ký tự).")
-    async with pool.acquire() as conn, conn.transaction():
-        p = await conn.fetchrow(
-            "SELECT * FROM public.kiem_ke_ca WHERE id=$1::uuid AND clinic_id=$2::uuid"
-            " AND location_id=$3::uuid FOR UPDATE",
-            pid,
-            identity.clinic_id,
-            _co_so(identity),
-        )
-        if p is None:
-            raise NotFoundError("Không tìm thấy phiếu kiểm kê này.")
-        if p["trang_thai"] != "CHOT":
-            raise ConflictError("Phiếu chưa chốt — sửa trực tiếp số đếm rồi lưu.")
-        if p["dieu_chinh_luc"] is not None and p["hoan_tac_luc"] is None:
-            raise ConflictError("Hoàn tác điều chỉnh tồn trước khi sửa số đếm.")
-        moi = await conn.fetchval(
-            "SELECT id::text FROM public.kiem_ke_ca WHERE phieu_truoc_id=$1::uuid", pid
-        )
-        if moi:
-            return await _doc_phieu(conn, identity, moi)
-        moi = await conn.fetchval(
-            "INSERT INTO public.kiem_ke_ca (clinic_id, location_id, ngay, ca, loai,"
-            " tao_boi, phieu_truoc_id, phien_ban, ly_do_sua) VALUES ($1::uuid,"
-            " $2::uuid, $3, $4, $5, $6::uuid, $7::uuid, $8, $9) RETURNING id::text",
-            identity.clinic_id,
-            _co_so(identity),
-            p["ngay"],
-            p["ca"],
-            p["loai"],
-            identity.staff_id,
-            pid,
-            p["phien_ban"] + 1,
-            ly,
-        )
-        await conn.execute(
-            "INSERT INTO public.kiem_ke_ca_dong (clinic_id, kiem_ke_ca_id,"
-            " drug_catalog_id, don_vi, dem, dem_luc, ly_do) SELECT clinic_id,"
-            " $2::uuid, drug_catalog_id, don_vi, dem, dem_luc, ly_do"
-            " FROM public.kiem_ke_ca_dong WHERE kiem_ke_ca_id=$1::uuid",
-            pid,
-            moi,
-        )
-        await chep_lo_ban_sua(conn, pid, moi)
-        await ghi_nhat_ky(
-            conn,
-            identity=identity,
-            event_type="pharmacy.kiem_ke_ca_sua_so_dem",
-            aggregate_type="kiem_ke_ca",
-            aggregate_id=moi,
-            payload={
-                "phieu_truoc_id": pid,
-                "phien_ban": p["phien_ban"] + 1,
-                "ly_do": ly,
-            },
-        )
-        return await _doc_phieu(conn, identity, moi)

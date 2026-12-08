@@ -16,6 +16,7 @@ from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services import lech_kiem_ke_service as lech
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.quay_thuoc_service import QuayThuocService
+from tests.kiem_ca_cu import mo_phieu_cu
 from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_check_in_lai_sau_hoan_tac_db import CLINIC, pool  # noqa: F401
@@ -61,7 +62,7 @@ async def _chot(q: Quay, pid: str) -> dict[str, Any]:
 
 
 async def _kiem(q: Quay, drug: str, so: Any, dv: str = "viên") -> str:
-    p = await kk.mo_phieu(
+    p = await mo_phieu_cu(
         q.pool,
         identity=q.duoc_si,
         ngay=hom_nay_vn().isoformat(),

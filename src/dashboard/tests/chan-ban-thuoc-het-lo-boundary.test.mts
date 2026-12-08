@@ -61,8 +61,9 @@ test("ô 'Khách lấy thuốc nào?' ở MỌI lối nhận lý do khoá từ h
   assert.doesNotMatch(khoa + chinh + thuan, /Hết ở quầy và kho|Chỉ còn/);
 });
 
-test("dòng khoá ở 'Khách lấy thuốc nào?': không đơn giá (chip ngày hết thuốc đã gỡ 03/12)", () => {
-  assert.doesNotMatch(chinh, /Dự kiến hết thuốc/);
+test("dòng khoá ở 'Khách lấy thuốc nào?': không đơn giá, không ngày hết thuốc", () => {
+  assert.match(chinh, /drug_catalog_id: d\.mua && !khoa\[d\.id\] \? d\.drug_catalog_id : null/);
+  assert.match(chinh, /\{het\[d\.id\] && !khoa\[d\.id\] \? <Chip/);
   assert.match(chinh, /\{khoa\[d\.id\] \? null : <span[^>]*>\{d\.gia !== null \? tienVn\(d\.gia\)/);
   assert.match(chinh, /\(d\.don_vi_chon \?\? \[\]\)\.length > 1 && !khoa\[d\.id\] \?/, "bảng giá từng đơn vị cũng ẩn");
 });

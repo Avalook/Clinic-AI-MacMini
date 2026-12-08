@@ -1,16 +1,16 @@
 "use client";
 
 // Quầy thu tiền thuốc CHỈNH ĐƠN BÁN trước khi thu. Mọi luật ở máy chủ (`quay_thuoc_service`):
-// thuốc bác sĩ kê tích / bỏ tick / đặt số lượng tuỳ ý / liều × số ngày (`LieuNgayQuay`) —
-// cách dùng là quyết định chuyên môn nên chỉ xem; thuốc quầy thêm sửa được số lượng,
-// cách dùng, lưu ý. Không xoá dòng — "bỏ" là bỏ tick. "Lấy thêm thuốc" dùng lại ĐÚNG ô
-// kê đơn của bác sĩ (`DonThuocPhieu`). Bác sĩ quên số lượng thì dòng TÔ NỔI, quầy gõ số
-// là xong. Dòng chặn thu (chưa giá, chưa gắn thuốc kho) gỡ ở `GoDongLech`.
+// thuốc bác sĩ kê tích / bỏ tick / đặt số lượng tuỳ ý — cách dùng là quyết định chuyên môn
+// nên chỉ xem; thuốc quầy thêm sửa được số lượng, cách dùng, lưu ý. Không xoá dòng — "bỏ"
+// là bỏ tick. "Lấy thêm thuốc" dùng lại ĐÚNG ô kê đơn của bác sĩ (`DonThuocPhieu`). Bác sĩ
+// quên số lượng thì dòng TÔ NỔI, quầy gõ số là xong. Dòng chặn thu gỡ ở `GoDongLech`.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
+import { useNgayHetDong } from "@/components/NgayHetThuoc";
 import { donTuDong, tienVn, type MauThuoc } from "@/lib/phieu-kham";
 import { taoMotLuot } from "@/lib/mot-luot";
 import { khoNhapLayThem, NHAP_RONG } from "@/lib/nhap-lay-them";
@@ -24,10 +24,9 @@ import DongQuaySua from "./DongQuaySua";
 import { LyDoKhoaDong } from "./DongThuocKhoa";
 import { CAU_HET_HANG, khoaOSo, type KhoaDong } from "@/lib/dong-thuoc-khoa";
 import GoDongLech from "./GoDongLech";
-import LieuNgayQuay, { type DongLieu } from "./LieuNgayQuay";
 import { useSoLuongTuLuu } from "./useSoLuongTuLuu";
 
-interface DongBan extends DongLieu {
+interface DongBan {
   id: string;
   nguon: "BAC_SI" | "QUAY";
   ten: string;
@@ -124,6 +123,7 @@ export default function ChinhDonQuay({
     luu: (d, so) =>
       lenh({ thao_tac: "so-luong", du_lieu: { prescription_id: d.id, so_luong: so } }, `Đã đổi số lượng “${d.ten}”.`),
   });
+  const het = useNgayHetDong(visitId, (dong ?? []).map((d) => ({ id: d.id, drug_catalog_id: d.mua && !khoa[d.id] ? d.drug_catalog_id : null, so_luong: soNhap[d.id] ?? d.so_mua ?? d.so_ke ?? "", don_vi: d.don_vi ?? d.don_vi_goi_y ?? "", chu: d.cach_dung ?? "" }))); // ngày hết thuốc theo số đang bán (26/11)
   const chay = useDemDangChay(); // ô số tự lưu → hai lệnh có thể chen nhau
   const dang = chay.dang;
   const khungThem = useRef<HTMLDivElement>(null);
@@ -310,11 +310,11 @@ export default function ChinhDonQuay({
                   {d.nguon === "QUAY" ? "Quầy thêm" : "Bác sĩ kê"}
                 </Chip>
                 {/* Dòng khoá: không bán được → không đơn giá, không ngày hết thuốc. */}
+                {het[d.id] && !khoa[d.id] ? <Chip tone="success">Dự kiến hết thuốc: {het[d.id]}</Chip> : null}
                 {khoa[d.id] ? null : <span className="text-meta text-ink-muted">{d.gia !== null ? tienVn(d.gia) : "chưa có giá"}</span>}
               </div>
               <LyDoKhoaDong lyDo={khoa[d.id]?.lyDo} />
               <div className="flex flex-wrap items-center gap-2 pl-6">
-                {d.nguon === "BAC_SI" && d.drug_catalog_id ? <LieuNgayQuay d={d} khoa={!d.mua || d.da_chot || hetHan} onLuu={(l, n) => lenh({ thao_tac: "lieu-ngay", du_lieu: { prescription_id: d.id, lieu_ngay: l, so_ngay: n } }, `Đã đổi liều “${d.ten}”.`)} /> : null}
                 <label className="flex items-center gap-2 text-meta text-ink-muted">
                   Số lượng
                   <input
