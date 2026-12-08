@@ -1005,17 +1005,14 @@ async def ds_kiem_ke_ca(
     return {"items": jsonable_encoder(ds)}
 
 
-@router.get("/pharmacy/kiem-ke-ca/nhac")
+@router.get("/pharmacy/kiem-ke-ca/nhac", response_model=kiem_ke_lan.NhacKiemKe)
 async def nhac_kiem_ke_ca(
     ngay: str | None = None,
     identity: StaffIdentity = Depends(_DOC),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Nhắc (không chặn bán): hôm nay chưa có lần kiểm kê nào chốt."""
-    kq: dict[str, Any] = jsonable_encoder(
-        await kiem_ke_lan.nhac_kiem_ke(pool, identity=identity, ngay=ngay)
-    )
-    return kq
+    return await kiem_ke_lan.nhac_kiem_ke(pool, identity=identity, ngay=ngay)
 
 
 @router.post("/pharmacy/kiem-ke-ca", status_code=201)

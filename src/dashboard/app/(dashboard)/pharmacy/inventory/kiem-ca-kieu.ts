@@ -86,6 +86,8 @@ export interface TomTat {
   nhan_lan: string | null;
   /** null = chưa chốt hoặc đã có bản sửa sau. */
   cach_sua: CachSua | null;
+  /** Máy chủ tính (`kiem_ke/danh_sach`): còn hoàn tác điều chỉnh tồn được không. */
+  co_the_hoan_tac: boolean;
 }
 
 export interface Nhac {

@@ -1,7 +1,8 @@
 """Danh sách phiếu kiểm kê của màn, xếp thành LẦN (08/12/2026).
 
 Màn chỉ hiển thị: máy chủ tính sẵn phiếu thuộc lần nào (`goc_id`), lần thứ mấy trong
-ngày, nhãn "Đầu ngày" / "Cuối ngày", và cách thêm bản sửa (`cach_sua`).
+ngày, nhãn "Đầu ngày" / "Cuối ngày", cách thêm bản sửa (`cach_sua`) và có hoàn tác
+điều chỉnh tồn được không (`co_the_hoan_tac`).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import asyncpg
 from clinicai.api.identity import StaffIdentity
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.kiem_ke.lan import cach_sua
+from clinicai.services.kiem_ke_ca_service import bi_kiem_sau_chan
 
 
 def _nhan_dau_cuoi_ngay(thu: int, tong: int) -> str | None:
@@ -62,4 +64,11 @@ async def danh_sach_lan(
         for r in rows:
             cuoi = r["trang_thai"] == "CHOT" and r["phieu_sau_id"] is None
             r["cach_sua"] = await cach_sua(conn, identity, r) if cuoi else None
+            # Cùng điều kiện `hoan_tac_dieu_chinh` kiểm trước khi ghi (trừ ca quản lý
+            # đã sửa số sau cùng — máy chủ vẫn trả 409 kèm câu nói rõ).
+            r["co_the_hoan_tac"] = (
+                r["dieu_chinh_luc"] is not None
+                and r["hoan_tac_luc"] is None
+                and not await bi_kiem_sau_chan(conn, identity, r["id"])
+            )
     return rows

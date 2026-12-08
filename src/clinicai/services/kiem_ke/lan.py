@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import asyncpg
+from pydantic import BaseModel
 
 from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationError
 from clinicai.api.identity import StaffIdentity
@@ -170,6 +171,15 @@ async def chep_lan_gan_nhat(
             "nguon_chot_luc": nguon["chot_luc"],
         },
     }
+
+
+class NhacKiemKe(BaseModel):
+    """Hợp đồng cửa `GET /pharmacy/kiem-ke-ca/nhac`."""
+
+    ngay: str
+    so_lan: int
+    chua_kiem: bool
+    lan_cuoi_luc: datetime | None
 
 
 async def nhac_kiem_ke(

@@ -269,6 +269,9 @@ test("Kiểm kê gộp (08/12): danh sách lần chỉ vẽ cờ máy chủ, nú
   // Sửa số đếm theo `cach_sua` máy chủ trả, không tự suy từ dieu_chinh_luc.
   assert.match(kiem, /tt\?\.cach_sua === "PHAI_HOAN_TAC"/);
   assert.doesNotMatch(kiem, /!phieu\.dieu_chinh_luc \|\| phieu\.hoan_tac_luc/);
+  // Nút Hoàn tác chỉ đọc cờ máy chủ tính; màn không tự ghép dieu_chinh_luc/hoan_tac_luc.
+  assert.match(kiem, /ghiDuoc && tt\?\.co_the_hoan_tac \?/);
+  assert.doesNotMatch(kiem, /phieu\.dieu_chinh_luc && !phieu\.hoan_tac_luc/);
   // Nút chép mới + câu báo số dòng đã chép / giữ gõ tay; nút cũ đã gỡ.
   assert.match(kiem, /buocPhieu<Phieu & \{ chep: KetQuaChep \}>\("chep-lan-gan-nhat"\)/);
   assert.match(kiem, /Đã chép \$\{c\.da_chep\} dòng/);

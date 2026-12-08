@@ -219,11 +219,11 @@ async def test_sua_lan_cu_da_co_lan_sau_chi_ghi_so_khong_doi_ton(co: Co) -> None
     with pytest.raises(ConflictError):  # lần cũ không hoàn tác được nữa
         await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=l1)
     ds = {
-        r["id"]: (r["lan_thu"], r["nhan_lan"], r["cach_sua"])
+        r["id"]: (r["lan_thu"], r["nhan_lan"], r["cach_sua"], r["co_the_hoan_tac"])
         for r in await danh_sach_lan(co.q.pool, identity=co.ds)
-    }  # màn đọc đúng câu trả lời mà sua_so_dem dùng
-    assert ds[l1] == (1, "Đầu ngày", "CHI_GHI_SO")
-    assert ds[l2] == (2, "Cuối ngày", "PHAI_HOAN_TAC")
+    }  # màn đọc đúng câu trả lời mà sua_so_dem / hoan_tac_dieu_chinh dùng
+    assert ds[l1] == (1, "Đầu ngày", "CHI_GHI_SO", False)
+    assert ds[l2] == (2, "Cuối ngày", "PHAI_HOAN_TAC", True)
     sua = await lan.sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=l1, ly_do="đếm sót 1 hộp"
     )

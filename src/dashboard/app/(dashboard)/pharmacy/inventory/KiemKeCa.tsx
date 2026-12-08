@@ -486,7 +486,7 @@ export default function KiemKeCa({
                 Đã đếm {soDaDem} / {hang.length} {hang.some((d) => d.lo) ? "lô" : "mặt hàng"}
               </span>
             </div>
-            <table data-excel-ten={tt?.lan_thu ? `Kiểm kê lần ${tt.lan_thu}` : "Kiểm kê quầy"}className="w-full min-w-xl text-left text-body">
+            <table data-excel-ten={tt?.lan_thu ? `Kiểm kê lần ${tt.lan_thu}` : "Kiểm kê quầy"} className="w-full min-w-xl text-left text-body">
               <thead className={TBL_HEAD}>
                 <tr>
                   <th className="px-3 py-2">Thuốc</th>
@@ -648,8 +648,7 @@ export default function KiemKeCa({
                   </Button>
                 </div>
               ) : null}
-              {/* CHI_GHI_SO ở phiếu còn điều chỉnh = đã có lần kiểm sau: máy chủ chặn hoàn tác. */}
-              {ghiDuoc && phieu.dieu_chinh_luc && !phieu.hoan_tac_luc && tt?.cach_sua !== "CHI_GHI_SO" ? (
+              {ghiDuoc && tt?.co_the_hoan_tac ? (
                 <Button type="button" variant="secondary" disabled={dang} onClick={() => void hoanTac()}>
                   Hoàn tác phiếu kiểm
                 </Button>
