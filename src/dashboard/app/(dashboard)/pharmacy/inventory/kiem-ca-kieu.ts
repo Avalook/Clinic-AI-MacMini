@@ -1,10 +1,13 @@
-// Kiểu dữ liệu + lời gọi API của màn Kiểm kê ca (`KiemKeCa.tsx`) — tách ra 20/11/2026
-// để màn không vượt trần dòng. Chỉ chuyển nguyên văn, không đổi hành vi.
+// Kiểu dữ liệu + lời gọi API của màn Kiểm kê (`KiemKeCa.tsx`) — tách ra 20/11/2026
+// để màn không vượt trần dòng.
 
 import type { LoPhieu } from "./dong-kiem-ca";
 
 export type Ca = "SANG" | "CHIEU" | "TOI";
-export type Loai = "DAU" | "CUOI" | "DOT_XUAT";
+/** DAU / CUOI / DOT_XUAT: phiếu cũ (trước 08/12/2026), chỉ còn để xem và sửa. */
+export type Loai = "KIEM_KE" | "DAU" | "CUOI" | "DOT_XUAT";
+/** Máy chủ trả lời (`kiem_ke/lan.cach_sua`): thêm bản sửa theo cách nào. */
+export type CachSua = "THUONG" | "CHI_GHI_SO" | "PHAI_HOAN_TAC";
 
 export interface DongKiem {
   drug_catalog_id: string;
@@ -48,6 +51,8 @@ export interface Phieu {
   ly_do_sua: string | null;
   mot_phan: boolean;
   dung_so_ca_truoc: boolean;
+  /** Bản sửa chỉ ghi số: tồn giữ theo lần kiểm sau (Q2, 08/12). */
+  chi_ghi_so: boolean;
   chot_luc: string | null;
   moc_ton_luc: string | null;
   dieu_chinh_luc: string | null;
@@ -60,6 +65,7 @@ export interface Phieu {
 
 export interface TomTat {
   id: string;
+  ngay: string;
   ca: Ca;
   loai: Loai;
   trang_thai: "NHAP" | "CHOT";
@@ -69,14 +75,33 @@ export interface TomTat {
   ly_do_sua: string | null;
   so_lech: number;
   so_chua_ap: number;
+  chot_luc: string | null;
+  tao_luc: string;
+  chi_ghi_so: boolean;
   dieu_chinh_luc: string | null;
   hoan_tac_luc: string | null;
+  /** Máy chủ xếp sẵn (`kiem_ke/danh_sach.xep_lan`): phiếu thuộc lần nào, lần thứ mấy. */
+  goc_id: string;
+  lan_thu: number | null;
+  nhan_lan: string | null;
+  /** null = chưa chốt hoặc đã có bản sửa sau. */
+  cach_sua: CachSua | null;
+  /** Máy chủ tính (`kiem_ke/danh_sach`): còn hoàn tác điều chỉnh tồn được không. */
+  co_the_hoan_tac: boolean;
 }
 
 export interface Nhac {
-  ca: Ca;
-  thieu_dau_ca: boolean;
-  thieu_cuoi_ca_truoc: boolean;
+  ngay: string;
+  so_lan: number;
+  chua_kiem: boolean;
+  lan_cuoi_luc: string | null;
+}
+
+/** Kết quả nút "Chép số lần kiểm gần nhất" (`kiem_ke/lan.chep_lan_gan_nhat`). */
+export interface KetQuaChep {
+  da_chep: number;
+  giu_tay: number;
+  nguon_chot_luc: string;
 }
 
 export interface KetQuaDieuChinh {

@@ -2,20 +2,36 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-// 03/12/2026 (Tuyền duyệt, docs/KE-HOACH-KHACH-TRA-THUOC.md): khách trả thuốc ở Kho →
-// Nhập thuốc. Canh các chỗ nối: nút gạt ở Phiếu nhập, proxy chỉ chuyển tiếp, nút in
-// tách khỏi Ghi nhận, nút "Phiếu hoàn thuốc" chỉ hiện theo cờ máy chủ.
+// Khách trả thuốc (docs/KE-HOACH-KHACH-TRA-THUOC.md; 08/12 Tuyền chuyển sang QUẦY → tab
+// Khách trả thuốc). Canh các chỗ nối: tab ở QUẦY, Nhập thuốc hết đường cũ, proxy chỉ
+// chuyển tiếp, nút in tách khỏi Ghi nhận, nút "Phiếu hoàn thuốc" chỉ hiện theo cờ máy chủ.
 
 const doc = (p: string) => readFileSync(new URL(`../app/${p}`, import.meta.url), "utf8");
 const KHO = "(dashboard)/pharmacy/inventory";
 
-test("Phiếu nhập: nút gạt Nhà cung cấp | Khách trả thuốc + danh sách đã lưu có nút gạt", () => {
+test("08/12: Khách trả thuốc là tab ở QUẦY; Kho → Nhập thuốc hết đường cũ", () => {
+  const kho = doc(`${KHO}/KhoThuoc.tsx`);
+  assert.match(kho, /TAB_QUAY[^\n]*"khach_tra"/);
+  assert.match(kho, /ma: "khach_tra" as const, nhan: "Khách trả thuốc"/);
+  assert.match(kho, /tab === "khach_tra" \? \(\s*<PhieuKhachTra ghiDuoc=\{ghiDuoc\} \/>/);
+  // Đường cũ chết: Phiếu nhập không còn nút gạt / hộp khách trả, chỉ phiếu NCC.
   const pn = doc(`${KHO}/PhieuNhap.tsx`);
-  assert.ok(pn.includes("<NguonNhap"));
-  assert.ok(pn.includes("<PhieuNhapDaLuu"));
+  assert.doesNotMatch(pn, /NguonNhap|KhachTraThuoc|PhieuNhapDaLuu|PhieuKhachTra/);
+  assert.ok(pn.includes('<DanhSachPhieu loai="NHAP"'));
+  assert.doesNotMatch(doc(`${KHO}/DanhSachPhieu.tsx`), /Khách trả thuốc/);
+  // Tab mới: nút mở hộp (chỉ khi được ghi) + danh sách HT- có In / Hoàn tác.
+  const tab = doc(`${KHO}/PhieuKhachTra.tsx`);
+  assert.match(tab, /\{ghiDuoc \? \([\s\S]*?Khách trả thuốc[\s\S]*?\) : null\}/);
+  assert.ok(tab.includes("<HopKhachTra onDong={dongHop} onDaGhi={daGhi} />"));
+  for (const chu of ['"khach-tra-phieu"', '"khach-tra-hoan-tac"', "inPhieuHoan(p.id)"]) {
+    assert.ok(tab.includes(chu), `PhieuKhachTra thiếu ${chu}`);
+  }
+});
+
+test("Hộp Khách trả thuốc: tìm khách, phiếu thu, nơi về, Ghi nhận / Huỷ", () => {
   const kt = doc(`${KHO}/KhachTraThuoc.tsx`);
   for (const chu of [
-    "Nhà cung cấp",
+    "export function HopKhachTra",
     "Khách trả thuốc",
     "Tìm khách: SĐT, tên, mã khách",
     "Chỉnh sửa phiếu hoàn thuốc",
@@ -36,7 +52,6 @@ test("Phiếu nhập: nút gạt Nhà cung cấp | Khách trả thuốc + danh s
   assert.doesNotMatch(pt + kt, /Number\(d\.con_tra\)\s*<=/);
   // In là nút riêng (icon máy in), chỉ bấm được sau khi đã ghi.
   assert.match(kt, /aria-label="In phiếu hoàn thuốc"[\s\S]*disabled=\{!daGhi\}/);
-  assert.ok(doc(`${KHO}/PhieuNhapDaLuu.tsx`).includes('"khach-tra-hoan-tac"'));
 });
 
 test("màn không tự tính tiền trả lại — lấy từ xem-truoc của máy chủ", () => {

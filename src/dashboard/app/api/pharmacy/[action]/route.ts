@@ -67,7 +67,7 @@ const ACTIONS: Record<string, string> = {
   "ban-le-go-don": "/api/v1/pharmacy/ban-le/go-don",
   // Từ khung chọn khách: mở lượt + nối đơn + thêm dòng trong một giao dịch.
   "ban-le-mo-theo-don": "/api/v1/pharmacy/ban-le/mo-theo-don",
-  // Khách trả thuốc ở Nhập thuốc (03/12/2026): xem trước tiền · ghi phiếu HT- · hoàn tác.
+  // Khách trả thuốc ở QUẦY (tab Khách trả thuốc): xem trước tiền · ghi phiếu HT- · hoàn tác.
   "khach-tra-xem-truoc": "/api/v1/pharmacy/khach-tra-thuoc/xem-truoc",
   "khach-tra-ghi": "/api/v1/pharmacy/khach-tra-thuoc/ghi",
   "khach-tra-hoan-tac": "/api/v1/pharmacy/khach-tra-thuoc/hoan-tac",
@@ -91,6 +91,11 @@ const DOC: Record<string, (q: URLSearchParams) => string | null> = {
   "theo-doi-thuoc": (q) => `/api/v1/pharmacy/theo-doi-thuoc?${locTheoDoi(q, ["trang"])}`,
   "xuat-nhap-ton": (q) =>
     `/api/v1/pharmacy/xuat-nhap-ton?${new URLSearchParams({
+      tu: q.get("tu") ?? "",
+      den: q.get("den") ?? "",
+    })}`,
+  "bao-cao-tong-hop": (q) =>
+    `/api/v1/pharmacy/bao-cao-tong-hop?${new URLSearchParams({
       tu: q.get("tu") ?? "",
       den: q.get("den") ?? "",
     })}`,

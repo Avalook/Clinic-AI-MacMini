@@ -2,7 +2,7 @@
 
 // Phiếu nhập nhiều dòng kiểu KiotViet. [Lưu phiếu nhập] → `POST /api/v1/pharmacy/
 // phieu-nhap` kèm Idempotency-Key: bấm hai lần = MỘT phiếu. Máy chủ đọc số, bắt
-// dòng thiếu, cộng tồn; ở đây chỉ gom ô nhập. Khách trả thuốc: `KhachTraThuoc`.
+// dòng thiếu, cộng tồn; ở đây chỉ gom ô nhập. Khách trả thuốc: QUẦY → tab Khách trả thuốc.
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -18,9 +18,8 @@ import {
 import { INPUT, LABEL } from "../../form-ui";
 import ChonDonViNhap from "./ChonDonViNhap";
 import { type ThuocKho } from "./DanhMucKho";
+import DanhSachPhieu from "./DanhSachPhieu";
 import { guiKho, tienVnd } from "./gui-kho";
-import { NguonNhap } from "./KhachTraThuoc";
-import PhieuNhapDaLuu from "./PhieuNhapDaLuu";
 import OQuetMa, { type KetQuaQuet } from "./OQuetMa";
 import QuyDoiNhap from "./QuyDoiNhap";
 
@@ -217,14 +216,7 @@ export default function PhieuNhap({ thuoc, ghiDuoc }: { thuoc: ThuocKho[]; ghiDu
         >
           <h3 className="text-title text-ink">Phiếu nhập hàng</h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <NguonNhap onDaGhi={() => setLanTai((n) => n + 1)}>
-              <input
-                aria-label="Nhà cung cấp"
-                value={dau.nha_cung_cap}
-                onChange={(e) => setDau({ ...dau, nha_cung_cap: e.target.value })}
-                className={INPUT}
-              />
-            </NguonNhap>
+            {oDau("nha_cung_cap", "Nhà cung cấp")}
             {oDau("so_hoa_don", "Số hoá đơn")}
             {oDau("ngay", "Ngày chứng từ", "date")}
             {oDau("ghi_chu", "Ghi chú")}
@@ -418,7 +410,7 @@ export default function PhieuNhap({ thuoc, ghiDuoc }: { thuoc: ThuocKho[]; ghiDu
         </section>
       ) : null}
 
-      <PhieuNhapDaLuu lanTai={lanTai} ghiDuoc={ghiDuoc} />
+      <DanhSachPhieu loai="NHAP" lanTai={lanTai} />
     </div>
   );
 }

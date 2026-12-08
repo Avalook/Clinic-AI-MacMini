@@ -28,6 +28,7 @@ from clinicai.services.vat_tu_kho_service import (
     SO_LUONG_TOI_DA,
     tao_phieu,
 )
+from tests.kiem_ca_cu import mo_phieu_cu
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_kho_quay_db import Co, _bat, _nhap_kho, co  # noqa: F401
 from tests.services.test_tien_thuoc_cp1_db import q  # noqa: F401
@@ -160,7 +161,7 @@ async def test_han_dung_dung_dinh_dang_hoac_de_trong_van_nhan(co: Co) -> None:
 
 
 async def _mo_va_dem(co: Co, drug: str, don_vi: str, dem: int) -> dict[str, Any]:
-    p = await kk.mo_phieu(
+    p = await mo_phieu_cu(
         co.q.pool,
         identity=co.ds,
         ngay=hom_nay_vn().isoformat(),

@@ -17,6 +17,7 @@ from clinicai.services import vat_tu_ban_service as vb
 from clinicai.services.don_vi_thuoc import kiem_doi_don_vi_goc
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.kiem_ca_cu import mo_phieu_cu
 from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_nhieu_don_vi_ban_db import (
@@ -155,7 +156,7 @@ async def test_5_don_vi_viet_tat_kiem_ca_tru_hai_lan(q: Quay) -> None:
     # Nợ cũ (trước 30/11 giao không lô): từ nay chỉ còn dữ liệu cũ, không tạo mới.
     await tao_no_cu(q.pool, prescription_id=rx, so=10, staff_id=q.duoc_si.staff_id)
     ids = q.duoc_si
-    p = await kk.mo_phieu(
+    p = await mo_phieu_cu(
         q.pool, identity=ids, ngay=hom_nay_vn().isoformat(), ca="TOI", loai="DOT_XUAT"
     )
     # kệ thật: 50 − 10 đã giao = 40

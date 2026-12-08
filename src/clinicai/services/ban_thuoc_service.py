@@ -599,7 +599,7 @@ async def man_nha_thuoc(
                 "luc": x["performed_at"],
                 "da_tra": _so(x["da_tra"]),
                 "con_tra": con_tra,
-                # Khách trả thuốc làm ở Kho → Nhập thuốc (phiếu HT, 03/12).
+                # Khách trả thuốc làm ở QUẦY → tab Khách trả thuốc (phiếu HT).
                 "thao_tac": {
                     "hoan_tac_giao": co_quyen_ghi
                     and con_tra > 0

@@ -7,29 +7,34 @@ import { useState } from "react";
 
 import ThanhTab from "@/components/ui/ThanhTab";
 import XuatBangTrongVung from "@/components/ui/XuatBangTrongVung";
+import BaoCaoTongHop from "./BaoCaoTongHop";
 import ChoGanLo, { type DongChoGanLo } from "./ChoGanLo";
 import ChuyenKho from "./ChuyenKho";
 import DanhMucKho, { type ThuocKho } from "./DanhMucKho";
 import InventoryBoard, { type CauHinhHan, type InvBatch } from "./InventoryBoard";
 import KiemKeCa from "./KiemKeCa";
 import KiemKho from "./KiemKho";
+import PhieuKhachTra from "./PhieuKhachTra";
 import PhieuNhap from "./PhieuNhap";
 import TheoDoiThuoc, { type ChonThuoc } from "./TheoDoiThuoc";
 import XuatNhapTon from "./XuatNhapTon";
 import ThuocDaXoa from "./ThuocDaXoa";
 
-type Khu = "kho" | "quay";
+type Khu = "kho" | "quay" | "tong_hop";
 type Tab =
   | "bao_cao_kho" | "ton" | "nhap" | "chuyen_kho" | "theo_doi" | "danh_muc" | "kiem_kho"
-  | "thuoc_quay" | "kiem_dau" | "kiem_cuoi" | "cho_gan_lo";
+  | "thuoc_quay" | "kiem_ke" | "cho_gan_lo" | "khach_tra" | "tong_hop";
 
 const TAB_KHO: readonly Tab[] = ["ton", "nhap", "chuyen_kho", "bao_cao_kho", "theo_doi", "danh_muc", "kiem_kho"];
-const TAB_QUAY: readonly Tab[] = ["thuoc_quay", "kiem_dau", "kiem_cuoi", "cho_gan_lo"];
-const TAB_HOP_LE: readonly Tab[] = [...TAB_KHO, ...TAB_QUAY];
+const TAB_QUAY: readonly Tab[] = ["thuoc_quay", "kiem_ke", "cho_gan_lo", "khach_tra"];
+const TAB_HOP_LE: readonly Tab[] = [...TAB_KHO, ...TAB_QUAY, "tong_hop"];
 
 /** Tên tab CŨ trong link đã lưu / link từ báo cáo hàng hoá → tab mới tương ứng. */
 const TAB_CU: Record<string, Tab> = {
-  "kiem_ke_ca": "kiem_cuoi",
+  // 08/12: Kiểm đầu ca / Kiểm cuối ca gộp thành một tab Kiểm kê.
+  "kiem_ke_ca": "kiem_ke",
+  "kiem_dau": "kiem_ke",
+  "kiem_cuoi": "kiem_ke",
   "phieu_nhap": "nhap",
   "the_kho": "theo_doi",
   "lich_su": "theo_doi",
@@ -37,9 +42,9 @@ const TAB_CU: Record<string, Tab> = {
   "xnt": "bao_cao_kho",
 };
 
-const khuCua = (t: Tab): Khu => (TAB_QUAY.includes(t) ? "quay" : "kho");
+const khuCua = (t: Tab): Khu => (t === "tong_hop" ? "tong_hop" : TAB_QUAY.includes(t) ? "quay" : "kho");
 
-/** `?tab=kiem-ke-ca` → "kiem_cuoi"; mã lạ / thiếu → "ton" (không ném). */
+/** `?tab=kiem-ke-ca` → "kiem_ke"; mã lạ / thiếu → "ton" (không ném). */
 function tabTuUrl(tab?: string): Tab {
   const ma = (tab ?? "").replace(/-/g, "_");
   return TAB_CU[ma] ?? TAB_HOP_LE.find((t) => t === ma) ?? "ton";
@@ -56,7 +61,6 @@ export default function KhoThuoc({
   suaTachDuoc = false,
   tabDau,
   ngayKiemKe,
-  caKiemKe,
 }: {
   batches: InvBatch[];
   thuoc: ThuocKho[];
@@ -71,11 +75,10 @@ export default function KhoThuoc({
   tachKhoQuay?: boolean;
   /** G7: được bật / tắt tách (`config.clinic.manage`) — chỉ ẩn / hiện nút. */
   suaTachDuoc?: boolean;
-  /** `?tab=` của URL — link từ báo cáo hàng hoá mở thẳng tab Kiểm cuối ca. */
+  /** `?tab=` của URL — link từ báo cáo hàng hoá mở thẳng tab Kiểm kê. */
   tabDau?: string;
-  /** `?ngay=` / `?ca=` đã kiểm dạng ở trang — chỉ để KiemKeCa mở đúng ngày / ca. */
+  /** `?ngay=` đã kiểm dạng ở trang — chỉ để KiemKeCa mở đúng ngày. */
   ngayKiemKe?: string;
-  caKiemKe?: "SANG" | "CHIEU" | "TOI";
 }) {
   // Tab Chuyển kho: cơ sở đã tách, hoặc người được bật tách (công tắc nằm trong tab).
   const coChuyenKho = tachKhoQuay || suaTachDuoc;
@@ -94,7 +97,7 @@ export default function KhoThuoc({
   const loQuayConThuoc = loQuay.length;
   const tab: Tab =
     chonTab === "chuyen_kho" && !coChuyenKho ? "ton"
-    : chonTab === "thuoc_quay" && !tachKhoQuay ? "kiem_dau"
+    : chonTab === "thuoc_quay" && !tachKhoQuay ? "kiem_ke"
     : chonTab;
   const [theoDoi, setTheoDoi] = useState<ChonThuoc | null>(null);
   const xemThe = (id: string) => {
@@ -122,23 +125,24 @@ export default function KhoThuoc({
     ...(tachKhoQuay
       ? [{ ma: "thuoc_quay" as const, nhan: `Thuốc tại quầy (${loQuayConThuoc} lô còn thuốc)` }]
       : []),
-    { ma: "kiem_dau" as const, nhan: "Kiểm đầu ca" },
-    { ma: "kiem_cuoi" as const, nhan: "Kiểm cuối ca" },
+    { ma: "kiem_ke" as const, nhan: "Kiểm kê" },
     {
       ma: "cho_gan_lo" as const,
       nhan: `Đã giao, chưa trừ kho (${choGanLo.length})`,
       nhac: choGanLo.length > 0,
     },
+    { ma: "khach_tra" as const, nhan: "Khách trả thuốc" },
   ];
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      {/* Hai KHU là hai nút TO, tách hẳn với dãy tab nhỏ bên dưới (Tuyền 16/10). */}
-      <div role="tablist" aria-label="Khu của kho thuốc" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {/* Ba KHU là ba nút TO chia đều, tách hẳn với dãy tab nhỏ bên dưới (Tuyền 16/10, 08/12). */}
+      <div role="tablist" aria-label="Khu của kho thuốc" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {(
           [
             { ma: "kho" as const, nhan: "KHO", mota: "Nhập và theo dõi thuốc", nhac: false },
             { ma: "quay" as const, nhan: "QUẦY", mota: "Kiểm ca, báo cáo cuối ngày", nhac: choGanLo.length > 0 },
+            { ma: "tong_hop" as const, nhan: "BÁO CÁO TỔNG HỢP", mota: "Kho · Quầy · Tổng theo lô", nhac: false },
           ] as const
         ).map((k) => {
           const dang = k.ma === khu;
@@ -148,7 +152,9 @@ export default function KhoThuoc({
               type="button"
               role="tab"
               aria-selected={dang}
-              onClick={() => setTab(k.ma === "kho" ? "ton" : tachKhoQuay ? "thuoc_quay" : "kiem_dau")}
+              onClick={() =>
+                setTab(k.ma === "kho" ? "ton" : k.ma === "tong_hop" ? "tong_hop" : tachKhoQuay ? "thuoc_quay" : "kiem_ke")
+              }
               className={`flex min-h-16 flex-col items-start justify-center rounded-card px-5 py-3 text-left ring-1 ring-inset ${
                 dang
                   ? "bg-brand-600 text-white ring-brand-600"
@@ -168,9 +174,13 @@ export default function KhoThuoc({
         tenTep={`kho-thuoc-${tab}`}
         thanhCongCu={khu === "kho"
           ? <ThanhTab nhan="Kho thuốc" chon={tab} onChon={setTab} muc={mucKho} />
-          : <ThanhTab nhan="Quầy thuốc" chon={tab} onChon={setTab} muc={mucQuay} />}
+          : khu === "quay"
+            ? <ThanhTab nhan="Quầy thuốc" chon={tab} onChon={setTab} muc={mucQuay} />
+            : undefined}
       >
-      {tab === "danh_muc" ? (
+      {tab === "tong_hop" ? (
+        <BaoCaoTongHop onXemThe={xemThe} />
+      ) : tab === "danh_muc" ? (
         <div className="space-y-3">
           <DanhMucKho thuoc={thuoc} ghiDuoc={ghiDuoc} suaGiaDuoc={suaGiaDuoc} onXemThe={xemThe} />
           {/* Thuốc đã xoá: bản lưu trước khi xoá, khôi phục được (26/11/2026). */}
@@ -180,13 +190,13 @@ export default function KhoThuoc({
         <ChuyenKho batches={batches} tachKhoQuay={tachKhoQuay} suaTachDuoc={suaTachDuoc} ghiDuoc={ghiDuoc} />
       ) : tab === "cho_gan_lo" ? (
         <ChoGanLo dong={choGanLo} ghiDuoc={ghiDuoc} />
+      ) : tab === "khach_tra" ? (
+        <PhieuKhachTra ghiDuoc={ghiDuoc} />
       ) : tab === "nhap" ? (
         <PhieuNhap thuoc={thuoc} ghiDuoc={ghiDuoc} />
 
-      ) : tab === "kiem_dau" ? (
-        <KiemKeCa key={tab} batches={batches} ghiDuoc={ghiDuoc} ngayDau={ngayKiemKe} caDau={caKiemKe} loaiCoDinh="DAU" />
-      ) : tab === "kiem_cuoi" ? (
-        <KiemKeCa key={tab} batches={batches} ghiDuoc={ghiDuoc} ngayDau={ngayKiemKe} caDau={caKiemKe} loaiCoDinh="CUOI" />
+      ) : tab === "kiem_ke" ? (
+        <KiemKeCa batches={batches} ghiDuoc={ghiDuoc} ngayDau={ngayKiemKe} />
       ) : tab === "kiem_kho" ? (
         <KiemKho batches={batches} ghiDuoc={ghiDuoc} thuoc={thuoc} tachKhoQuay={tachKhoQuay} />
       ) : tab === "theo_doi" ? (

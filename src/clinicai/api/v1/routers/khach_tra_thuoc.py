@@ -1,4 +1,4 @@
-"""Khách trả thuốc ở Kho → Nhập thuốc (Tuyền duyệt 03/12/2026,
+"""Khách trả thuốc ở QUẦY → tab Khách trả thuốc (Tuyền duyệt 03/12/2026, chuyển 08/12;
 docs/KE-HOACH-KHACH-TRA-THUOC.md). Router mỏng: luật ở `services/khach_tra_thuoc/`.
 Gắn vào router `pharmacy` (cùng tiền tố, cùng cửa quyền)."""
 

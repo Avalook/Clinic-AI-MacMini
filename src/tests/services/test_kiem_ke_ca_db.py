@@ -31,8 +31,11 @@ from clinicai.core.clock import hom_nay_vn
 from clinicai.events.catalogue import CHUONG
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.bao_cao_cuoi_ngay_service import BaoCaoCuoiNgayService
+from clinicai.services.kiem_ke import lan
+from clinicai.services.kiem_ke.bao_cao import kiem_trong_khoang
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
+from tests.kiem_ca_cu import mo_phieu_cu
 from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
@@ -63,7 +66,7 @@ def _hom_nay() -> str:
 
 
 async def _mo(co: Co, loai: str = "CUOI", ca: str = "TOI") -> dict[str, Any]:
-    return await kk.mo_phieu(
+    return await mo_phieu_cu(
         co.q.pool, identity=co.ds, ngay=_hom_nay(), ca=ca, loai=loai
     )
 
@@ -131,39 +134,6 @@ async def test_hai_nguoi_mo_cung_ca_chi_mot_phieu(co: Co) -> None:
             " WHERE id = $1::uuid",
             a["id"],
         )
-
-
-async def test_dot_xuat_mo_nhieu_phieu(co: Co) -> None:
-    a = await _mo(co, "DOT_XUAT", "SANG")
-    b = await _mo(co, "DOT_XUAT", "SANG")
-    assert a["id"] != b["id"]
-
-
-async def test_mo_phieu_rac_thi_422_khong_ghi(co: Co) -> None:
-    hn = _hom_nay()
-    rac = [
-        ("không phải ngày", "SANG", "DAU"),
-        ("", "SANG", "DAU"),
-        (None, "SANG", "DAU"),
-        ("2001-01-01", "SANG", "DAU"),
-        ("2999-01-01", "SANG", "DAU"),
-        (hn, "KHUYA", "DAU"),
-        (hn, None, "DAU"),
-        (hn, "SANG", "NHAM"),
-        (hn, "SANG", None),
-    ]
-    truoc = await co.q.pool.fetchval(
-        "SELECT count(*) FROM kiem_ke_ca WHERE location_id = $1::uuid", co.loc
-    )
-    for ngay, ca, loai in rac:
-        with pytest.raises(ValidationError):
-            await kk.mo_phieu(co.q.pool, identity=co.ds, ngay=ngay, ca=ca, loai=loai)
-    assert (
-        await co.q.pool.fetchval(
-            "SELECT count(*) FROM kiem_ke_ca WHERE location_id = $1::uuid", co.loc
-        )
-        == truoc
-    )
 
 
 # ── Số đếm ───────────────────────────────────────────────────────────────
@@ -369,25 +339,6 @@ async def test_giao_chua_gan_lo_tach_khoi_lech_gan_sau_khong_tru_hai_lan(
     assert await _ton(co, drug) == D(6)  # gán xong sổ = kệ, không trừ hai lần
 
 
-# ── Dùng số cuối ca trước làm đầu ca ─────────────────────────────────────
-
-
-async def test_dung_so_cuoi_ca_truoc(co: Co) -> None:
-    drug, _ = await _thuoc_co_ton(co, 10)
-    cuoi = await _mo(co, "CUOI", "SANG")
-    await _dem(co, cuoi["id"], **{drug: 10})
-    await _chot(co, cuoi["id"])
-    dau = await _mo(co, "DAU", "CHIEU")
-    kq = await kk.dung_so_cuoi_ca_truoc(co.q.pool, identity=co.ds, phieu_id=dau["id"])
-    assert kq["dung_so_ca_truoc"] is True
-    assert [x["dem"] for x in kq["dong"]] == [D(10)]
-    with pytest.raises(ConflictError):  # không phải phiếu đầu ca
-        await kk.dung_so_cuoi_ca_truoc(co.q.pool, identity=co.ds, phieu_id=cuoi["id"])
-    sang = await _mo(co, "DAU", "SANG")  # trước phiếu cuối ca SÁNG nên không có gì
-    with pytest.raises(ConflictError):
-        await kk.dung_so_cuoi_ca_truoc(co.q.pool, identity=co.ds, phieu_id=sang["id"])
-
-
 # ── Chốt ghi sổ ngay, hoàn tác được ───────────────────────────────────────
 
 
@@ -490,20 +441,6 @@ async def test_hoan_tac_khong_duoc_khi_phan_da_cong_them_bi_xuat_het(co: Co) -> 
 # ── Nhắc, danh sách ──────────────────────────────────────────────────────
 
 
-async def test_nhac_thieu_kiem_khong_chan_ban(co: Co) -> None:
-    n = await kk.nhac_thieu_kiem(co.q.pool, identity=co.ds, ngay=_hom_nay(), ca="CHIEU")
-    assert n["thieu_dau_ca"] is True and n["thieu_cuoi_ca_truoc"] is True
-    rac = await kk.nhac_thieu_kiem(co.q.pool, identity=co.ds, ngay="rác", ca="rác")
-    assert rac["ca"] in ("SANG", "CHIEU", "TOI")  # không ném
-    drug, _ = await _thuoc_co_ton(co)
-    for loai, ca in (("DAU", "CHIEU"), ("CUOI", "SANG")):
-        p = await _mo(co, loai, ca)
-        await _dem(co, p["id"], **{drug: 10})
-        await _chot(co, p["id"])
-    n = await kk.nhac_thieu_kiem(co.q.pool, identity=co.ds, ngay=_hom_nay(), ca="CHIEU")
-    assert n["thieu_dau_ca"] is False and n["thieu_cuoi_ca_truoc"] is False
-
-
 async def test_danh_sach_dem_dong_va_lech(co: Co) -> None:
     drug, _ = await _thuoc_co_ton(co)
     p = await _mo(co)
@@ -571,7 +508,7 @@ async def test_bao_cao_hang_hoa_them_khoi_kho_khong_doi_so_tien(
     await PharmacyService(q.pool).cap_phat(
         identity=ds, prescription_id=rx, drug_batch_id=lo, so_luong=4
     )
-    p = await kk.mo_phieu(q.pool, identity=ds, ngay=_hom_nay(), ca="TOI", loai="CUOI")
+    p = await mo_phieu_cu(q.pool, identity=ds, ngay=_hom_nay(), ca="TOI", loai="CUOI")
     await kk.luu_dem(
         q.pool,
         identity=ds,
@@ -722,7 +659,7 @@ async def test_bam_ngau_nhien_kiem_ke_ca_40_luot_10_buoc(co: Co, seed: int) -> N
                             ly_do="Mô phỏng",
                         )
                 elif lenh == "mo_dem":
-                    p = await kk.mo_phieu(
+                    p = await mo_phieu_cu(
                         pool,
                         identity=co.ds,
                         ngay=_hom_nay(),
@@ -790,19 +727,18 @@ async def test_sua_so_dem_giu_snapshot_va_bao_cao_chi_ban_da_chot(co: Co) -> Non
     await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=p["id"])
     goc = await kk.doc_phieu(co.q.pool, identity=co.ds, phieu_id=p["id"])
     with pytest.raises(ValidationError, match="lý do"):
-        await kk.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do=" ")
-    ban_sua = await kk.sua_so_dem(
+        await lan.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do=" ")
+    ban_sua = await lan.sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Đếm nhầm"
     )
     assert ban_sua["phieu_truoc_id"] == p["id"] and ban_sua["phien_ban"] == 2
     assert (
-        await kk.sua_so_dem(
+        await lan.sua_so_dem(
             co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Gọi lại"
         )
     )["id"] == ban_sua["id"]
-    assert (await _mo(co))["id"] == ban_sua["id"]
     async with co.q.pool.acquire() as conn:
-        k = await kk.kiem_trong_khoang(
+        k = await kiem_trong_khoang(
             conn,
             clinic_id=co.ds.clinic_id,
             location_id=co.loc,
@@ -821,7 +757,7 @@ async def test_sua_so_dem_giu_snapshot_va_bao_cao_chi_ban_da_chot(co: Co) -> Non
         "dong"
     ] == goc["dong"]
     async with co.q.pool.acquire() as conn:
-        k = await kk.kiem_trong_khoang(
+        k = await kiem_trong_khoang(
             conn,
             clinic_id=co.ds.clinic_id,
             location_id=co.loc,
@@ -842,11 +778,11 @@ async def test_sua_so_dem_bat_hoan_tac_va_khong_tru_hai_lan(co: Co) -> None:
     await _chot(co, p["id"])
     assert await _ton(co, drug) == D(8)
     with pytest.raises(ConflictError, match="Hoàn tác"):
-        await kk.sua_so_dem(
+        await lan.sua_so_dem(
             co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Đếm nhầm"
         )
     await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=p["id"])
-    ban_sua = await kk.sua_so_dem(
+    ban_sua = await lan.sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Đếm lại"
     )
     await _dem(co, ban_sua["id"], **{drug: 9})
@@ -865,13 +801,13 @@ async def test_sua_so_dem_chan_thuoc_moi_va_khac_co_so(co: Co) -> None:
     from dataclasses import replace
 
     with pytest.raises(NotFoundError):
-        await kk.sua_so_dem(
+        await lan.sua_so_dem(
             co.q.pool,
             identity=replace(co.ds, location_id=str(uuid.uuid4())),
             phieu_id=p["id"],
             ly_do="Khác cơ sở",
         )
-    sua = await kk.sua_so_dem(
+    sua = await lan.sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Đếm nhầm"
     )
     drug2, _lo2 = await _thuoc_co_ton(co)
@@ -887,7 +823,7 @@ async def test_sua_so_dem_dong_thoi_chi_mot_ban(co: Co) -> None:
     await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=p["id"])
     a, b = await asyncio.gather(
         *(
-            kk.sua_so_dem(
+            lan.sua_so_dem(
                 co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Nhập nhầm"
             )
             for _ in range(2)
@@ -901,14 +837,13 @@ async def test_migration_dinh_chinh_chay_lai_khong_mat_du_lieu(co: Co) -> None:
     p = await _mo(co)
     await _dem(co, p["id"], **{drug: 10})
     await _chot(co, p["id"])
-    sua = await kk.sua_so_dem(
+    sua = await lan.sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Thử migration"
     )
-    migration = (
-        Path(__file__).resolve().parents[3]
-        / "supabase/migrations/20261018120000_kiem_ke_ca_dinh_chinh.sql"
-    )
-    await co.q.pool.execute(migration.read_text())
+    # Bản cũ viết đè hàm phiên bản; chạy lại bản MỚI sau nó, kẻo tệp sau cùng DB đỏ.
+    thu_muc = Path(__file__).resolve().parents[3] / "supabase/migrations"
+    for ten in ("20261018120000_kiem_ke_ca_dinh_chinh", "20261208100000_kiem_ke_gop"):
+        await co.q.pool.execute((thu_muc / f"{ten}.sql").read_text())
     assert (await kk.doc_phieu(co.q.pool, identity=co.ds, phieu_id=sua["id"]))[
         "phien_ban"
     ] == 2
