@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 
 import StatCard, { StatRow } from "@/components/ui/StatCard";
 import ThanhNgay from "@/components/ui/ThanhNgay";
-import { congNgay, ngayNgan, type Khoang } from "@/lib/thanh-ngay";
+import { KHOANG_TOI_DA_NGAY, congNgay, ngayNgan, type Khoang } from "@/lib/thanh-ngay";
 import { homNayVn } from "@/lib/validation";
 import { TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
 import { soKho } from "./gui-kho";
@@ -33,7 +33,8 @@ interface DongLo {
 interface Bang {
   ma: MaBang;
   ten: string;
-  cot: { ma: MaSo; nhan: string }[];
+  /** Cột đã sắp sẵn ở máy chủ (cột "Khác" chỉ có khi bảng có dòng khác 0). */
+  cot: { ma: MaSo; nhan: string; goi_y: string | null }[];
   co_khac: boolean;
   dong: DongLo[];
 }
@@ -43,10 +44,6 @@ interface KetQua {
   den: string;
   bang: Bang[];
 }
-
-const NHAN_KHAC = "Khác";
-const GIAI_THICH_KHAC =
-  "Điều chỉnh, huỷ, khách trả, nhập thẳng vào quầy — để Đầu + vào − ra + Khác = Cuối";
 
 const ngayHan = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("vi-VN") : "—");
 
@@ -89,11 +86,7 @@ export default function BaoCaoTongHop({ onXemThe }: { onXemThe: (id: string) => 
   }, [hoi]);
 
   const bang = kq?.bang.find((b) => b.ma === chon) ?? null;
-  const cot = bang
-    ? bang.co_khac
-      ? [...bang.cot.slice(0, -1), { ma: "khac" as const, nhan: NHAN_KHAC }, ...bang.cot.slice(-1)]
-      : bang.cot
-    : [];
+  const cot = bang?.cot ?? [];
   const dong = bang?.dong ?? [];
 
   return (
@@ -104,8 +97,8 @@ export default function BaoCaoTongHop({ onXemThe }: { onXemThe: (id: string) => 
         homNay={homNay}
         soNgaySau={0}
         dangTai={dangTai}
-        // "Tất cả" = một năm gần nhất (máy chủ cắt khoảng dài hơn 366 ngày).
-        onChon={(k) => setKhoang(k ?? { tu: congNgay(homNay, -365), den: homNay })}
+        // "Tất cả" = khoảng dài nhất máy chủ nhận (dài hơn máy chủ cũng tự cắt).
+        onChon={(k) => setKhoang(k ?? { tu: congNgay(homNay, 1 - KHOANG_TOI_DA_NGAY), den: homNay })}
       />
       <StatRow>
         {(kq?.bang ?? []).map((b) => (
@@ -138,7 +131,7 @@ export default function BaoCaoTongHop({ onXemThe }: { onXemThe: (id: string) => 
             </tr>
             <tr>
               {cot.map((c) => (
-                <th key={c.ma} title={c.ma === "khac" ? GIAI_THICH_KHAC : undefined} className="px-3 py-2 text-right">
+                <th key={c.ma} title={c.goi_y ?? undefined} className="px-3 py-2 text-right">
                   {c.nhan}
                 </th>
               ))}

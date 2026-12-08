@@ -27,6 +27,7 @@ import asyncpg
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services.kho_thuoc_service import LOAI_VAT_LY, dau_ngay_vn, khoang_xnt
+from clinicai.services.thuoc.so_kho_theo_lo import SO_THEO_LO
 
 #: Cột số của mỗi bảng, theo thứ tự hiện trên màn (mã → nhãn).
 COT_BANG: dict[str, tuple[tuple[str, str], ...]] = {
@@ -45,6 +46,9 @@ COT_BANG: dict[str, tuple[tuple[str, str], ...]] = {
     ),
 }
 TEN_BANG = {"kho": "Kho", "quay": "Quầy", "tong": "Tổng"}
+GOI_Y_KHAC = (
+    "Điều chỉnh, huỷ, khách trả, nhập thẳng vào quầy — để Đầu + vào − ra + Khác = Cuối"
+)
 
 _SO = ("dau", "nhap", "xuat", "khac", "cuoi")
 
@@ -60,13 +64,13 @@ def _dong_theo_noi(r: Mapping[str, Any], bang: str) -> dict[str, Decimal]:
     huỷ + khách trả (+ nhập thẳng quầy) vì mọi loại sổ vật lý đã nằm trong năm nhóm.
     """
     dau, cuoi = _so_le(r["ton_dau"]), _so_le(r["ton_cuoi"])
-    chuyen = _so_le(r["chuyen"])
+    chuyen = _so_le(r["so_chuyen"])
     if bang == "kho":
-        nhap, xuat = _so_le(r["nhan"]), -chuyen
+        nhap, xuat = _so_le(r["so_nhap"]), -chuyen
     elif bang == "quay":
-        nhap, xuat = chuyen, _so_le(r["ban"])
+        nhap, xuat = chuyen, _so_le(r["so_xuat"])
     else:  # tong — chuyển nội bộ không phải nhập / xuất
-        nhap, xuat = _so_le(r["nhan"]), _so_le(r["ban"])
+        nhap, xuat = _so_le(r["so_nhap"]), _so_le(r["so_xuat"])
     return {
         "dau": dau,
         "nhap": nhap,
@@ -79,10 +83,11 @@ def _dong_theo_noi(r: Mapping[str, Any], bang: str) -> dict[str, Decimal]:
 def ba_bang(hang_lo: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Hàng lô (mỗi `drug_batch` một hàng, có `noi_chua`) → ba bảng. Thuần.
 
-    Bảng Tổng gộp hai hàng KHO / QUẦY cùng thuốc + số lô + đơn vị. Dòng mà cả năm
-    con số đều 0 thì bỏ (lô không tồn, không phát sinh trong khoảng xem).
+    Bảng Tổng gộp hai hàng KHO / QUẦY cùng thuốc + số lô + hạn + đơn vị (hai hàng của
+    một lô luôn cùng hạn; khoá có hạn để hai lô số lô rỗng khác hạn không dồn một dòng).
+    Dòng mà cả năm con số đều 0 thì bỏ (lô không tồn, không phát sinh trong khoảng).
     """
-    ra: dict[str, dict[tuple[str, str, str], dict[str, Any]]] = {
+    ra: dict[str, dict[tuple[str, ...], dict[str, Any]]] = {
         "kho": {},
         "quay": {},
         "tong": {},
@@ -90,7 +95,8 @@ def ba_bang(hang_lo: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, An
     for r in hang_lo:
         noi = "kho" if r["noi_chua"] == "KHO" else "quay"
         don_vi = (r["don_vi"] or "").strip().lower()
-        khoa = (str(r["drug_catalog_id"]), r["so_lo"] or "", don_vi)
+        han = str(r["han_dung"] or "")
+        khoa = (str(r["drug_catalog_id"]), r["so_lo"] or "", han, don_vi)
         for bang in (noi, "tong"):
             so = _dong_theo_noi(r, bang)
             dong = ra[bang].get(khoa)
@@ -128,29 +134,14 @@ async def bao_cao_tong_hop(
     a, b = khoang_xnt(tu, den, hom_nay_vn())
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            """
-            WITH so AS (
-                SELECT t.drug_batch_id,
-                       sum(t.quantity) AS tu_dau,
-                       sum(t.quantity) FILTER (WHERE t.performed_at >= $3) AS tu_cuoi,
-                       sum(t.quantity) FILTER (WHERE t.performed_at < $3
-                           AND t.txn_type = 'RECEIVE') AS nhan,
-                       sum(t.quantity) FILTER (WHERE t.performed_at < $3
-                           AND t.txn_type IN ('CHUYEN_RA', 'CHUYEN_VAO')) AS chuyen,
-                       sum(-t.quantity) FILTER (WHERE t.performed_at < $3
-                           AND t.txn_type IN ('DISPENSE', 'DISPENSE_REVERSAL')) AS ban
-                  FROM public.inventory_txn t
-                 WHERE t.clinic_id = $1::uuid
-                   AND t.performed_at >= $2
-                   AND t.txn_type = ANY($4::text[])
-                 GROUP BY t.drug_batch_id
-            )
+            f"""
+            WITH {SO_THEO_LO}
             SELECT b.drug_catalog_id::text, c.name_raw AS ten, b.noi_chua,
                    b.batch_code AS so_lo, b.expiry_date AS han_dung, b.unit AS don_vi,
                    b.quantity_on_hand - coalesce(so.tu_dau, 0) AS ton_dau,
                    b.quantity_on_hand - coalesce(so.tu_cuoi, 0) AS ton_cuoi,
-                   coalesce(so.nhan, 0) AS nhan, coalesce(so.chuyen, 0) AS chuyen,
-                   coalesce(so.ban, 0) AS ban
+                   coalesce(so.nhap, 0) AS so_nhap, coalesce(so.xuat, 0) AS so_xuat,
+                   coalesce(so.chuyen, 0) AS so_chuyen
               FROM public.drug_batch b
               JOIN public.drug_catalog c
                 ON c.id = b.drug_catalog_id AND c.clinic_id = b.clinic_id
@@ -163,18 +154,24 @@ async def bao_cao_tong_hop(
             list(LOAI_VAT_LY),
             identity.location_id,
         )
-    bang = ba_bang(rows)
     return {
         "tu": a.isoformat(),
         "den": b.isoformat(),
-        "bang": [
-            {
-                "ma": ma,
-                "ten": TEN_BANG[ma],
-                "cot": [{"ma": k, "nhan": n} for k, n in COT_BANG[ma]],
-                "co_khac": any(d["khac"] != 0 for d in dong),
-                "dong": dong,
-            }
-            for ma, dong in bang.items()
-        ],
+        "bang": [_bang_ra(ma, dong) for ma, dong in ba_bang(rows).items()],
+    }
+
+
+def _bang_ra(ma: str, dong: list[dict[str, Any]]) -> dict[str, Any]:
+    """Một bảng gửi màn: cột đã sắp sẵn — "Khác" chen trước "Cuối" chỉ khi bảng có
+    dòng khác 0, để màn chỉ vẽ."""
+    co_khac = any(d["khac"] != 0 for d in dong)
+    cot = [{"ma": k, "nhan": n, "goi_y": None} for k, n in COT_BANG[ma]]
+    if co_khac:
+        cot.insert(-1, {"ma": "khac", "nhan": "Khác", "goi_y": GOI_Y_KHAC})
+    return {
+        "ma": ma,
+        "ten": TEN_BANG[ma],
+        "cot": cot,
+        "co_khac": co_khac,
+        "dong": dong,
     }

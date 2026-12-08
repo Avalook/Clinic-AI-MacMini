@@ -19,9 +19,9 @@ def _hang(noi: str, lo: str = "L1", **so: Any) -> dict[str, Any]:
         "don_vi": "viên",
         "ton_dau": Decimal(0),
         "ton_cuoi": Decimal(0),
-        "nhan": Decimal(0),
-        "chuyen": Decimal(0),
-        "ban": Decimal(0),
+        "so_nhap": Decimal(0),
+        "so_chuyen": Decimal(0),
+        "so_xuat": Decimal(0),
     } | {k: Decimal(v) for k, v in so.items()}
 
 
@@ -37,8 +37,8 @@ def test_nhap_kho_chuyen_quay_ban_chia_dung_ba_bang() -> None:
     # Quầy: đầu 2, nhận 8, bán 3 → cuối 7.
     kq = ba_bang(
         [
-            _hang("KHO", ton_dau=5, nhan=20, chuyen=-8, ton_cuoi=17),
-            _hang("QUAY", ton_dau=2, chuyen=8, ban=3, ton_cuoi=7),
+            _hang("KHO", ton_dau=5, so_nhap=20, so_chuyen=-8, ton_cuoi=17),
+            _hang("QUAY", ton_dau=2, so_chuyen=8, so_xuat=3, ton_cuoi=7),
         ]
     )
     assert [_so(d) for d in kq["kho"]] == [(5, 20, 8, 0, 17)]
@@ -49,7 +49,7 @@ def test_nhap_kho_chuyen_quay_ban_chia_dung_ba_bang() -> None:
 
 def test_dieu_chinh_huy_khach_tra_vao_cot_khac_de_dong_luon_khop() -> None:
     # Quầy: đầu 10, bán 4, huỷ 1, khách trả 2 → cuối 7; "khác" = −1 + 2 = 1.
-    kq = ba_bang([_hang("QUAY", ton_dau=10, ban=4, ton_cuoi=7)])
+    kq = ba_bang([_hang("QUAY", ton_dau=10, so_xuat=4, ton_cuoi=7)])
     (d,) = kq["quay"]
     assert _so(d) == (10, 0, 4, 1, 7)
     assert d["dau"] + d["nhap"] - d["xuat"] + d["khac"] == d["cuoi"]

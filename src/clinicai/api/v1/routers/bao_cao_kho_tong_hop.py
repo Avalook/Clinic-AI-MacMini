@@ -23,6 +23,8 @@ _DOC = cua_quyen("pharmacy.view", "pharmacy.dispense")
 class CotBang(BaseModel):
     ma: str
     nhan: str
+    #: Chữ giải thích khi rê chuột vào tiêu đề cột (cột "Khác").
+    goi_y: str | None = None
 
 
 class DongLo(BaseModel):

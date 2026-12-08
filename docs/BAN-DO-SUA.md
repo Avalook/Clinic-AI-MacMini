@@ -156,8 +156,9 @@ FT: `D/tests/kiem-ke-ca-boundary.test.mts`.
 **Báo cáo tổng hợp kho thuốc: ba bảng Kho / Quầy / Tổng theo lô (Tuyền 08/12/2026)** — nút thứ ba ở `/pharmacy/inventory`
 (`?tab=tong-hop`), `D/pharmacy/inventory/BaoCaoTongHop.tsx` (ThanhNgay + 3 StatCard) → `/api/pharmacy/bao-cao-tong-hop` →
 `api/v1/routers/bao_cao_kho_tong_hop.py` → `S/thuoc/bao_cao_tong_hop.py` (`bao_cao_tong_hop` đọc sổ theo hàng lô, `ba_bang`
-thuần chia bảng; nhãn cột ở `COT_BANG`). Cùng nguồn sổ với XNT (`LOAI_VAT_LY`, `khoang_xnt`). Điều chỉnh / huỷ / khách trả /
-nhập thẳng quầy vào cột "Khác" để dòng luôn khớp. Test: `T/unit/test_bao_cao_kho_tong_hop.py`,
+thuần chia bảng; nhãn cột + cột "Khác" ở `COT_BANG` / `_bang_ra`). **Sổ cộng theo lô là MỘT CTE `S/thuoc/so_kho_theo_lo.py`
+`SO_THEO_LO`, dùng chung với Báo cáo kho (`kho_thuoc_service.xuat_nhap_ton`)** — đổi cách tính nhập / xuất / tồn thì sửa ở đó,
+test DB đối chiếu hai báo cáo. Điều chỉnh / huỷ / khách trả / nhập thẳng quầy vào cột "Khác" để dòng luôn khớp. Test: `T/unit/test_bao_cao_kho_tong_hop.py`,
 `T/services/test_bao_cao_kho_tong_hop_db.py`.
 
 **Lệch kiểm kê ở Báo cáo kho + quản lý sửa số sau cùng (31/10)** — khối dưới bảng XNT `D/pharmacy/inventory/LechKiemKe.tsx` →

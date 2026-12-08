@@ -61,7 +61,7 @@
     "src/clinicai/services/hoa_don_projection.py": 916,
     "src/clinicai/services/hoan_tac_service.py": 1319,
     "src/clinicai/services/hoan_tien_service.py": 679,
-    "src/clinicai/services/kho_thuoc_service.py": 1484,
+    "src/clinicai/services/kho_thuoc_service.py": 1464,
     "src/clinicai/services/kiem_ke_ca_service.py": 1803,
     "src/clinicai/services/lam_them_tai_quay_service.py": 966,
     "src/clinicai/services/lam_truoc_thu_sau.py": 628,
