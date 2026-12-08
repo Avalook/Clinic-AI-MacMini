@@ -26,6 +26,9 @@ tay không bị trừ hai lần; lần thu đã hoàn tác (VOIDED) / chờ xác
     docker exec <api> python /tmp/bu.py --hoan-tac=/tmp/bu-tru-kho-1611.jsonl
 
 `--den` mặc định = bây giờ. `--chi-luot=<id,id>` chỉ dùng trong test.
+
+Từ 08/12/2026 hàm giao CHỈ lấy lô QUẦY (Tuyền bỏ luật "quầy thiếu thì lấy ở kho"):
+chạy lại script này thì phần quầy thiếu bị từ chối, không trừ kho.
 """
 
 from __future__ import annotations

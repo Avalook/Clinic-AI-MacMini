@@ -83,5 +83,7 @@ bấm thật ở cỡ 375 và 1280, rồi lên staging cho người thật bấm
   58 gói.
 - Sau khi bật, kho phải **bấm chuyển kho → quầy** đều đặn. Từ 21/11 tới nay không có phiếu nào;
   máy vẫn tự lấy từ kho nên không chặn nhầm, nhưng kiểm đầu ca sẽ lệch.
+  **Đã đổi 08/12/2026 (Tuyền):** máy KHÔNG còn tự lấy từ kho — quầy thiếu thì dòng
+  khoá, câu báo "kho còn N, chuyển kho → quầy" (nhánh `claude/chi-ban-tu-quay`).
 
 Ước lượng: PR 1 khoảng 1 ngày làm và test, PR 2 khoảng nửa ngày, cộng thêm thời gian staging.

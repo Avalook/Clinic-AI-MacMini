@@ -1,10 +1,11 @@
 """scripts/bu-tru-kho-thu-chieu.py — bù trừ kho cho lần thu trước khi có tự giao.
 
-Cơ sở đã tách kho: quầy 4, kho 10; khách mua 8, thu lúc CHƯA có tự giao (công tắc
-tắt) → kho chưa trừ. Script (công tắc bật, như prod sau #641):
-* thử khô: chạy rồi cuộn lại — in đúng 4 ở quầy + 4 ở kho, DB không đổi;
+Cơ sở đã tách kho: quầy 8, kho 6; khách mua 8, thu lúc CHƯA có tự giao (công tắc
+tắt) → kho chưa trừ. Script (công tắc bật, như prod sau #641; từ 08/12 hàm giao chỉ
+lấy lô QUẦY):
+* thử khô: chạy rồi cuộn lại — in đúng 8 ở quầy, không dòng KHO, DB không đổi;
 * làm thật: quầy 0, kho 6, dòng đã giao 8; chạy lại không có lần thu nào nữa;
-* hoàn tác: quầy 4, kho 10, dòng về chưa giao.
+* hoàn tác: quầy 8, kho 6, dòng về chưa giao.
 """
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ async def test_bu_tru_quay_roi_kho_thu_kho_va_hoan_tac(
         sid,
     )
     thuoc, kho = await _san_kho(co, 14)
-    quay = _id_dich(await _chuyen(co, kho, 4))
+    quay = _id_dich(await _chuyen(co, kho, 8))
     rx = await _rx(co, thuoc, 8)
     tu = (datetime.now(CLINIC_TZ) - timedelta(minutes=5)).isoformat()
 
@@ -75,14 +76,14 @@ async def test_bu_tru_quay_roi_kho_thu_kho_va_hoan_tac(
     kq = await _thu(co.q)
     assert kq["status"] == "PAID"
     assert await _da_giao(co.q, rx) == 0
-    assert await _ton_lo(co, quay, kho) == [4, 10]
+    assert await _ton_lo(co, quay, kho) == [8, 6]
 
     chi = f"--chi-luot={co.q.visit_id}"
     ra = _chay(chi, f"--tu={tu}")
     assert "THỬ KHÔ" in ra and "lần thu còn dòng chưa giao: 1" in ra, ra
-    assert "· QUAY lô " in ra and "· KHO lô " in ra and "lô DEMO*: 0" in ra, ra
-    assert ": 4\n" in ra, ra
-    assert await _ton_lo(co, quay, kho) == [4, 10]  # cuộn lại sạch
+    assert "· QUAY lô " in ra and "· KHO lô " not in ra and "lô DEMO*: 0" in ra, ra
+    assert ": 8\n" in ra, ra
+    assert await _ton_lo(co, quay, kho) == [8, 6]  # cuộn lại sạch
     assert await _da_giao(co.q, rx) == 0
 
     tep = tmp_path / "bu.jsonl"
@@ -93,5 +94,5 @@ async def test_bu_tru_quay_roi_kho_thu_kho_va_hoan_tac(
     assert "lần thu còn dòng chưa giao: 0" in _chay(chi, f"--tu={tu}")
 
     assert "đã hoàn tác 1 lần thu" in _chay(f"--hoan-tac={tep}")
-    assert await _ton_lo(co, quay, kho) == [4, 10]
+    assert await _ton_lo(co, quay, kho) == [8, 6]
     assert await _da_giao(co.q, rx) == 0

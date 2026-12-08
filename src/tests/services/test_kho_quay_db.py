@@ -8,8 +8,8 @@ Bất biến (bấm ngẫu nhiên 40 hạt × 10 bước, lệnh thật):
   (1) tồn MỖI HÀNG (lô × nơi chứa) = cộng dồn sổ vật lý của hàng ấy, ≥ 0;
   (2) chỉ CHUYỂN thì tổng KHO + QUẦY của thuốc không đổi;
   (3) tổng mọi hàng của thuốc = tồn "cơ sở cũ" = cộng dồn sổ KHÔNG tính chuyển;
-  (4) KHO không bao giờ bán; DISPENSE ở KHO chỉ khi quầy không đủ (dấu "lấy từ
-      kho", 16/11/2026) hoặc đối chiếu khớp đúng dòng chờ gán lô;
+  (4) KHO không bao giờ bán, không bao giờ giao (08/12/2026) — DISPENSE ở KHO
+      chỉ khi đối chiếu khớp đúng dòng chờ gán lô (nợ cũ);
   (5) hai hàng cùng số lô là CÙNG lô: cùng thuốc, hạn, đơn vị, mã tem.
 """
 
