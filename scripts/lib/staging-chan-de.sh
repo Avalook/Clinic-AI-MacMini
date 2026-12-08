@@ -17,7 +17,7 @@
 # không chứa bản đang chạy. Đứng trong checkout staging (có remote origin).
 kiem_khong_de_staging() {
     local nhat_ky="$1" sha_moi="$2" ref="$3"
-    local dong luc nguon cot3 cot4 ma cu goi_y nhanh_gop
+    local dong luc nguon cot3 cot4 ma cu="" goi_y nhanh_gop
     dong="$( { grep -v -e '^#' -e '^[[:space:]]*$' "$nhat_ky" 2>/dev/null || true; } | tail -1)"
     if [ -z "$dong" ]; then
         xong "chưa có nhật ký deploy staging ($nhat_ky) — lần đầu, không có gì để đè"
@@ -26,17 +26,15 @@ kiem_khong_de_staging() {
     IFS=$'\t' read -r luc nguon cot3 cot4 <<<"$dong"
     ma="${cot4:-${cot3%% *}}"
 
-    cu=""
     if [ -z "$ma" ]; then
         canh "dòng cuối $nhat_ky không đọc được SHA: «$dong»"
-        ma="(không rõ)"
     else
         cu="$(git rev-parse -q --verify "${ma}^{commit}" 2>/dev/null || true)"
-    fi
-    if [ -z "$cu" ] && [ "$ma" != "(không rõ)" ]; then
-        # Checkout staging có thể đã mất commit đó (gc) — xin lại origin theo SHA.
-        git fetch -q origin "$ma" 2>/dev/null || true
-        cu="$(git rev-parse -q --verify "${ma}^{commit}" 2>/dev/null || true)"
+        if [ -z "$cu" ]; then
+            # Checkout staging có thể đã mất commit đó (gc) — xin lại origin theo SHA.
+            git fetch -q origin "$ma" 2>/dev/null || true
+            cu="$(git rev-parse -q --verify "${ma}^{commit}" 2>/dev/null || true)"
+        fi
     fi
 
     if [ -n "$cu" ] && git merge-base --is-ancestor "$cu" "$sha_moi"; then
@@ -56,19 +54,21 @@ kiem_khong_de_staging() {
         return 0
     fi
 
+    if [ -z "$cu" ]; then  # không biết commit đang chạy → không in lệnh gộp (sẽ không chạy được)
+        canh "không kiểm được: SHA «${ma:-trống}» ở dòng cuối $nhat_ky không có trong repo, kể cả origin."
+        canh "Xem nhật ký, xác định bản đang chạy ($nguon, lúc $luc) rồi gộp; cố ý đè: STAGING_CHO_DE=1."
+        dung "không kiểm được bản staging đang chạy — không deploy."
+    fi
     case "$ref" in
         ''|*[!0-9]*) goi_y="git merge --no-ff origin/$ref" ;;
         *)           goi_y="git fetch origin pull/$ref/head && git merge --no-ff FETCH_HEAD" ;;
     esac
     nhanh_gop="gop-staging-$(date '+%d%m-%H%M')"
-    if [ -z "$cu" ]; then
-        canh "không kiểm được: SHA đang chạy $ma (dòng cuối $nhat_ky) không có trong repo, kể cả origin."
-    fi
-    canh "Staging đang chạy: $nguon @ ${ma:0:8} (deploy lúc $luc)."
+    canh "Staging đang chạy: $nguon @ ${cu:0:8} (deploy lúc $luc)."
     canh "Ref mới $ref @ ${sha_moi:0:8} KHÔNG chứa bản đó → lên là MẤT tính năng đang thử."
     canh "Gộp trên máy dev rồi deploy nhánh gộp:"
     canh "    git fetch origin"
-    canh "    git checkout -b $nhanh_gop $ma"
+    canh "    git checkout -b $nhanh_gop $cu"
     canh "    $goi_y"
     canh "    git push -u origin $nhanh_gop"
     canh "Cố ý bỏ bản đang chạy: thêm STAGING_CHO_DE=1 trước lệnh (ghi vào nhật ký)."

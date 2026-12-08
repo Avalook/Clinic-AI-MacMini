@@ -95,11 +95,16 @@ printf '%s\t%s\t%s\t%s\n' "2026-12-08 09:00:00" "nhánh/tag mat" "deadbeef X" \
     "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" > "$NK"
 chan "$NK" "$D" co-chua
 co "không kiểm được"
+khong_lenh_gop() {
+    if grep -Fq "git checkout -b" "$OUT"; then cat "$OUT" >&2; fail "in lệnh gộp khi không biết SHA"; fi
+}
+khong_lenh_gop
 
 # 9b. Dòng nhật ký hỏng (thiếu cột SHA) → chặn, nói rõ dòng nào không đọc được.
 printf '%s\t%s\n' "2026-12-08 09:00:00" "nhánh/tag hong" > "$NK"
 chan "$NK" "$D" co-chua
 co "không đọc được SHA"
+khong_lenh_gop
 
 # 10. deploy-staging.sh phải GỌI chốt trước khi checkout, và ghi SHA đủ vào nhật ký.
 DS="$ROOT/scripts/deploy-staging.sh"
