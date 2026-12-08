@@ -4,7 +4,6 @@
 // có phiếu thuốc và phiếu dịch vụ là kiểu hoá đơn thôi, còn kết quả các thứ
 // phải là cỡ A4"). Một trang cho cả thu tiền DỊCH VỤ lẫn tiền THUỐC (`kind`),
 // và phiếu hoàn. Phiếu khám, kết quả dùng `KieuInA4`.
-//
 // PHIẾU HƯỚNG DẪN (`loai=huong_dan`, 30/09/2026): làm trước thu sau — `id` là mã LƯỢT.
 
 import { useEffect, useState } from "react";

@@ -1,12 +1,10 @@
 "use client";
 
-// Quầy thu tiền thuốc CHỈNH ĐƠN BÁN trước khi thu. Mọi luật ở máy chủ
-// (`quay_thuoc_service`): thuốc bác sĩ kê tích / bỏ tick / đặt số lượng tuỳ ý — cách
-// dùng là quyết định chuyên môn nên chỉ xem; thuốc quầy thêm sửa được số lượng, cách
-// dùng, lưu ý. Không xoá dòng nào — "bỏ" là bỏ tick, tích lại được. "Lấy thêm thuốc"
-// dùng lại ĐÚNG ô kê đơn của bác sĩ (`DonThuocPhieu`). Bác sĩ quên số lượng thì dòng
-// TÔ NỔI, quầy gõ số là xong — không chờ bác sĩ. Dòng chặn thu (chưa giá, chưa gắn
-// thuốc kho) gỡ ở `GoDongLech`.
+// Quầy thu tiền thuốc CHỈNH ĐƠN BÁN trước khi thu. Mọi luật ở máy chủ (`quay_thuoc_service`):
+// thuốc bác sĩ kê tích / bỏ tick / đặt số lượng tuỳ ý — cách dùng là quyết định chuyên môn
+// nên chỉ xem; thuốc quầy thêm sửa được số lượng, cách dùng, lưu ý. Không xoá dòng — "bỏ"
+// là bỏ tick. "Lấy thêm thuốc" dùng lại ĐÚNG ô kê đơn của bác sĩ (`DonThuocPhieu`). Bác sĩ
+// quên số lượng thì dòng TÔ NỔI, quầy gõ số là xong. Dòng chặn thu gỡ ở `GoDongLech`.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
@@ -341,9 +339,7 @@ export default function ChinhDonQuay({
                     ariaLabel={`Đơn vị ${d.ten}`}
                   />
                 </div>
-                {d.nguon === "BAC_SI" && d.so_ke && !d.so_luong_do_thu_ngan ? (
-                  <span className="text-meta text-ink-faint">bác sĩ kê {d.so_ke}</span>
-                ) : null}
+                {d.nguon === "BAC_SI" && d.so_ke && !d.so_luong_do_thu_ngan ? <span className="text-meta text-ink-faint">bác sĩ kê {d.so_ke}</span> : null}
                 {d.so_luong_do_thu_ngan ? (
                   <Chip tone="brand" title={d.nguoi_dien ? `Điền bởi ${d.nguoi_dien}` : undefined}>
                     {d.so_ke_goc ? `SL do thu ngân sửa (bác sĩ kê ${d.so_ke_goc})` : "SL do thu ngân điền"}
