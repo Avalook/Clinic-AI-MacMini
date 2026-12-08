@@ -1,5 +1,5 @@
 // Các lần kiểm kê trong một ngày (Tuyền 08/12/2026): mỗi lần một toggle, bản sửa nằm
-// trong lần của nó — thêm vào, không đè. Lần thứ mấy, "Đầu ngày" / "Cuối ngày" do máy
+// trong lần của nó — thêm vào, không đè. Lần thứ mấy, lần nào là "★ Cuối ngày" do máy
 // chủ xếp sẵn (`kiem_ke/danh_sach.xep_lan`); màn chỉ gom theo `goc_id` để vẽ.
 
 import Button from "@/components/ui/Button";
@@ -60,6 +60,7 @@ export default function DanhSachLan({
       {lan.map((ps) => {
         const moi = ps[ps.length - 1];
         const soSua = ps.filter((p) => p.phien_ban > 1).length;
+        const nguon = ds.find((x) => x.id === ps[0].chep_tu_id)?.lan_thu;
         return (
           <li key={ps[0].goc_id}>
             <details
@@ -69,6 +70,7 @@ export default function DanhSachLan({
               <summary className="cursor-pointer px-3 py-2 text-body text-ink">
                 <span className="font-medium">{tenGoc(ps[0])}</span>
                 {moi.trang_thai === "CHOT" ? ` · ${moi.so_lech} lệch` : " · đang nhập — chưa chốt"}
+                {nguon ? ` · chép số Lần ${nguon}` : ""}
                 {soSua ? ` · ${soSua} bản sửa` : ""}
                 {moi.so_chua_ap > 0 ? " · còn dòng chưa khớp" : ""}
               </summary>

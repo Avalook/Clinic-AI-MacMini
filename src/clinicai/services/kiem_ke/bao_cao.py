@@ -3,8 +3,7 @@ lần kiểm kê mới, ghép theo từng thuốc. Một câu hỏi — một h�
 
 from __future__ import annotations
 
-from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -73,26 +72,35 @@ def _cong(a: Decimal | None, b: Decimal | None) -> Decimal | None:
     return b if a is None else a if b is None else a + b
 
 
+def _muon_nhat(
+    lan: list[dict[str, Any]],
+) -> dict[tuple[str, str, str], dict[str, Any]]:
+    """Theo từng (cơ sở, thuốc, đơn vị): lần chốt muộn nhất (ngày, giờ chốt lần gốc)."""
+    nhom: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for r in sorted(lan, key=lambda r: (r["ngay"], r["goc_luc"])):
+        nhom[(r["location_id"], r["drug_catalog_id"], r["don_vi"])] = r
+    return nhom
+
+
 def chon_dau_cuoi(
-    cu: list[dict[str, Any]], lan: list[dict[str, Any]]
+    cu: list[dict[str, Any]],
+    lan: list[dict[str, Any]],
+    truoc: list[dict[str, Any]] | None = None,
 ) -> dict[tuple[str, str, str], dict[str, Any]]:
     """Ghép số kiểm thành khoá (thuốc, đơn vị, 'DAU'|'CUOI'), cộng các cơ sở. Thuần.
 
-    Theo TỪNG (cơ sở, thuốc, đơn vị): lần kiểm kê sớm nhất là đầu, muộn nhất là cuối
-    (một lần thì cả hai). Khoảng ngày có cả phiếu cũ lẫn lần mới thì phiếu cũ luôn
-    sớm hơn (đầu / cuối ca không mở được nữa): đầu ưu tiên phiếu DAU cũ, cuối ưu tiên
-    lần mới. Số của lần mới đánh dấu ``theo_lan`` — lệch của nó là lệch TẠI LÚC ĐẾM,
-    không so với tồn đầu ngày theo sổ."""
+    Theo TỪNG (cơ sở, thuốc, đơn vị) — Tuyền 08/12, chuẩn "tồn đầu kỳ = tồn cuối kỳ
+    trước": CUỐI = lần chốt muộn nhất trong khoảng (★); ĐẦU = lần chốt muộn nhất
+    TRƯỚC ngày đầu khoảng (`truoc`), không có thì phiếu DAU cũ — KHÔNG lấy lần sớm
+    nhất trong khoảng (một lần/ngày thì đầu = cuối, bán trong ngày mất đối chiếu).
+    Số của lần mới đánh dấu ``theo_lan`` — lệch của nó là lệch TẠI LÚC ĐẾM."""
     chon: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for r in cu:
         chon[(r["location_id"], r["drug_catalog_id"], r["don_vi"], r["loai"])] = r
-    nhom: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
-    for r in lan:
-        nhom[(r["location_id"], r["drug_catalog_id"], r["don_vi"])].append(r)
-    for (cs, thuoc, dv), ds in nhom.items():
-        ds.sort(key=lambda r: (r["ngay"], r["goc_luc"]))
-        chon.setdefault((cs, thuoc, dv, "DAU"), {**ds[0], "theo_lan": True})
-        chon[(cs, thuoc, dv, "CUOI")] = {**ds[-1], "theo_lan": True}
+    for (cs, thuoc, dv), r in _muon_nhat(truoc or []).items():
+        chon[(cs, thuoc, dv, "DAU")] = {**r, "theo_lan": True}
+    for (cs, thuoc, dv), r in _muon_nhat(lan).items():
+        chon[(cs, thuoc, dv, "CUOI")] = {**r, "theo_lan": True}
     kq: dict[tuple[str, str, str], dict[str, Any]] = {}
     for (_cs, thuoc, dv, loai), r in sorted(chon.items()):
         k = kq.get((thuoc, dv, loai))
@@ -121,9 +129,18 @@ async def kiem_trong_khoang(
     den_ngay: date,
     ca: str | None = None,
 ) -> dict[tuple[str, str, str], dict[str, Any]]:
-    """Số đếm ĐÃ CHỐT trong [tu_ngay, den_ngay], khoá (thuốc, đơn vị, 'DAU'|'CUOI').
-    Thiếu khoá = "chưa kiểm". Lọc ca: lần kiểm kê theo ca lúc mở lần."""
+    """Số đếm ĐÃ CHỐT, khoá (thuốc, đơn vị, 'DAU'|'CUOI'): cuối trong [tu_ngay,
+    den_ngay], đầu = lần chốt cuối cùng trong 31 ngày trước tu_ngay. Thiếu khoá =
+    "chưa kiểm". Lọc ca: lần kiểm kê theo ca lúc mở lần (chỉ cho số cuối)."""
     args = (clinic_id, location_id, tu_ngay, den_ngay, ca)
     cu = [dict(r) for r in await conn.fetch(_CU_SQL, *args)]
     lan = [dict(r) for r in await conn.fetch(_LAN_SQL, *args)]
-    return chon_dau_cuoi(cu, lan)
+    truoc = await conn.fetch(
+        _LAN_SQL,
+        clinic_id,
+        location_id,
+        tu_ngay - timedelta(days=31),
+        tu_ngay - timedelta(days=1),
+        None,
+    )
+    return chon_dau_cuoi(cu, lan, [dict(r) for r in truoc])

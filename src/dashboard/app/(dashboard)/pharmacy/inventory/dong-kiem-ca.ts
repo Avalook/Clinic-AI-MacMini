@@ -27,6 +27,9 @@ export type LoPhieu = {
   ton_may?: number | null;
   lech?: number | null;
   chua_ap?: number | null;
+  /** Máy chủ tính (`kiem_ke/chep.py`): số chép từ lần nguồn, và còn nguyên chưa đếm lại. */
+  chep_goc?: number | string | null;
+  chep_chua_dem?: boolean;
 };
 
 export type DongPhieuKiem = { drug_catalog_id: string; don_vi: string; ten: string; lo?: LoPhieu[] };

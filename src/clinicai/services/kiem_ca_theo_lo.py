@@ -200,7 +200,7 @@ async def doc_lo_phieu(
     for r in await conn.fetch(
         "SELECT l.drug_catalog_id::text AS thuoc, l.don_vi,"
         " l.drug_batch_id::text AS drug_batch_id, b.batch_code, b.expiry_date,"
-        " l.dem, l.ton_may, l.lech, l.chua_ap"
+        " l.dem, l.dem_luc, l.ton_may, l.lech, l.chua_ap"
         " FROM public.kiem_ke_ca_dong_lo l JOIN public.drug_batch b"
         " ON b.id = l.drug_batch_id"
         " WHERE l.kiem_ke_ca_id = $1::uuid AND l.clinic_id = $2::uuid"

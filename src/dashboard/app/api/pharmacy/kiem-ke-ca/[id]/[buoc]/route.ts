@@ -42,5 +42,9 @@ export async function POST(
   }
   // Các bước không có thân (chốt, dùng số cuối ca trước, hoàn tác) gửi `{}`.
   const body: unknown = await request.json().catch(() => ({}));
-  return proxyJsonToBackend("POST", `/api/v1/pharmacy/kiem-ke-ca/${id}/${buoc}`, body);
+  // "★ Dùng lại số lần này" (08/12): chép đúng lần `nguon_id`. Rơi tham số này thì máy
+  // chủ chép lần ★ gần nhất — nhân viên tưởng đã lấy lại số lần cũ (bấm thử 08/12).
+  const nguon = new URL(request.url).searchParams.get("nguon_id");
+  const qs = buoc === "chep-lan-gan-nhat" && nguon && UUID_RE.test(nguon) ? `?nguon_id=${nguon}` : "";
+  return proxyJsonToBackend("POST", `/api/v1/pharmacy/kiem-ke-ca/${id}/${buoc}${qs}`, body);
 }

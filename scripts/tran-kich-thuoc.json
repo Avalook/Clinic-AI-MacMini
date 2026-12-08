@@ -164,7 +164,7 @@
     "src/dashboard/app/(dashboard)/pharmacy/DongThuoc.tsx": 718,
     "src/dashboard/app/(dashboard)/pharmacy/LichSuDonThuoc.tsx": 420,
     "src/dashboard/app/(dashboard)/pharmacy/inventory/InventoryBoard.tsx": 416,
-    "src/dashboard/app/(dashboard)/pharmacy/inventory/KiemKeCa.tsx": 662,
+    "src/dashboard/app/(dashboard)/pharmacy/inventory/KiemKeCa.tsx": 594,
     "src/dashboard/app/(dashboard)/pharmacy/inventory/PhieuNhap.tsx": 416,
     "src/dashboard/app/(dashboard)/pharmacy/inventory/TheoDoiThuoc.tsx": 492,
     "src/dashboard/app/(dashboard)/phong/[ma]/PhongDichVu.tsx": 1236,
