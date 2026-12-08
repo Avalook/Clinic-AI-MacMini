@@ -359,7 +359,7 @@ export default function KiemKeCa({
             <h3 className="text-title text-ink">
               {tenPhieu(ds, phieu)} · {phieu.ngay.split("-").reverse().join("/")}
             </h3>
-            <Chip tone={daChot ? "success" : "warning"}>{daChot ? "Đã chốt" : "Nháp"}</Chip>
+            <Chip tone={daChot ? "success" : "warning"}>{daChot ? "Đã chốt" : "Đang đếm"}</Chip>
             {daChot && phieu.mot_phan ? <Chip tone="neutral">Kiểm một phần</Chip> : null}
             {phieu.dung_so_ca_truoc ? <Chip tone="neutral">Đã chép số lần kiểm trước</Chip> : null}
             {phieu.chi_ghi_so ? <Chip tone="neutral">Chỉ ghi số — tồn theo lần kiểm sau</Chip> : null}
@@ -391,7 +391,7 @@ export default function KiemKeCa({
                 disabled={dang}
                 onClick={() => void chay(async () => void (await luu()))}
               >
-                Lưu nháp
+                Lưu số đếm
               </Button>
               <Button
                 type="button"

@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from typing import Any
 
-from clinicai.services.kiem_ke.danh_sach import CUOI_NGAY, xep_lan
+from clinicai.services.kiem_ke.danh_sach import CUOI_NGAY, DANG_DEM, xep_lan
 
 D = date(2026, 12, 8)
 SAO = CUOI_NGAY
@@ -57,11 +57,15 @@ def test_ban_sua_thuoc_lan_goc_khong_doi_thu_tu() -> None:
     assert kq["b"] == ("b", 2, SAO)
 
 
-def test_nhap_va_phieu_cu_khong_co_so_lan() -> None:
-    kq = _theo([_p("n", None), _p("d", 1, loai="DAU"), _p("a", 2)])
-    assert kq["n"] == ("n", None, None)
-    assert kq["d"] == ("d", None, None)
+def test_lan_dang_dem_co_so_ke_tiep_phieu_ca_cu_do_dang_bi_bo() -> None:
+    kq = _theo(
+        [_p("n", None), _p("d", 1, loai="DAU"), _p("c", None, loai="CUOI"), _p("a", 2)]
+    )
+    assert kq["n"] == ("n", 2, DANG_DEM)  # "Lần 2 · Đang đếm", không chữ "nháp"
+    assert kq["d"] == ("d", None, None)  # phiếu ca cũ đã chốt: giữ để xem
+    assert "c" not in kq  # phiếu ca cũ còn dở: không mở tiếp được → không hiện
     assert kq["a"] == ("a", 1, SAO)
+    assert _theo([_p("m", None)])["m"] == ("m", 1, DANG_DEM)
 
 
 def test_moi_ngay_dem_rieng() -> None:

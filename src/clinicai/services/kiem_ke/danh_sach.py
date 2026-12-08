@@ -21,15 +21,19 @@ from clinicai.services.kiem_ke.lan import cach_sua
 from clinicai.services.kiem_ke_ca_service import bi_kiem_sau_chan
 
 CUOI_NGAY = "★ Cuối ngày"
+DANG_DEM = "Đang đếm"
 
 
 def xep_lan(
     rows: list[dict[str, Any]], hom_nay: date | None = None
 ) -> list[dict[str, Any]]:
     """Hàm thuần. Một LẦN = phiếu gốc KIEM_KE đã chốt; thứ tự trong ngày theo giờ chốt
-    của gốc (bản sửa không đổi thứ tự). Phiếu cũ DAU / CUOI / DOT_XUAT và nháp: không
-    có số lần. `goc_id` gom bản sửa vào đúng lần của nó. Lần chốt muộn nhất của ngày
-    là ★ cuối ngày; lần khác của `hom_nay` dùng lại số được (ngày cũ chỉ xem)."""
+    của gốc (bản sửa không đổi thứ tự). Lần đang đếm mang số kế tiếp, nhãn "Đang đếm"
+    (Tuyền 08/12: không chữ "nháp"). Phiếu cũ DAU / CUOI / DOT_XUAT: đã chốt thì giữ,
+    không số lần; còn dở thì BỎ khỏi danh sách — đường mở tiếp đã đóng (G6 gộp).
+    `goc_id` gom bản sửa vào đúng lần của nó. Lần chốt muộn nhất của ngày là ★ cuối
+    ngày; lần khác của `hom_nay` dùng lại số được (ngày cũ chỉ xem)."""
+    rows = [r for r in rows if r["loai"] == "KIEM_KE" or r["trang_thai"] == "CHOT"]
     theo_id = {r["id"]: r for r in rows}
     for r in rows:
         g = r
@@ -52,10 +56,13 @@ def xep_lan(
         for i, r in enumerate(lan, 1):
             so[r["id"]] = (i, CUOI_NGAY if i == len(lan) else None)
     for r in rows:
+        if r["goc_id"] not in so and r["loai"] == "KIEM_KE" and r["goc_id"] == r["id"]:
+            so[r["id"]] = (len(theo_ngay.get(r["ngay"], [])) + 1, DANG_DEM)
         r["lan_thu"], r["nhan_lan"] = so.get(r["goc_id"], (None, None))
         r["la_cuoi_ngay"] = r["nhan_lan"] == CUOI_NGAY
         r["dung_lai_duoc"] = (
             r["lan_thu"] is not None
+            and r["trang_thai"] == "CHOT"
             and r["id"] == r["goc_id"]
             and not r["la_cuoi_ngay"]
             and hom_nay is not None

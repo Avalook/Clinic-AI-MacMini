@@ -271,8 +271,11 @@ test("Kiểm kê hai nút (08/12): ★ / đầu-cuối ngày / màu ô chép ch�
   // Lần thứ mấy / ★ cuối ngày do máy chủ xếp; màn không tự đếm thứ tự.
   assert.match(lan, /g\.lan_thu/);
   assert.match(lan, /g\.nhan_lan/);
-  assert.match(lan, /<details/);
+  // Tuyền 08/12: một hàng nút gọn, không toggle, không chữ "nháp".
+  assert.match(lan, /<nav aria-label="Các lần kiểm kê trong ngày"/);
+  assert.doesNotMatch(lan, /<details|nháp|đang nhập/i);
   assert.doesNotMatch(lan, /Đầu ngày|Cuối ngày/);
+  assert.doesNotMatch(kiem, />\s*Lưu nháp|"Nháp"/);
   // Ô đầu / cuối ngày: ★ theo cờ `la_cuoi_ngay`, đầu ngày theo `nhac.dau_ngay`.
   assert.match(dc, /p\.la_cuoi_ngay/);
   assert.match(dc, /nhac\.dau_ngay/);
