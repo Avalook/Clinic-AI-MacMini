@@ -840,11 +840,10 @@ async def test_migration_dinh_chinh_chay_lai_khong_mat_du_lieu(co: Co) -> None:
     sua = await lan.sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Thử migration"
     )
-    migration = (
-        Path(__file__).resolve().parents[3]
-        / "supabase/migrations/20261018120000_kiem_ke_ca_dinh_chinh.sql"
-    )
-    await co.q.pool.execute(migration.read_text())
+    # Bản cũ viết đè hàm phiên bản; chạy lại bản MỚI sau nó, kẻo tệp sau cùng DB đỏ.
+    thu_muc = Path(__file__).resolve().parents[3] / "supabase/migrations"
+    for ten in ("20261018120000_kiem_ke_ca_dinh_chinh", "20261208100000_kiem_ke_gop"):
+        await co.q.pool.execute((thu_muc / f"{ten}.sql").read_text())
     assert (await kk.doc_phieu(co.q.pool, identity=co.ds, phieu_id=sua["id"]))[
         "phien_ban"
     ] == 2
