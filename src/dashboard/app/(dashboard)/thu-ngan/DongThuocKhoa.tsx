@@ -3,8 +3,9 @@
 // DÒNG THUỐC KHOÁ VÌ HẾT HÀNG (Tuyền 30/11). Máy chủ quyết (`thuoc.hoa_don_thuoc`):
 // dòng có `khoa` + `ly_do_khoa`, `thanh_tien = null`, không cộng vào `tong`; các dòng
 // khác thu bình thường. Màn chỉ vẽ: dòng xám, lý do ngay dưới tên, không có tiền.
-// Lý do có ba dạng — "Hết ở quầy và kho — không thu", "Chỉ còn N … — sửa số lượng còn
-// N để thu", hoặc câu thiếu hệ số đơn vị — chữ của máy chủ, màn không tự viết lại.
+// Lý do do máy chủ viết — "Hết ở quầy và kho — không thu", "Quầy hết — kho còn N,
+// chuyển kho → quầy rồi thu" (08/12), "Chỉ còn N … — sửa số lượng còn N để thu",
+// hoặc câu thiếu hệ số đơn vị — màn không tự viết lại.
 // Hàm thuần (đọc cờ, test chạy được) ở `lib/dong-thuoc-khoa.ts`.
 
 import type { DongCoKhoa } from "@/lib/dong-thuoc-khoa";

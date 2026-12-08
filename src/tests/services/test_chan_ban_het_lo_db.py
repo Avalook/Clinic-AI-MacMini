@@ -5,7 +5,9 @@
 
 1. Lượt 3 thuốc, 1 hết: tiền chỉ 2 dòng; thu xong trừ đúng 2 lô; dòng 3 không giao,
    không vào sổ chờ gán lô; hoá đơn KHÔNG khoá cả lượt.
-2. Quầy 2 + kho 3, mua 4: trừ 2 quầy + 2 kho (giữ luật 16/11).
+2. Quầy 2 + kho 3, mua 4: dòng khoá, câu nói kho còn 3 — chuyển kho → quầy rồi
+   mới thu, chỉ trừ ở quầy (Tuyền 08/12, bỏ luật 16/11). Gác DB: xem
+   `test_tu_giao_khi_thu_db.test_h_…`.
 3. Kê 4 còn 2: dòng khoá, lý do "Chỉ còn 2 …" — máy không tự hạ số (cách A).
 4. Chuyển khoản chờ xác minh giữ hàng: lượt khác thấy số đã trừ.
 5. Thu rồi hoàn tác: lô về số cũ.
@@ -27,7 +29,7 @@ import pytest
 
 from clinicai.api.exceptions import BillChangedError, ConflictError, ValidationError
 from clinicai.core.clock import hom_nay_vn
-from clinicai.services.pharmacy_service import LY_DO_LAY_TU_KHO, PharmacyService
+from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.thuoc.het_hang import HET
 from tests.services.test_kho_quay_db import (  # noqa: F401
     Co,
@@ -132,27 +134,37 @@ async def test_1_ba_thuoc_mot_het_chi_thu_hai_dong(q: Quay) -> None:
     assert [await _da_giao(q, x) for x in (rx_a, rx_b)] == [0, 0]
 
 
-async def test_2_quay_hai_kho_ba_mua_bon(co: Co) -> None:
+async def test_2_quay_hai_kho_ba_mua_bon_phai_chuyen_truoc(co: Co) -> None:
+    """Tuyền 08/12: quầy chỉ bán lô ĐANG Ở QUẦY. Kho còn thì dòng khoá, câu nói
+    kho còn bao nhiêu; chuyển kho → quầy xong mới thu được, và chỉ trừ ở quầy."""
     await _bat(co)
     thuoc = await _thuoc(co.q)
     kho = await _nhap_kho(co, thuoc, 5, han=hom_nay_vn() + timedelta(days=300))
     quay = _id_dich(await _chuyen(co, kho, 2))
     rx = await _dong(co.q, thuoc, 4)
+    (d,) = (await _hd(co.q, "thuoc")).dong_khoa
+    assert d.source_id == rx and d.ly_do_khoa == (
+        "Chỉ còn 2 viên — sửa số lượng còn 2 viên để thu"
+        " (kho còn 3 viên: chuyển kho → quầy để bán đủ)"
+    )
+    with pytest.raises(ValidationError, match="không có khoản nào"):
+        await _thu(co.q)
+    assert await _ton(co.q, quay, kho) == [2, 3]  # không trừ gì ở kho
+
+    # Người kho chuyển thêm 2 ra quầy (cùng lô → cùng dòng quầy) → thu được.
+    assert _id_dich(await _chuyen(co, kho, 2)) == quay
     assert (await _hd(co.q, "thuoc")).dong_khoa == []
     kq = await _thu(co.q)
     assert kq["status"] == "PAID"
     assert await _ton(co.q, quay, kho) == [0, 1]
     assert await _da_giao(co.q, rx) == 4
-    assert await _cho_gan(co.q) == 0
-    ly_do = await co.q.pool.fetch(
-        "SELECT reason FROM inventory_txn WHERE ref_id = $1::uuid"
-        " AND txn_type = 'DISPENSE' ORDER BY reason NULLS FIRST",
+    noi = await co.q.pool.fetch(
+        "SELECT b.noi_chua, x.reason FROM inventory_txn x"
+        " JOIN drug_batch b ON b.id = x.drug_batch_id"
+        " WHERE x.ref_id = $1::uuid AND x.txn_type = 'DISPENSE'",
         rx,
     )
-    assert [r["reason"] for r in ly_do] == [None, LY_DO_LAY_TU_KHO]
-
-    await _huy_phieu(co.q, kq["payment_cycle_id"])
-    assert await _ton(co.q, quay, kho) == [2, 3]
+    assert {(r["noi_chua"], r["reason"]) for r in noi} == {("QUAY", None)}
 
 
 async def test_3_ke_bon_con_hai_khoa_dong_noi_ro(q: Quay) -> None:

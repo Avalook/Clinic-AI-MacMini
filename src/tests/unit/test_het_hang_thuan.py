@@ -19,6 +19,8 @@ from clinicai.services.thuoc.het_hang import (
     chia_lo,
     chon_lo_giao,
     con_ban_duoc,
+    con_o_kho_quay,
+    het_o_quay,
     ly_do_khoa_dong,
     sua_so_mo_khoa,
 )
@@ -35,18 +37,41 @@ def test_giu_an_quay_truoc_roi_tran_sang_kho() -> None:
     ton = TonThuoc(lo=[_lo("q", 2), _lo("k", 5, "KHO")], giu=[(D(3), "viên")])
     _, san = chia_lo(ton, VIEN)
     assert san == {"QUAY": D(0), "KHO": D(4)}
-    assert con_ban_duoc(ton, VIEN) == 4
-    assert con_ban_duoc(ton, VIEN, [(D(4), "viên")]) == 0  # dòng trước cùng lượt
+    assert con_o_kho_quay(ton, VIEN) == 4  # bàn khám: còn ở kho
+    assert con_ban_duoc(ton, VIEN) == 0  # quầy: không bán được gì
+    assert con_o_kho_quay(ton, VIEN, [(D(4), "viên")]) == 0  # dòng trước cùng lượt
 
 
-def test_chon_lo_quay_truoc_kho_sau_thieu_thi_tu_choi() -> None:
+def test_chi_giao_lo_quay_kho_con_cung_tu_choi() -> None:
+    """Tuyền 08/12: quầy chỉ bán / giao lô ĐANG Ở QUẦY — kho còn thì phải chuyển
+    kho → quầy trước, máy không tự lấy ở kho nữa (bỏ luật 16/11)."""
     ton = TonThuoc(lo=[_lo("q", 2), _lo("k1", 3, "KHO", 1), _lo("k2", 9, "KHO", 2)])
-    assert [(b.id, s) for b, s in chon_lo_giao(ton, VIEN, D(4))] == [
-        ("q", D(2)),
-        ("k1", D(2)),
-    ]
+    assert [(b.id, s) for b, s in chon_lo_giao(ton, VIEN, D(2))] == [("q", D(2))]
+    with pytest.raises(ConflictError, match="kho còn 12 viên") as e:
+        chon_lo_giao(ton, VIEN, D(4))
+    assert "chuyển kho → quầy" in str(e.value)
     with pytest.raises(ConflictError, match="Hết ở quầy và kho"):
-        chon_lo_giao(ton, VIEN, D(15))
+        chon_lo_giao(TonThuoc(), VIEN, D(1))
+
+
+def test_quay_het_kho_con_khoa_dong_noi_chuyen_kho() -> None:
+    ton = TonThuoc(lo=[_lo("k", 5, "KHO")])
+    assert ly_do_khoa_dong(ton, VIEN, D(1)) == (
+        "Quầy hết — kho còn 5 viên, chuyển kho → quầy rồi thu"
+    )
+    assert het_o_quay(ton, VIEN) is True  # quầy hiện ô tick BỎ
+    assert sua_so_mo_khoa(ton, VIEN, D(1)) is False  # hạ số không giúp gì
+    assert het_o_quay(TonThuoc(lo=[_lo("q", 1)]), VIEN) is False
+
+
+def test_quay_con_mot_phan_kho_con_noi_ca_hai() -> None:
+    ton = TonThuoc(lo=[_lo("q", 2), _lo("k", 5, "KHO")])
+    assert ly_do_khoa_dong(ton, VIEN, D(4)) == (
+        "Chỉ còn 2 viên — sửa số lượng còn 2 viên để thu"
+        " (kho còn 5 viên: chuyển kho → quầy để bán đủ)"
+    )
+    assert sua_so_mo_khoa(ton, VIEN, D(4)) is True
+    assert ly_do_khoa_dong(ton, VIEN, D(2)) is None
 
 
 def test_lo_khac_don_vi_doi_theo_he_so_lo_khong_doi_duoc_bo_qua() -> None:
