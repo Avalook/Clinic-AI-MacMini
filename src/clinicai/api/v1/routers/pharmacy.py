@@ -42,6 +42,7 @@ from clinicai.services import (
     theo_doi_thuoc_service,
 )
 from clinicai.services.ban_le_service import QUYEN_MO, BanLeService
+from clinicai.services.kiem_ke import lan as kiem_ke_lan
 from clinicai.services.pharmacy_service import (
     GIU_NGUYEN,
     PharmacyService,
@@ -1009,14 +1010,14 @@ async def ds_kiem_ke_ca(
 @router.get("/pharmacy/kiem-ke-ca/nhac")
 async def nhac_kiem_ke_ca(
     ngay: str | None = None,
-    ca: str | None = None,
     identity: StaffIdentity = Depends(_DOC),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
-    """Nhắc (không chặn bán): ca chưa kiểm đầu ca / ca trước chưa kiểm cuối ca."""
-    return await kiem_ke_ca_service.nhac_thieu_kiem(
-        pool, identity=identity, ngay=ngay, ca=ca
+    """Nhắc (không chặn bán): hôm nay chưa có lần kiểm kê nào chốt."""
+    kq: dict[str, Any] = jsonable_encoder(
+        await kiem_ke_lan.nhac_kiem_ke(pool, identity=identity, ngay=ngay)
     )
+    return kq
 
 
 @router.post("/pharmacy/kiem-ke-ca", status_code=201)
@@ -1025,14 +1026,10 @@ async def mo_kiem_ke_ca(
     identity: StaffIdentity = Depends(_GHI),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
+    """Mở / trả lại lần kiểm kê đang nháp (08/12: đầu / cuối ca đã gộp)."""
     kq: dict[str, Any] = jsonable_encoder(
-        await kiem_ke_ca_service.mo_phieu(
-            pool,
-            identity=identity,
-            ngay=body.ngay,
-            ca=body.ca,
-            loai=body.loai,
-            ghi_chu=body.ghi_chu,
+        await kiem_ke_lan.mo_lan(
+            pool, identity=identity, loai=body.loai, ghi_chu=body.ghi_chu
         )
     )
     return kq
@@ -1068,16 +1065,14 @@ async def luu_dem_kiem_ke_ca(
     return kq
 
 
-@router.post("/pharmacy/kiem-ke-ca/{phieu_id}/dung-so-cuoi-ca-truoc")
-async def dung_so_cuoi_ca_truoc(
+@router.post("/pharmacy/kiem-ke-ca/{phieu_id}/chep-lan-gan-nhat")
+async def chep_lan_gan_nhat_kiem_ke(
     phieu_id: str,
     identity: StaffIdentity = Depends(_GHI),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     kq: dict[str, Any] = jsonable_encoder(
-        await kiem_ke_ca_service.dung_so_cuoi_ca_truoc(
-            pool, identity=identity, phieu_id=phieu_id
-        )
+        await kiem_ke_lan.chep_lan_gan_nhat(pool, identity=identity, phieu_id=phieu_id)
     )
     return kq
 
@@ -1123,7 +1118,7 @@ async def sua_so_dem_kiem_ke_ca(
 ) -> dict[str, Any]:
     """Đính chính số đếm bằng phiên bản mới, không thay snapshot đã chốt."""
     kq: dict[str, Any] = jsonable_encoder(
-        await kiem_ke_ca_service.sua_so_dem(
+        await kiem_ke_lan.sua_so_dem(
             pool, identity=identity, phieu_id=phieu_id, ly_do=body.ly_do
         )
     )

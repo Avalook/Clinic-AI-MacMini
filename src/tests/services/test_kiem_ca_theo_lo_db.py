@@ -18,7 +18,9 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services import lech_kiem_ke_service as lech
+from clinicai.services.kiem_ke import lan as kiem_ke_lan
 from clinicai.services.pharmacy_service import PharmacyService
+from tests.kiem_ca_cu import mo_phieu_cu
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
 from tests.services.test_kho_quay_db import Co, _nhap_kho, co  # noqa: F401
 from tests.services.test_tien_thuoc_cp1_db import q  # noqa: F401
@@ -42,7 +44,7 @@ async def _hai_lo(co: Co, duoi: str = "") -> tuple[str, str, str]:
 
 
 async def _mo(co: Co, loai: str = "CUOI") -> str:
-    p = await kk.mo_phieu(
+    p = await mo_phieu_cu(
         co.q.pool, identity=co.ds, ngay=hom_nay_vn().isoformat(), ca="TOI", loai=loai
     )
     return str(p["id"])
@@ -220,9 +222,9 @@ async def test_hoan_tac_tra_dung_tung_lo(co: Co) -> None:
     assert await _ton(co, a) == 10 and await _ton(co, b) == 20
 
 
-async def test_dung_so_cuoi_ca_truoc_chep_ca_so_tung_lo(co: Co) -> None:
+async def test_chep_lan_gan_nhat_chep_ca_so_tung_lo(co: Co) -> None:
     drug, a, b = await _hai_lo(co)
-    truoc = await kk.mo_phieu(
+    truoc = await mo_phieu_cu(
         co.q.pool,
         identity=co.ds,
         ngay=(hom_nay_vn() - timedelta(days=1)).isoformat(),
@@ -231,8 +233,9 @@ async def test_dung_so_cuoi_ca_truoc_chep_ca_so_tung_lo(co: Co) -> None:
     )
     await _dem_lo(co, truoc["id"], drug, **{a: 10, b: 20})
     await _chot(co, truoc["id"])
-    pid = await _mo(co, "DAU")
-    p = await kk.dung_so_cuoi_ca_truoc(co.q.pool, identity=co.ds, phieu_id=pid)
+    pid = (await kiem_ke_lan.mo_lan(co.q.pool, identity=co.ds))["id"]
+    p = await kiem_ke_lan.chep_lan_gan_nhat(co.q.pool, identity=co.ds, phieu_id=pid)
+    assert p["chep"]["da_chep"] == 1 and p["chep"]["giu_tay"] == 0
     (dong,) = p["dong"]
     assert dong["dem"] == 30
     assert {x["batch_code"]: x["dem"] for x in dong["lo"]} == {
