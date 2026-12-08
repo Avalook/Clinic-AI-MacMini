@@ -1,14 +1,14 @@
 "use client";
 
 // Báo cáo kho có lối vào trong KHO; giữ lối QUẦY và URL cũ để không mất liên kết.
-// `ghiDuoc` = có quyền `pharmacy.dispense` — chỉ để ẨN nút ghi; máy chủ vẫn tự kiểm quyền ở mọi lệnh.
+// `ghiKho` / `ghiQuay` = cờ máy chủ (`/pharmacy/quyen-kho-quay`) — chỉ để ẨN nút ghi; máy
+// chủ vẫn tự kiểm ở mọi lệnh. Tab KHO theo `ghiKho`, tab QUẦY theo `ghiQuay`.
 
 import { useState } from "react";
 
 import ThanhTab from "@/components/ui/ThanhTab";
 import XuatBangTrongVung from "@/components/ui/XuatBangTrongVung";
 import BaoCaoTongHop from "./BaoCaoTongHop";
-import ChoGanLo, { type DongChoGanLo } from "./ChoGanLo";
 import ChuyenKho from "./ChuyenKho";
 import DanhMucKho, { type ThuocKho } from "./DanhMucKho";
 import InventoryBoard, { type CauHinhHan, type InvBatch } from "./InventoryBoard";
@@ -23,14 +23,16 @@ import ThuocDaXoa from "./ThuocDaXoa";
 type Khu = "kho" | "quay" | "tong_hop";
 type Tab =
   | "bao_cao_kho" | "ton" | "nhap" | "chuyen_kho" | "theo_doi" | "danh_muc" | "kiem_kho"
-  | "thuoc_quay" | "kiem_ke" | "cho_gan_lo" | "khach_tra" | "tong_hop";
+  | "thuoc_quay" | "kiem_ke" | "khach_tra" | "tong_hop";
 
 const TAB_KHO: readonly Tab[] = ["ton", "nhap", "chuyen_kho", "bao_cao_kho", "theo_doi", "danh_muc", "kiem_kho"];
-const TAB_QUAY: readonly Tab[] = ["thuoc_quay", "kiem_ke", "cho_gan_lo", "khach_tra"];
+const TAB_QUAY: readonly Tab[] = ["thuoc_quay", "kiem_ke", "khach_tra"];
 const TAB_HOP_LE: readonly Tab[] = [...TAB_KHO, ...TAB_QUAY, "tong_hop"];
 
 /** Tên tab CŨ trong link đã lưu / link từ báo cáo hàng hoá → tab mới tương ứng. */
 const TAB_CU: Record<string, Tab> = {
+  // 08/12: tab "Đã giao, chưa trừ kho" ẩn (Tuyền) — link cũ mở Kiểm kê.
+  "cho_gan_lo": "kiem_ke",
   // 08/12: Kiểm đầu ca / Kiểm cuối ca gộp thành một tab Kiểm kê.
   "kiem_ke_ca": "kiem_ke",
   "kiem_dau": "kiem_ke",
@@ -53,8 +55,8 @@ function tabTuUrl(tab?: string): Tab {
 export default function KhoThuoc({
   batches,
   thuoc,
-  choGanLo = [],
-  ghiDuoc = false,
+  ghiKho = false,
+  ghiQuay = false,
   suaGiaDuoc = false,
   cauHinhHan,
   tachKhoQuay = false,
@@ -64,10 +66,10 @@ export default function KhoThuoc({
 }: {
   batches: InvBatch[];
   thuoc: ThuocKho[];
-  /** Thuốc đã giao chưa gán lô (giao không lô, 28/09/2026). */
-  choGanLo?: DongChoGanLo[];
-  /** Có quyền ghi kho (`pharmacy.dispense`) — chỉ ẩn/hiện nút. */
-  ghiDuoc?: boolean;
+  /** Thủ kho: nút ghi ở các tab KHO. */
+  ghiKho?: boolean;
+  /** Thủ kho, hoặc đang trực quầy thuốc trong giờ ca: nút ghi ở các tab QUẦY. */
+  ghiQuay?: boolean;
   /** `price.medicine.manage`: chỉ để khoá ô giá, máy chủ tự kiểm quyền. */
   suaGiaDuoc?: boolean;
   cauHinhHan?: CauHinhHan;
@@ -126,11 +128,6 @@ export default function KhoThuoc({
       ? [{ ma: "thuoc_quay" as const, nhan: `Thuốc tại quầy (${loQuayConThuoc} lô còn thuốc)` }]
       : []),
     { ma: "kiem_ke" as const, nhan: "Kiểm kê" },
-    {
-      ma: "cho_gan_lo" as const,
-      nhan: `Đã giao, chưa trừ kho (${choGanLo.length})`,
-      nhac: choGanLo.length > 0,
-    },
     { ma: "khach_tra" as const, nhan: "Khách trả thuốc" },
   ];
 
@@ -141,7 +138,7 @@ export default function KhoThuoc({
         {(
           [
             { ma: "kho" as const, nhan: "KHO", mota: "Nhập và theo dõi thuốc", nhac: false },
-            { ma: "quay" as const, nhan: "QUẦY", mota: "Kiểm ca, báo cáo cuối ngày", nhac: choGanLo.length > 0 },
+            { ma: "quay" as const, nhan: "QUẦY", mota: "Kiểm ca, báo cáo cuối ngày", nhac: false },
             { ma: "tong_hop" as const, nhan: "BÁO CÁO TỔNG HỢP", mota: "Kho · Quầy · Tổng theo lô", nhac: false },
           ] as const
         ).map((k) => {
@@ -182,32 +179,30 @@ export default function KhoThuoc({
         <BaoCaoTongHop onXemThe={xemThe} />
       ) : tab === "danh_muc" ? (
         <div className="space-y-3">
-          <DanhMucKho thuoc={thuoc} ghiDuoc={ghiDuoc} suaGiaDuoc={suaGiaDuoc} onXemThe={xemThe} />
+          <DanhMucKho thuoc={thuoc} ghiDuoc={ghiKho} suaGiaDuoc={suaGiaDuoc} onXemThe={xemThe} />
           {/* Thuốc đã xoá: bản lưu trước khi xoá, khôi phục được (26/11/2026). */}
-          <ThuocDaXoa ghiDuoc={ghiDuoc} />
+          <ThuocDaXoa ghiDuoc={ghiKho} />
         </div>
       ) : tab === "chuyen_kho" ? (
-        <ChuyenKho batches={batches} tachKhoQuay={tachKhoQuay} suaTachDuoc={suaTachDuoc} ghiDuoc={ghiDuoc} />
-      ) : tab === "cho_gan_lo" ? (
-        <ChoGanLo dong={choGanLo} ghiDuoc={ghiDuoc} />
+        // Chuyển kho ↔ quầy là việc của người trực quầy (và Thủ kho) — Tuyền 08/12.
+        <ChuyenKho batches={batches} tachKhoQuay={tachKhoQuay} suaTachDuoc={suaTachDuoc} ghiDuoc={ghiQuay} />
       ) : tab === "khach_tra" ? (
-        <PhieuKhachTra ghiDuoc={ghiDuoc} />
+        <PhieuKhachTra ghiDuoc={ghiQuay} />
       ) : tab === "nhap" ? (
-        <PhieuNhap thuoc={thuoc} ghiDuoc={ghiDuoc} />
-
+        <PhieuNhap thuoc={thuoc} ghiDuoc={ghiKho} />
       ) : tab === "kiem_ke" ? (
-        <KiemKeCa batches={batches} ghiDuoc={ghiDuoc} ngayDau={ngayKiemKe} />
+        <KiemKeCa batches={batches} ghiDuoc={ghiQuay} ngayDau={ngayKiemKe} />
       ) : tab === "kiem_kho" ? (
-        <KiemKho batches={batches} ghiDuoc={ghiDuoc} thuoc={thuoc} tachKhoQuay={tachKhoQuay} />
+        <KiemKho batches={batches} ghiDuoc={ghiKho} thuoc={thuoc} tachKhoQuay={tachKhoQuay} />
       ) : tab === "theo_doi" ? (
         <TheoDoiThuoc chon={theoDoi} onChon={setTheoDoi} />
       ) : tab === "bao_cao_kho" ? (
         <XuatNhapTon onXemThe={xemThe} />
       ) : tab === "thuoc_quay" ? (
         // Không truyền `tachKhoQuay`: mỗi bảng chỉ còn một nơi chứa → cột "Nơi chứa" thừa.
-        <InventoryBoard key={tab} batches={loQuay} thuoc={thuoc} ghiDuoc={ghiDuoc} onXemThe={xemThe} taiQuay />
+        <InventoryBoard key={tab} batches={loQuay} thuoc={thuoc} ghiDuoc={ghiQuay} onXemThe={xemThe} taiQuay />
       ) : (
-        <InventoryBoard key={tab} batches={loKho} thuoc={thuoc} ghiDuoc={ghiDuoc} onXemThe={xemThe} cauHinhHan={cauHinhHan} />
+        <InventoryBoard key={tab} batches={loKho} thuoc={thuoc} ghiDuoc={ghiKho} onXemThe={xemThe} cauHinhHan={cauHinhHan} />
       )}
       </XuatBangTrongVung>
     </div>

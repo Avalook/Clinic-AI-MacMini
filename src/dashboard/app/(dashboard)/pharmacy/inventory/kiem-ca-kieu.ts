@@ -88,6 +88,9 @@ export interface TomTat {
   cach_sua: CachSua | null;
   /** Máy chủ tính (`kiem_ke/danh_sach`): còn hoàn tác điều chỉnh tồn được không. */
   co_the_hoan_tac: boolean;
+  /** Máy chủ tính (`permissions/kho_quay.sua_lan_duoc`): người đang xem sửa được lần
+   *  này không — nháp: Thủ kho / đang trực; đã chốt: Thủ kho / trực ĐÚNG ngày + ca. */
+  sua_duoc: boolean;
 }
 
 export interface Nhac {

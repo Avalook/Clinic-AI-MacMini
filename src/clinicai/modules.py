@@ -250,7 +250,6 @@ MODULE: dict[str, Module] = {
                 # đây" là StartService kèm giai_phong (cùng giao dịch dừng lần
                 # làm ở phòng kia); huỷ lần Bắt đầu bấm nhầm là lệnh riêng.
                 "CancelMistakenStart",
-                # Hoàn tác "Xong" (01/10/2026) — lần làm về lại đang làm.
                 "UndoServiceCompletion",
                 # LÀM TẠI BÀN KHÁM (07/10/2026): bác sĩ làm chỉ định điều trị
                 # ngay ở bàn khám — lần làm `noi_lam = BAN_KHAM`, cùng cửa tiền.
@@ -286,7 +285,6 @@ MODULE: dict[str, Module] = {
                 "SaveFormDraft",
                 "CompleteForm",
                 "ReopenForm",
-                # Hoàn tác (01/10/2026) — thu hồi lần bác sĩ duyệt kết quả.
                 "RevokeResultApproval",
             ],
             # BA sự kiện, MỘT nút bấm (ChatGPT tin 156, Tuyền tin 157). Kết quả
@@ -391,7 +389,6 @@ MODULE: dict[str, Module] = {
                 "service.retry_prepared",
                 "service.patient_moved",
                 "service.start_cancelled",
-                # Hoàn tác (01/10/2026) — lên dòng thời gian của lượt.
                 "service.completion_undone",
                 "service_order.cancelled",
                 "service_order.restored",
@@ -419,7 +416,6 @@ MODULE: dict[str, Module] = {
                 "service_order.required_changed",
                 "payment.service_collected",
                 "payment.medicine_collected",
-                # Công nợ khi khách về (01/10/2026).
                 "cong_no.ghi",
                 "cong_no.huy",
                 "cong_no.da_thu",
@@ -457,7 +453,6 @@ MODULE: dict[str, Module] = {
                 "visit.defer_payment_cleared",
                 # Bán thêm vật tư ở quầy thu dịch vụ (C13, 01/10/2026).
                 "visit.supply_changed",
-                # Dịch vụ khám con tick / bỏ tick (C18, 02/10/2026).
                 "visit.exam_service_changed",
             ],
             ben_nhan=["dong_thoi_gian_luot"],
@@ -565,7 +560,6 @@ MODULE: dict[str, Module] = {
                 "RerouteAfterServiceSwitch",
                 "OpenIntakeQueue",
                 "HandToPrimaryDoctor",
-                # Hoàn tác Khám xong / Xong tư vấn (01/10/2026).
                 "ReopenConsultation",
             ],
             phat=[
@@ -895,7 +889,13 @@ MODULE: dict[str, Module] = {
                 "drug_unit.base_rename_undone",
             ],
             bang=["prescription_allocation", "inventory_txn", "drug_catalog_da_xoa"],
-            quyen=["pharmacy.dispense", "pharmacy.view", "price.medicine.manage"],
+            quyen=[
+                "pharmacy.dispense",
+                "pharmacy.view",
+                "price.medicine.manage",
+                "pharmacy.kho.manage",
+                "pharmacy.quay.manage",
+            ],
         ),
         # 21 lego (Tuyền 25/09/2026): hai module chỉ-đọc cho lego Báo cáo /
         # Vận hành hệ thống và lego Lịch làm việc.

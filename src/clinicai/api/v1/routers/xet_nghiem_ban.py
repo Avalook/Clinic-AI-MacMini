@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel
 
 from clinicai.api.identity import StaffIdentity, get_current_identity
+from clinicai.api.than_json import than_json as _than
 from clinicai.core.clock import doc_ngay, hom_nay_vn
 from clinicai.core.database import get_db_pool
 from clinicai.permissions.cua_quyen import cua_quyen
@@ -238,14 +239,6 @@ async def tien_thu_ho(
     `doi_tac` = ô lọc đối tác (rỗng/rác ⇒ mọi đối tác). CHỈ quản lý."""
     d = doc_ngay(ngay) or hom_nay_vn()
     return await thu_ho.so_ngay(pool, identity.clinic_id, d, doc_doi_tac(doi_tac))
-
-
-async def _than(request: Request) -> dict[str, Any]:
-    try:
-        d = await request.json()
-    except ValueError:
-        d = None
-    return d if isinstance(d, dict) else {}
 
 
 def _ok(kq: object) -> dict[str, Any]:
