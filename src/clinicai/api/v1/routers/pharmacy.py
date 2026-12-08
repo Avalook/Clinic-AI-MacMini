@@ -42,6 +42,7 @@ from clinicai.services import (
     theo_doi_thuoc_service,
 )
 from clinicai.services.ban_le_service import QUYEN_MO, BanLeService
+from clinicai.services.kiem_ke import danh_sach as kiem_ke_danh_sach
 from clinicai.services.kiem_ke import lan as kiem_ke_lan
 from clinicai.services.pharmacy_service import (
     GIU_NGUYEN,
@@ -1000,11 +1001,8 @@ async def ds_kiem_ke_ca(
     identity: StaffIdentity = Depends(_DOC),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
-    return {
-        "items": jsonable_encoder(
-            await kiem_ke_ca_service.danh_sach(pool, identity=identity, ngay=ngay)
-        )
-    }
+    ds = await kiem_ke_danh_sach.danh_sach_lan(pool, identity=identity, ngay=ngay)
+    return {"items": jsonable_encoder(ds)}
 
 
 @router.get("/pharmacy/kiem-ke-ca/nhac")

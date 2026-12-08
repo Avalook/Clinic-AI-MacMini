@@ -100,12 +100,12 @@ test("đã tách: nút Thuốc tại quầy đứng đầu hàng QUẦY, đếm 
   const html = ve({ tachKhoQuay: true, tabDau: "thuoc_quay" });
   const nhan = [...html.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]);
   assert.equal(nhan[0], "Thuốc tại quầy (1 lô còn thuốc)");
-  assert.equal(nhan[1], "Kiểm đầu ca");
+  assert.equal(nhan[1], "Kiểm kê");
   // Lô quầy tồn 0 (q0 — lô cũ mặc định ở QUẦY lúc bật tách) KHÔNG hiện; tồn > 0 (q1) hiện.
   assert.match(html, /bang:quay:q1</);
   assert.doesNotMatch(html, /q0/);
-  // Bấm khu QUẦY mở tab đầu hàng khi đã tách; chưa tách vẫn mở Kiểm đầu ca.
-  assert.match(doc("app/(dashboard)/pharmacy/inventory/KhoThuoc.tsx"), /tachKhoQuay \? "thuoc_quay" : "kiem_dau"/);
+  // Bấm khu QUẦY mở tab đầu hàng khi đã tách; chưa tách mở Kiểm kê.
+  assert.match(doc("app/(dashboard)/pharmacy/inventory/KhoThuoc.tsx"), /tachKhoQuay \? "thuoc_quay" : "kiem_ke"/);
 });
 
 test("đã tách, quầy chỉ có lô tồn 0: bảng quầy rỗng, nút ghi 0 lô còn thuốc", () => {

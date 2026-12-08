@@ -1,11 +1,11 @@
 "use client";
 
-// Kiểm kê đầu / cuối ca ở QUẦY (G6, 14/10/2026). Đếm tồn THẬT trên kệ quầy — kể cả
-// thuốc đã thu tiền mà chưa giao (vẫn nằm trên kệ). Phiếu NHÁP → CHỐT; từ 31/10 CHỐT
-// là tồn cập nhật theo số đếm ngay, dòng lệch bắt lý do riêng, hoàn tác được. Mọi luật
-// ở máy chủ — màn chỉ gửi lệnh và hiện câu trả lời; KHÔNG hiện sổ trước khi đếm xong
-// (đếm mù cho khách quan), bấm Chốt mới hiện dòng lệch để ghi lý do. Giờ gõ từng ô
-// gửi kèm số: giao thuốc sau lúc đếm không bị tính là lệch.
+// Kiểm kê ở QUẦY (G6 14/10/2026; 08/12 gộp đầu / cuối ca thành LẦN kiểm kê, kiểm bất
+// cứ lúc nào, nhiều lần một ngày). Đếm tồn THẬT trên kệ quầy — kể cả thuốc đã thu tiền
+// mà chưa giao. Lần NHÁP → CHỐT: tồn cập nhật theo số đếm ngay, dòng lệch bắt lý do
+// riêng, hoàn tác được. Mọi luật ở máy chủ — màn chỉ gửi lệnh và hiện câu trả lời;
+// KHÔNG hiện sổ trước khi đếm xong (đếm mù), bấm Chốt mới hiện dòng lệch để ghi lý do.
+// Giờ gõ từng ô gửi kèm số: giao thuốc sau lúc đếm không bị tính là lệch.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -13,6 +13,7 @@ import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
 import { INPUT, TBL_HEAD, TBL_WRAP } from "../../form-ui";
+import DanhSachLan, { gioVn, tenPhieu } from "./DanhSachLan";
 import DongLechChot from "./DongLechChot";
 import type { InvBatch } from "./InventoryBoard";
 import { dongCuaPhieu, hanNgan, khoaDong, soCuaDong, soDaNhap } from "./dong-kiem-ca";
@@ -22,21 +23,14 @@ import { dongCanGui, type ManDem } from "./gui-dem";
 import { ChuTuLuu, useTuLuuKiemCa } from "./tu-luu-kiem-ca";
 import {
   goi,
-  type Ca,
   type DongLech,
+  type KetQuaChep,
   type KetQuaDieuChinh,
-  type Loai,
   type Nhac,
   type Phieu,
   type TomTat,
 } from "./kiem-ca-kieu";
 
-const NHAN_CA: Record<Ca, string> = { SANG: "Ca sáng", CHIEU: "Ca chiều", TOI: "Ca tối" };
-const NHAN_LOAI: Record<Loai, string> = {
-  DAU: "Đầu ca",
-  CUOI: "Cuối ca",
-  DOT_XUAT: "Đột xuất",
-};
 const boDauThuoc = (s: string) =>
   s.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/gi, "d").toLowerCase();
 
@@ -50,27 +44,20 @@ export default function KiemKeCa({
   batches,
   ghiDuoc = false,
   ngayDau,
-  caDau,
-  loaiCoDinh,
 }: {
   batches: InvBatch[];
   /** Có quyền ghi kho — chỉ ẩn / hiện nút, máy chủ vẫn kiểm. */
   ghiDuoc?: boolean;
-  /** Mở sẵn ngày / ca này (link từ báo cáo hàng hoá) thay vì hôm nay + ca hiện tại. */
+  /** Mở sẵn ngày này (link từ báo cáo hàng hoá) thay vì hôm nay. */
   ngayDau?: string;
-  caDau?: Ca;
-  /** 16/10: "Kiểm đầu ca" và "Kiểm cuối ca" là hai tab riêng — tab đã chọn loại, ẩn ô Loại. */
-  loaiCoDinh?: Loai;
 }) {
   const [ngay, setNgay] = useState(() => ngayDau ?? homNayVn());
   // Giá trị đang hiện ở ô Ngày — đi trước `ngay` trong lúc chờ xả tự lưu.
   const [ngayO, setNgayO] = useState(ngay);
-  const [ca, setCa] = useState<Ca>(caDau ?? "SANG");
-  // Ca mở từ link được giữ cho tới khi người dùng tự đổi ngày; không thì "ca hiện
-  // tại" máy chủ nhắc sẽ đè lên ca của báo cáo đang xem.
-  const giuCaDau = useRef(caDau !== undefined);
-  const daTuMoPhieu = useRef<string | null>(null);
-  const [loai, setLoai] = useState<Loai>(loaiCoDinh ?? "CUOI");
+  // Ngày đã tự mở sẵn một lần (nháp, không thì lần mới nhất) — đổi ngày thì mở lại.
+  const daTuMo = useRef<string | null>(null);
+  const [nhac, setNhac] = useState<Nhac | null>(null);
+  const [thongBao, setThongBao] = useState<string | null>(null);
   const [ds, setDs] = useState<TomTat[] | null>(null);
   const [phieu, setPhieu] = useState<Phieu | null>(null);
   const [nhap, setNhap] = useState<Record<string, string>>({});
@@ -101,9 +88,7 @@ export default function KiemKeCa({
         goi<{ items: TomTat[] }>("GET", `${URL_GOC}?ngay=${ngay}`),
       ]);
       if (bo) return;
-      if (n.ok) {
-        if (!giuCaDau.current) setCa(n.data.ca);
-      }
+      if (n.ok) setNhac(n.data);
       if (d.ok) setDs(d.data.items);
     })();
     return () => {
@@ -174,33 +159,52 @@ export default function KiemKeCa({
       await doi(() => docLai(id));
     });
 
-  const loaiDangKiem = loaiCoDinh ?? loai;
-
+  // Mở sẵn lần đang nháp, không thì bản mới nhất của lần cuối — KHÔNG tự tạo lần mới
+  // (lần mới chỉ khi bấm "Kiểm kê mới"; mở lần = một mốc trong ngày).
   useEffect(() => {
-    if (!ghiDuoc || ds === null) return;
-    const khoa = `${ngay}:${ca}:${loaiDangKiem}`;
-    if (daTuMoPhieu.current === khoa) return;
-    daTuMoPhieu.current = khoa;
-
+    if (ds === null || daTuMo.current === ngay) return;
+    daTuMo.current = ngay;
+    const chon =
+      ds.find((p) => p.loai === "KIEM_KE" && p.trang_thai === "NHAP" && !p.phieu_truoc_id) ??
+      [...ds].sort((a, b) => (b.lan_thu ?? 0) - (a.lan_thu ?? 0) || b.phien_ban - a.phien_ban)[0];
+    if (!chon) return;
     void (async () => {
-      setDang(true);
-      setLoi(null);
-      const coSan = ds.find((p) => p.ca === ca && p.loai === loaiDangKiem);
-      const r = coSan
-        ? await goi<Phieu>("GET", `${URL_GOC}/${coSan.id}`)
-        : await goi<Phieu>("POST", URL_GOC, { ngay, ca, loai: loaiDangKiem });
-      // Strict Mode có thể chạy effect hai lượt khi mount. Giữ kết quả lượt đầu
-      // nếu vẫn đúng ca; bỏ kết quả cũ khi người dùng đã đổi ca / ngày.
-      if (daTuMoPhieu.current !== khoa) return;
-      setDang(false);
-      if (!r.ok) {
-        setLoi(r.loi);
-        return;
-      }
-      nap(r.data);
-      if (!coSan) void taiDs(ngay);
+      const r = await goi<Phieu>("GET", `${URL_GOC}/${chon.id}`);
+      // Strict Mode chạy effect hai lượt: lượt sau thoát ở dòng đầu; đã đổi ngày thì bỏ.
+      if (daTuMo.current !== ngay || !r.ok) return;
+      setPhieu(r.data);
+      setGioGo({});
+      setNhap(soDaNhap(r.data.dong));
     })();
-  }, [ca, ds, ghiDuoc, loaiDangKiem, ngay, taiDs]);
+  }, [ds, ngay]);
+
+  /** "Kiểm kê mới" / "Tiếp tục lần đang nháp": máy chủ mở lần mới hoặc trả nháp của
+   *  cơ sở (mỗi cơ sở một nháp). Nháp bỏ quên ngày cũ còn số thì nhảy sang ngày đó. */
+  const moLan = () =>
+    chay(async () => {
+      setKetQuaDC(null);
+      setThongBao(null);
+      await doi(async () => {
+        const r = await goi<Phieu & { nhap_ngay_cu?: boolean }>("POST", URL_GOC, {});
+        if (!r.ok) {
+          setLoi(r.loi);
+          return;
+        }
+        nap(r.data);
+        if (r.data.ngay !== ngay) {
+          daTuMo.current = r.data.ngay;
+          setNgay(r.data.ngay);
+          setNgayO(r.data.ngay);
+          setDs(null);
+        } else void taiDs(ngay);
+        if (r.data.nhap_ngay_cu) {
+          setThongBao(
+            `Lần kiểm ngày ${r.data.ngay.split("-").reverse().join("/")} chưa chốt — chốt lần này` +
+              " (hoặc xoá hết số đã nhập) rồi mới mở được lần mới.",
+          );
+        }
+      });
+    });
 
   /** "Lưu nháp" / trước "Chốt": cùng hàng đợi tự lưu (không POST riêng — bản chụp
    *  lúc bấm từng đè số vừa gõ). Lỗi hiện ở dòng trạng thái cạnh nút. */
@@ -212,9 +216,9 @@ export default function KiemKeCa({
     return tuLuu.luuTay();
   };
 
-  const buocPhieu = async (b: string, body: unknown = {}): Promise<Phieu | null> => {
+  const buocPhieu = async <T = Phieu,>(b: string, body: unknown = {}): Promise<T | null> => {
     if (!phieu) return null;
-    const r = await goi<Phieu>("POST", `${URL_GOC}/${phieu.id}/${b}`, body);
+    const r = await goi<T>("POST", `${URL_GOC}/${phieu.id}/${b}`, body);
     if (!r.ok) {
       setLoi(r.loi);
       return null;
@@ -246,17 +250,26 @@ export default function KiemKeCa({
       });
       if (p) {
         nap(p);
+        setThongBao(null);
         setLechCho(null);
         setLyDoDong({});
         void taiDs(ngay);
       }
     });
 
-  const dungSoTruoc = () =>
+  /** 08/12 (nhân viên báo "không tự chép"): máy chủ trả số dòng đã chép / giữ số gõ
+   *  tay — màn nói rõ, không còn bấm mà không thấy gì. */
+  const chepLanTruoc = () =>
     chay(async () => {
+      setThongBao(null);
       await doi(async () => {
-        const p = await buocPhieu("dung-so-cuoi-ca-truoc");
-        if (p) nap(p);
+        const p = await buocPhieu<Phieu & { chep: KetQuaChep }>("chep-lan-gan-nhat");
+        if (!p) return;
+        nap(p);
+        const c = p.chep;
+        const luc = `${gioVn(c.nguon_chot_luc)} ${new Date(c.nguon_chot_luc).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`;
+        const giu = c.giu_tay ? `; giữ nguyên ${c.giu_tay} dòng đã gõ tay.` : ".";
+        setThongBao(`Đã chép ${c.da_chep} dòng từ lần kiểm chốt lúc ${luc}${giu}`);
       });
     });
 
@@ -305,6 +318,8 @@ export default function KiemKeCa({
     });
 
   const daChot = phieu?.trang_thai === "CHOT";
+  const tt = ds?.find((p) => p.id === phieu?.id) ?? null; // cờ máy chủ tính cho phiếu đang mở
+  const coNhap = ds?.some((p) => p.loai === "KIEM_KE" && p.trang_thai === "NHAP" && !p.phieu_truoc_id);
   const coLech = (phieu?.dong ?? []).some(
     (d) => d.lech !== null && d.lech !== 0 && d.giao_da_tach === null,
   );
@@ -322,7 +337,7 @@ export default function KiemKeCa({
         </p>
       ) : null}
 
-      <section aria-label="Ca kiểm kê" className="flex flex-wrap items-end gap-2">
+      <section aria-label="Kiểm kê trong ngày" className="flex flex-wrap items-end gap-2">
         <label className="block">
           <span className="mb-1 block text-meta text-ink-soft">Ngày</span>
           <input
@@ -335,13 +350,13 @@ export default function KiemKeCa({
               setNgayO(v);
               const cu = ngay;
               void doi(() => {
-                giuCaDau.current = false;
-                daTuMoPhieu.current = null;
+                daTuMo.current = null;
                 setNgay(v);
                 setPhieu(null);
                 setDs(null);
                 setLoi(null);
                 setKetQuaDC(null);
+                setThongBao(null);
               }).then((ok) => {
                 if (!ok) setNgayO((o) => (o === v ? cu : o));
               });
@@ -349,110 +364,23 @@ export default function KiemKeCa({
             className={INPUT}
           />
         </label>
-        <div
-          role="group"
-          aria-label="Ca và phiếu kiểm kê"
-          className="w-full min-w-0 max-w-full flex-none sm:w-fit sm:min-w-[24rem]"
-        >
-          <span className="mb-1 block text-meta text-ink-soft">Ca</span>
-          <div className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-lg border border-line bg-surface px-1.5 py-1 shadow-card">
-            <select
-              aria-label="Ca"
-              value={ca}
-              onChange={(e) => {
-                const v = e.target.value as Ca;
-                void doi(() => {
-                  giuCaDau.current = true;
-                  daTuMoPhieu.current = null;
-                  setCa(v);
-                  setPhieu(null);
-                  setLoi(null);
-                  setKetQuaDC(null);
-                });
-              }}
-              className="min-h-9 w-40 shrink-0 rounded-md border-0 bg-transparent px-2 text-sm font-medium text-ink outline-none focus:ring-2 focus:ring-brand-600/15"
-            >
-              {(Object.keys(NHAN_CA) as Ca[]).map((c) => (
-                <option key={c} value={c}>
-                  {NHAN_CA[c]}
-                </option>
-              ))}
-            </select>
-            <ul aria-label="Phiếu kiểm trong ca này" className="flex min-w-0 max-w-full flex-1 basis-full flex-wrap items-center gap-1.5 sm:basis-0">
-              {ds === null
-                ? null
-                : ds.filter((p) => !loaiCoDinh || p.loai === loaiCoDinh).map((p) => (
-                    <li key={p.id} className="min-w-0 max-w-full">
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-auto! py-1 text-left whitespace-normal!"
-                        variant={phieu?.id === p.id ? "primary" : "secondary"}
-                        onClick={() =>
-                          void doi(() => {
-                            daTuMoPhieu.current = `${ngay}:${p.ca}:${p.loai}`;
-                            setCa(p.ca);
-                            return moCu(p.id);
-                          })
-                        }
-                      >
-                        {NHAN_CA[p.ca]} · {NHAN_LOAI[p.loai]} ·{" "}
-                        {p.trang_thai === "CHOT" ? `đã chốt (${p.so_lech} lệch)` : "đang nhập — chưa chốt"}
-                        {p.phien_ban > 1 ? ` · bản sửa ${p.phien_ban}` : ""}
-                        {p.phieu_sau_id ? " · có bản sửa" : ""}
-                        {p.so_chua_ap > 0 ? " · còn dòng chưa khớp" : ""}
-                        {p.hoan_tac_luc ? " · đã hoàn tác" : ""}
-                      </Button>
-                    </li>
-                  ))}
-            </ul>
-          </div>
-        </div>
-        {loaiCoDinh ? null : (
-          <label className="block">
-            <span className="mb-1 block text-meta text-ink-soft">Loại</span>
-            <select
-              value={loai}
-              onChange={(e) => {
-                const v = e.target.value as Loai;
-                void doi(() => setLoai(v));
-              }}
-              className={INPUT}
-            >
-              {(Object.keys(NHAN_LOAI) as Loai[]).map((l) => (
-                <option key={l} value={l}>
-                  {NHAN_LOAI[l]}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        {ghiDuoc ? (
+          <Button type="button" variant="primary" disabled={dang} onClick={() => void moLan()}>
+            {coNhap ? "Tiếp tục lần đang nháp" : "Kiểm kê mới"}
+          </Button>
+        ) : null}
+        {nhac?.chua_kiem && nhac.ngay === homNayVn() ? (
+          <Chip tone="warning">Hôm nay chưa kiểm kê lần nào</Chip>
+        ) : null}
       </section>
 
-      {loaiCoDinh && ds?.some((p) => p.loai === "DOT_XUAT") ? (
-        <details className="rounded-control border border-line bg-surface p-3">
-          <summary className="cursor-pointer text-body font-medium text-ink">
-            Phiếu kiểm đột xuất trong ngày
-          </summary>
-          <ul className="mt-2 flex flex-wrap gap-2">
-            {ds.filter((p) => p.loai === "DOT_XUAT").map((p) => (
-              <li key={p.id} className="min-w-0 max-w-full">
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-auto! py-1 text-left whitespace-normal!"
-                  variant={phieu?.id === p.id ? "primary" : "secondary"}
-                  onClick={() => void moCu(p.id)}
-                >
-                  {NHAN_CA[p.ca]} · Kiểm đột xuất ·{" "}
-                  {p.trang_thai === "CHOT"
-                    ? `đã chốt (${p.so_lech} lệch)`
-                    : "đang nhập — chưa chốt"}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </details>
+      {ds === null ? null : (
+        <DanhSachLan ds={ds} dangMo={phieu?.id ?? null} onMo={(id) => void moCu(id)} />
+      )}
+      {thongBao ? (
+        <p role="status" className="text-meta text-ink">
+          {thongBao}
+        </p>
       ) : null}
 
       {phieu ? (
@@ -462,11 +390,12 @@ export default function KiemKeCa({
         >
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-title text-ink">
-              {NHAN_CA[phieu.ca]} · {NHAN_LOAI[phieu.loai]} · {phieu.ngay.split("-").reverse().join("/")}
+              {tenPhieu(ds, phieu)} · {phieu.ngay.split("-").reverse().join("/")}
             </h3>
             <Chip tone={daChot ? "success" : "warning"}>{daChot ? "Đã chốt" : "Nháp"}</Chip>
             {daChot && phieu.mot_phan ? <Chip tone="neutral">Kiểm một phần</Chip> : null}
-            {phieu.dung_so_ca_truoc ? <Chip tone="neutral">Dùng số cuối ca trước</Chip> : null}
+            {phieu.dung_so_ca_truoc ? <Chip tone="neutral">Đã chép số lần kiểm trước</Chip> : null}
+            {phieu.chi_ghi_so ? <Chip tone="neutral">Chỉ ghi số — tồn theo lần kiểm sau</Chip> : null}
             {phieu.dong.some((d) => d.chua_ap) ? <Chip tone="danger">Còn dòng chưa khớp</Chip> : null}
             {phieu.dieu_chinh_luc ? (
               <Chip tone={phieu.hoan_tac_luc ? "neutral" : "success"}>
@@ -477,15 +406,15 @@ export default function KiemKeCa({
 
           {!daChot && ghiDuoc ? (
             <div className="flex flex-wrap gap-2">
-              {phieu.loai === "DAU" && !phieu.phieu_truoc_id ? (
+              {phieu.loai === "KIEM_KE" && !phieu.phieu_truoc_id ? (
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
                   disabled={dang}
-                  onClick={() => void dungSoTruoc()}
+                  onClick={() => void chepLanTruoc()}
                 >
-                  Dùng số cuối ca trước
+                  Chép số lần kiểm gần nhất
                 </Button>
               ) : null}
               <Button
@@ -512,7 +441,9 @@ export default function KiemKeCa({
           {!daChot && ghiDuoc && hoiChot === phieu.id ? (
             <XacNhanTaiCho
               cau={
-                lechCho && lechCho.length > 0
+                phieu.chi_ghi_so
+                  ? "Chốt bản sửa? Chỉ ghi số đếm — tồn giữ theo lần kiểm sau, không đổi."
+                  : lechCho && lechCho.length > 0
                   ? `Có ${lechCho.length} dòng lệch. Ghi lý do từng dòng rồi chốt: tồn cập nhật theo số đếm ngay, hoàn tác được.`
                   : "Chốt kiểm kê? Khớp sổ, tồn không đổi."
               }
@@ -555,7 +486,7 @@ export default function KiemKeCa({
                 Đã đếm {soDaDem} / {hang.length} {hang.some((d) => d.lo) ? "lô" : "mặt hàng"}
               </span>
             </div>
-            <table data-excel-ten="Kiểm ca quầy" className="w-full min-w-xl text-left text-body">
+            <table data-excel-ten={tt?.lan_thu ? `Kiểm kê lần ${tt.lan_thu}` : "Kiểm kê quầy"}className="w-full min-w-xl text-left text-body">
               <thead className={TBL_HEAD}>
                 <tr>
                   <th className="px-3 py-2">Thuốc</th>
@@ -676,8 +607,13 @@ export default function KiemKeCa({
                   onClick={() => void chay(() => docLai(phieu.phieu_sau_id!))}>
                   Xem bản sửa tiếp theo
                 </Button>
-              ) : ghiDuoc && (!phieu.dieu_chinh_luc || phieu.hoan_tac_luc) ? (
+              ) : ghiDuoc && (tt?.cach_sua === "THUONG" || tt?.cach_sua === "CHI_GHI_SO") ? (
                 <div className="flex flex-wrap items-end gap-2">
+                  {tt.cach_sua === "CHI_GHI_SO" ? (
+                    <p className="w-full text-meta text-ink-muted">
+                      Đã có lần kiểm sau: bản sửa chỉ ghi số đếm, tồn giữ theo lần kiểm sau.
+                    </p>
+                  ) : null}
                   <label className="block min-w-0 flex-1">
                     <span className="mb-1 block text-meta text-ink-soft">Lý do sửa số đếm đã chốt</span>
                     <input value={lyDoSua} maxLength={1000} onChange={(e) => setLyDoSua(e.target.value)}
@@ -686,7 +622,7 @@ export default function KiemKeCa({
                   <Button type="button" variant="secondary" disabled={dang || !lyDoSua.trim()}
                     onClick={() => void suaSoDem()}>Sửa số đếm</Button>
                 </div>
-              ) : ghiDuoc ? (
+              ) : ghiDuoc && tt?.cach_sua === "PHAI_HOAN_TAC" ? (
                 <p className="text-meta text-ink-muted">Muốn sửa số đếm, hoàn tác phiếu trước.</p>
               ) : null}
               {ghiDuoc && coLech && !phieu.dieu_chinh_luc && !phieu.phieu_sau_id ? (
@@ -712,7 +648,8 @@ export default function KiemKeCa({
                   </Button>
                 </div>
               ) : null}
-              {ghiDuoc && phieu.dieu_chinh_luc && !phieu.hoan_tac_luc ? (
+              {/* CHI_GHI_SO ở phiếu còn điều chỉnh = đã có lần kiểm sau: máy chủ chặn hoàn tác. */}
+              {ghiDuoc && phieu.dieu_chinh_luc && !phieu.hoan_tac_luc && tt?.cach_sua !== "CHI_GHI_SO" ? (
                 <Button type="button" variant="secondary" disabled={dang} onClick={() => void hoanTac()}>
                   Hoàn tác phiếu kiểm
                 </Button>

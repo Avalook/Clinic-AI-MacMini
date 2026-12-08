@@ -1,0 +1,75 @@
+"""Xếp phiếu kiểm kê thành LẦN cho màn (`services/kiem_ke/danh_sach.xep_lan`)."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from typing import Any
+
+from clinicai.services.kiem_ke.danh_sach import xep_lan
+
+D = date(2026, 12, 8)
+
+
+def _p(
+    id_: str,
+    gio: int | None,
+    *,
+    truoc: str | None = None,
+    loai: str = "KIEM_KE",
+    ngay: date = D,
+) -> dict[str, Any]:
+    return {
+        "id": id_,
+        "ngay": ngay,
+        "loai": loai,
+        "phieu_truoc_id": truoc,
+        "trang_thai": "NHAP" if gio is None else "CHOT",
+        "chot_luc": None
+        if gio is None
+        else datetime(2026, 12, 8, gio, tzinfo=timezone.utc),
+    }
+
+
+def _theo(rows: list[dict[str, Any]]) -> dict[str, tuple[Any, Any, Any]]:
+    return {r["id"]: (r["goc_id"], r["lan_thu"], r["nhan_lan"]) for r in xep_lan(rows)}
+
+
+def test_mot_lan_vua_dau_vua_cuoi() -> None:
+    assert _theo([_p("a", 3)]) == {"a": ("a", 1, "Đầu và cuối ngày")}
+
+
+def test_thu_tu_theo_gio_chot_khong_theo_thu_tu_dong() -> None:
+    kq = _theo([_p("c", 9), _p("a", 1), _p("b", 5)])
+    assert kq == {
+        "a": ("a", 1, "Đầu ngày"),
+        "b": ("b", 2, None),
+        "c": ("c", 3, "Cuối ngày"),
+    }
+
+
+def test_ban_sua_thuoc_lan_goc_khong_doi_thu_tu() -> None:
+    # Bản sửa chốt muộn hơn lần 2 vẫn là lần 1; bản sửa 3 nối qua bản sửa 2.
+    kq = _theo(
+        [_p("a", 1), _p("b", 5), _p("a2", 8, truoc="a"), _p("a3", 9, truoc="a2")]
+    )
+    assert kq["a2"] == ("a", 1, "Đầu ngày")
+    assert kq["a3"] == ("a", 1, "Đầu ngày")
+    assert kq["b"] == ("b", 2, "Cuối ngày")
+
+
+def test_nhap_va_phieu_cu_khong_co_so_lan() -> None:
+    kq = _theo([_p("n", None), _p("d", 1, loai="DAU"), _p("a", 2)])
+    assert kq["n"] == ("n", None, None)
+    assert kq["d"] == ("d", None, None)
+    assert kq["a"] == ("a", 1, "Đầu và cuối ngày")
+
+
+def test_moi_ngay_dem_rieng() -> None:
+    kq = _theo([_p("a", 1), _p("b", 2, ngay=date(2026, 12, 7))])
+    assert kq["a"][1:] == (1, "Đầu và cuối ngày")
+    assert kq["b"][1:] == (1, "Đầu và cuối ngày")
+
+
+def test_goc_ngoai_danh_sach_van_gom_dung() -> None:
+    # Danh sách cắt 60 dòng: bản sửa còn, gốc đã rơi ra ngoài.
+    assert _theo([_p("x2", 4, truoc="x")])["x2"] == ("x", None, None)

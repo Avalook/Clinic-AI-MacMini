@@ -112,3 +112,11 @@
 4. **Đường cũ:** hàm `mo_phieu`, `dung_so_cuoi_ca_truoc`, `nhac_thieu_kiem` đã xoá
    khỏi máy chủ; test dựng phiếu cũ bằng `src/tests/kiem_ca_cu.py`. Cửa
    `POST /pharmacy/kiem-ke-ca` nhận `loai` cũ → 409 "tải lại trang".
+5. **Màn:** không tự tạo lần mới khi mở tab (chỉ khi bấm "Kiểm kê mới"); mở sẵn lần
+   đang nháp, không thì lần mới nhất. Lần thứ mấy / nhãn đầu-cuối ngày / cách sửa
+   (`cach_sua`: THUONG · CHI_GHI_SO · PHAI_HOAN_TAC) do máy chủ tính ở
+   `services/kiem_ke/danh_sach.py`; màn chỉ vẽ. Excel: mỗi lần xuất một trang "Kiểm kê
+   lần N" (bảng đang mở) — chưa xuất gộp nhiều lần trong một tệp.
+6. **Phát hiện khi bấm thử (chưa sửa, ngoài phạm vi):** hoàn tác phiếu khách trả ghi
+   sổ bằng `ADJUST` (`khach_tra_thuoc/hoan_tac.py`), mà kiểm kê bỏ qua ADJUST khi tính
+   "sổ lúc đếm" → nếu khách trả + hoàn tác rơi giữa lúc đếm và lúc chốt thì ra lệch giả.

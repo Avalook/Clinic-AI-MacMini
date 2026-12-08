@@ -201,6 +201,20 @@ async def nhac_kiem_ke(
     }
 
 
+async def cach_sua(conn: asyncpg.Connection, identity: StaffIdentity, p: Any) -> str:
+    """Phiếu đã chốt `p` thêm bản sửa theo cách nào — câu hỏi này chỉ trả lời ở đây
+    (nút "Sửa số đếm" của màn đọc nó qua danh sách lần).
+    THUONG: bản sửa chốt thì tồn theo nó · CHI_GHI_SO: tồn giữ theo lần kiểm sau ·
+    PHAI_HOAN_TAC: còn điều chỉnh tồn mà chưa có lần kiểm sau — hoàn tác trước."""
+    if p["chi_ghi_so"]:
+        return "CHI_GHI_SO"
+    if p["dieu_chinh_luc"] is not None and p["hoan_tac_luc"] is None:
+        if await bi_kiem_sau_chan(conn, identity, str(p["id"])):
+            return "CHI_GHI_SO"
+        return "PHAI_HOAN_TAC"
+    return "THUONG"
+
+
 async def sua_so_dem(
     pool: asyncpg.Pool, *, identity: StaffIdentity, phieu_id: Any, ly_do: Any
 ) -> dict[str, Any]:
@@ -232,11 +246,10 @@ async def sua_so_dem(
         )
         if moi:
             return await _doc_phieu(conn, identity, moi)
-        chi_ghi_so = bool(p["chi_ghi_so"])
-        if p["dieu_chinh_luc"] is not None and p["hoan_tac_luc"] is None:
-            if not await bi_kiem_sau_chan(conn, identity, pid):
-                raise ConflictError("Hoàn tác điều chỉnh tồn trước khi sửa số đếm.")
-            chi_ghi_so = True
+        cach = await cach_sua(conn, identity, p)
+        if cach == "PHAI_HOAN_TAC":
+            raise ConflictError("Hoàn tác điều chỉnh tồn trước khi sửa số đếm.")
+        chi_ghi_so = cach == "CHI_GHI_SO"
         moi = await conn.fetchval(
             "INSERT INTO public.kiem_ke_ca (clinic_id, location_id, ngay, ca, loai,"
             " tao_boi, phieu_truoc_id, phien_ban, ly_do_sua, chi_ghi_so) VALUES"

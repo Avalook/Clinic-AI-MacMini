@@ -21,6 +21,7 @@ from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.kiem_ke import lan
 from clinicai.services.kiem_ke.bao_cao import kiem_trong_khoang
+from clinicai.services.kiem_ke.danh_sach import danh_sach_lan
 from tests.kiem_ca_cu import mo_phieu_cu
 from tests.services.test_kho_quay_db import Co, co  # noqa: F401
 from tests.services.test_kiem_ke_ca_db import _chot, _dem, _thuoc_co_ton, _ton
@@ -217,6 +218,12 @@ async def test_sua_lan_cu_da_co_lan_sau_chi_ghi_so_khong_doi_ton(co: Co) -> None
         await lan.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=l2, ly_do="x")
     with pytest.raises(ConflictError):  # lần cũ không hoàn tác được nữa
         await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=l1)
+    ds = {
+        r["id"]: (r["lan_thu"], r["nhan_lan"], r["cach_sua"])
+        for r in await danh_sach_lan(co.q.pool, identity=co.ds)
+    }  # màn đọc đúng câu trả lời mà sua_so_dem dùng
+    assert ds[l1] == (1, "Đầu ngày", "CHI_GHI_SO")
+    assert ds[l2] == (2, "Cuối ngày", "PHAI_HOAN_TAC")
     sua = await lan.sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=l1, ly_do="đếm sót 1 hộp"
     )
