@@ -46,5 +46,6 @@ export async function POST(
   // chủ chép lần ★ gần nhất — nhân viên tưởng đã lấy lại số lần cũ (bấm thử 08/12).
   const nguon = new URL(request.url).searchParams.get("nguon_id");
   const qs = buoc === "chep-lan-gan-nhat" && nguon && UUID_RE.test(nguon) ? `?nguon_id=${nguon}` : "";
-  return proxyJsonToBackend("POST", `/api/v1/pharmacy/kiem-ke-ca/${id}/${buoc}${qs}`, body);
+  // Query nối NGOÀI chuỗi đường dẫn: máy kiểm `test_dashboard_backend_paths` đọc chuỗi này.
+  return proxyJsonToBackend("POST", `/api/v1/pharmacy/kiem-ke-ca/${id}/${buoc}` + qs, body);
 }

@@ -85,7 +85,7 @@ test("proxy kiểm kê: danh sách trắng bước ghi, id phải là uuid, khô
   // chép nhầm lần ★ gần nhất (bấm thử local 08/12 bắt được).
   assert.match(buoc, /searchParams\.get\("nguon_id"\)/);
   assert.match(buoc, /UUID_RE\.test\(nguon\)/);
-  assert.match(buoc, /\$\{buoc\}\$\{qs\}`, body\)/);
+  assert.match(buoc, /\$\{buoc\}` \+ qs, body\)/);
   assert.match(doc("app/api/pharmacy/kiem-ke-ca/[id]/route.ts"), /UUID_RE\.test\(id\)/);
   assert.match(doc("app/api/pharmacy/kiem-ke-ca/route.ts"), /\/api\/v1\/pharmacy\/kiem-ke-ca/);
 });
