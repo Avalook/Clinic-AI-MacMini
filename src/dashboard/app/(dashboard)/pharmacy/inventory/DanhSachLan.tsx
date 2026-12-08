@@ -1,9 +1,10 @@
-// Các lần kiểm kê trong một ngày (Tuyền 08/12/2026): MỘT hàng nút gọn "Lần 1 · Lần 2 · …",
-// không toggle, không chữ "nháp" (lần đang đếm là "Lần N · Đang đếm"). Lần thứ mấy, lần
-// nào là "★ Cuối ngày" do máy chủ xếp sẵn (`kiem_ke/danh_sach.xep_lan`); màn chỉ gom theo
-// `goc_id` để vẽ, bấm nút là mở bản mới nhất của lần đó.
+// Các lần kiểm kê trong một ngày (Tuyền 08/12/2026): MỘT ô chọn "Lần 1 · Lần 2 · …" nằm
+// cùng hàng với ĐẦU NGÀY / CUỐI NGÀY — chọn lần nào thì hiện lần đó. Kiểm bao nhiêu lần
+// cũng được, mỗi lần một lần kiểm có lý do; lần chốt sau cùng là ★ (số báo cáo). Lần thứ
+// mấy, lần nào là ★ do máy chủ xếp sẵn (`kiem_ke/danh_sach.xep_lan`); màn chỉ gom theo
+// `goc_id` để vẽ, chọn là mở bản mới nhất của lần đó. Không chữ "nháp": "Đang đếm".
 
-import Button from "@/components/ui/Button";
+import OChon from "@/components/ui/OChon";
 import type { Ca, Loai, Phieu, TomTat } from "./kiem-ca-kieu";
 
 const NHAN_CA: Record<Ca, string> = { SANG: "Ca sáng", CHIEU: "Ca chiều", TOI: "Ca tối" };
@@ -54,30 +55,32 @@ export default function DanhSachLan({
     .map((ps) => ps.sort((a, b) => a.phien_ban - b.phien_ban))
     .sort((a, b) => thu(a[0]) - thu(b[0]) || a[0].tao_luc.localeCompare(b[0].tao_luc));
   if (lan.length === 0) return null;
+  const dangChon = lan.find((ps) => ps.some((p) => p.id === dangMo));
   return (
-    <nav aria-label="Các lần kiểm kê trong ngày" className="flex flex-wrap items-center gap-1.5">
-      <span className="text-meta text-ink-muted">Các lần trong ngày:</span>
-      {lan.map((ps) => {
-        const moi = ps[ps.length - 1];
-        const nguon = ds.find((x) => x.id === ps[0].chep_tu_id)?.lan_thu;
-        const chi = [
-          tenGoc(ps[0]),
-          moi.trang_thai === "CHOT" ? `${gioVn(ps[0].chot_luc)} · ${moi.so_lech} lệch` : "",
-          nguon ? `chép số Lần ${nguon}` : "",
-          ps.length > 1 ? `đã sửa ${ps.length - 1} lần` : "",
-        ];
-        return (
-          <Button
-            key={ps[0].goc_id}
-            type="button"
-            size="sm"
-            variant={ps.some((p) => p.id === dangMo) ? "primary" : "secondary"}
-            onClick={() => onMo(moi.id)}
-          >
-            {chi.filter(Boolean).join(" · ")}
-          </Button>
-        );
-      })}
-    </nav>
+    <label className="block">
+      <span className="mb-1 block text-meta text-ink-soft">Xem lần</span>
+      <OChon
+        aria-label="Các lần kiểm kê trong ngày"
+        value={dangChon ? dangChon[dangChon.length - 1].id : ""}
+        onChange={(e) => e.target.value && onMo(e.target.value)}
+      >
+        {dangChon ? null : <option value="">Chọn lần…</option>}
+        {lan.map((ps) => {
+          const moi = ps[ps.length - 1];
+          const nguon = ds.find((x) => x.id === ps[0].chep_tu_id)?.lan_thu;
+          const chi = [
+            tenGoc(ps[0]),
+            moi.trang_thai === "CHOT" ? `${gioVn(ps[0].chot_luc)} · ${moi.so_lech} lệch` : "",
+            nguon ? `chép số Lần ${nguon}` : "",
+            ps.length > 1 ? `đã sửa ${ps.length - 1} lần` : "",
+          ];
+          return (
+            <option key={ps[0].goc_id} value={moi.id}>
+              {chi.filter(Boolean).join(" · ")}
+            </option>
+          );
+        })}
+      </OChon>
+    </label>
   );
 }

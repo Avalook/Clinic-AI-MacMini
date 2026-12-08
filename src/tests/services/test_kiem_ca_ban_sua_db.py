@@ -17,7 +17,7 @@ import pytest
 from clinicai.api.exceptions import ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kiem_ke_ca_service as kk
-from clinicai.services.kiem_ke import lan
+from tests.kiem_ca_cu import sua_so_dem
 from tests.services.test_kho_quay_db import Co, _nhap_kho, co  # noqa: F401
 from tests.services.test_kiem_ca_theo_lo_db import _chot, _dem_lo, _hai_lo, _mo, _ton
 from tests.services.test_tien_thuoc_cp1_db import q  # noqa: F401
@@ -33,7 +33,7 @@ async def _ban_sua(co: Co, drug: str, a: str, b: str) -> str:
     pid = await _mo(co)
     await _dem_lo(co, pid, drug, **{a: 10, b: 20})
     await _chot(co, pid)
-    sua = await lan.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=pid, ly_do="nhầm")
+    sua = await sua_so_dem(co.q.pool, identity=co.ds, phieu_id=pid, ly_do="nhầm")
     return str(sua["id"])
 
 
@@ -80,7 +80,7 @@ async def test_ban_sua_lan_3_van_theo_lo(co: Co) -> None:
     assert await _ton(co, b) == 18
     await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=sua2)
     assert await _ton(co, b) == 20
-    moi = await lan.sua_so_dem(
+    moi = await sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=sua2, ly_do="đếm lại lần 3"
     )
     sua3 = str(moi["id"])
@@ -149,7 +149,7 @@ async def test_migration_chep_lo_cho_ban_sua_cu_dang_nhap(co: Co) -> None:
     await _dem_lo(co, pid, drug, **{a: 10, b: 20})
     await _dem_lo(co, pid, drug2, **{a2: 10, b2: 20})
     await _chot(co, pid)
-    sua = await lan.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=pid, ly_do="nhầm")
+    sua = await sua_so_dem(co.q.pool, identity=co.ds, phieu_id=pid, ly_do="nhầm")
     async with co.q.pool.acquire() as conn, conn.transaction():  # như bản sửa cũ
         await conn.execute(
             "DELETE FROM kiem_ke_ca_dong_lo WHERE kiem_ke_ca_id = $1::uuid", sua["id"]

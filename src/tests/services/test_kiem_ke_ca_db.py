@@ -30,11 +30,10 @@ from clinicai.core.clock import hom_nay_vn
 from clinicai.events.catalogue import CHUONG
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.bao_cao_cuoi_ngay_service import BaoCaoCuoiNgayService
-from clinicai.services.kiem_ke import lan
 from clinicai.services.kiem_ke.bao_cao import kiem_trong_khoang
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
-from tests.kiem_ca_cu import mo_phieu_cu
+from tests.kiem_ca_cu import mo_phieu_cu, sua_so_dem
 from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
@@ -726,15 +725,13 @@ async def test_sua_so_dem_giu_snapshot_va_bao_cao_chi_ban_da_chot(co: Co) -> Non
     await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=p["id"])
     goc = await kk.doc_phieu(co.q.pool, identity=co.ds, phieu_id=p["id"])
     with pytest.raises(ValidationError, match="lý do"):
-        await lan.sua_so_dem(co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do=" ")
-    ban_sua = await lan.sua_so_dem(
+        await sua_so_dem(co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do=" ")
+    ban_sua = await sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Đếm nhầm"
     )
     assert ban_sua["phieu_truoc_id"] == p["id"] and ban_sua["phien_ban"] == 2
     assert (
-        await lan.sua_so_dem(
-            co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Gọi lại"
-        )
+        await sua_so_dem(co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Gọi lại")
     )["id"] == ban_sua["id"]
     async with co.q.pool.acquire() as conn:
         k = await kiem_trong_khoang(
@@ -777,11 +774,9 @@ async def test_sua_so_dem_bat_hoan_tac_va_khong_tru_hai_lan(co: Co) -> None:
     await _chot(co, p["id"])
     assert await _ton(co, drug) == D(8)
     with pytest.raises(ConflictError, match="Hoàn tác"):
-        await lan.sua_so_dem(
-            co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Đếm nhầm"
-        )
+        await sua_so_dem(co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Đếm nhầm")
     await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=p["id"])
-    ban_sua = await lan.sua_so_dem(
+    ban_sua = await sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Đếm lại"
     )
     await _dem(co, ban_sua["id"], **{drug: 9})
@@ -800,13 +795,13 @@ async def test_sua_so_dem_chan_thuoc_moi_va_khac_co_so(co: Co) -> None:
     from dataclasses import replace
 
     with pytest.raises(NotFoundError):
-        await lan.sua_so_dem(
+        await sua_so_dem(
             co.q.pool,
             identity=replace(co.ds, location_id=str(uuid.uuid4())),
             phieu_id=p["id"],
             ly_do="Khác cơ sở",
         )
-    sua = await lan.sua_so_dem(
+    sua = await sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Đếm nhầm"
     )
     drug2, _lo2 = await _thuoc_co_ton(co)
@@ -822,9 +817,7 @@ async def test_sua_so_dem_dong_thoi_chi_mot_ban(co: Co) -> None:
     await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=p["id"])
     a, b = await asyncio.gather(
         *(
-            lan.sua_so_dem(
-                co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Nhập nhầm"
-            )
+            sua_so_dem(co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Nhập nhầm")
             for _ in range(2)
         )
     )

@@ -14,8 +14,7 @@ from pathlib import Path
 import pytest
 
 from clinicai.core.clock import hom_nay_vn
-from clinicai.services.kiem_ke import lan
-from tests.kiem_ca_cu import mo_phieu_cu
+from tests.kiem_ca_cu import mo_phieu_cu, sua_so_dem
 from tests.services.test_kho_quay_db import Co, co  # noqa: F401
 from tests.services.test_kiem_ke_ca_db import _chot, _dem, _thuoc_co_ton
 from tests.services.test_tien_thuoc_cp1_db import q  # noqa: F401
@@ -36,7 +35,7 @@ async def test_migration_dinh_chinh_chay_lai_khong_mat_du_lieu(co: Co) -> None:
     )
     await _dem(co, p["id"], **{drug: 10})
     await _chot(co, p["id"])
-    sua = await lan.sua_so_dem(
+    sua = await sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Thử migration"
     )
     async with co.q.pool.acquire() as conn:

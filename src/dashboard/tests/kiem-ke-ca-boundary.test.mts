@@ -59,6 +59,9 @@ const MOCK = {
   // 08/12: danh sách lần (toggle) tách khỏi KiemKeCa.tsx.
   "./DanhSachLan": { __esModule: true, default: () => null, gioVn: () => "", tenPhieu: () => "" },
   "./DauCuoiNgay": { __esModule: true, default: () => null, mauChep: () => ({ lop: "", ghi: null }) },
+  // 08/12: hỏi lý do "Kiểm kê lại" và chân phiếu đã chốt tách khỏi KiemKeCa.tsx.
+  "./HoiLyDoLan": () => null,
+  "./ChanPhieuChot": () => null,
   // 20/11: kiểu + lời gọi API và tự lưu nháp tách khỏi KiemKeCa.tsx.
   "./kiem-ca-kieu": { goi: () => new Promise(() => {}) },
   "./gui-dem": { dongCanGui: () => [] },
@@ -75,7 +78,9 @@ const MOCK = {
 
 test("proxy kiểm kê: danh sách trắng bước ghi, id phải là uuid, không có đường lạ", () => {
   const buoc = doc("app/api/pharmacy/kiem-ke-ca/[id]/[buoc]/route.ts");
-  for (const b of ["dem", "chep-lan-gan-nhat", "chot", "dieu-chinh", "hoan-tac-dieu-chinh", "sua-so-dem"]) {
+  // Đường cũ "Sửa số đếm" đã đóng (Tuyền 08/12: sai thì kiểm lần mới, có lý do).
+  assert.doesNotMatch(buoc, /"sua-so-dem"/);
+  for (const b of ["dem", "chep-lan-gan-nhat", "chot", "dieu-chinh", "hoan-tac-dieu-chinh"]) {
     assert.match(buoc, new RegExp(`"${b}"`));
   }
   assert.doesNotMatch(buoc, /"dung-so-cuoi-ca-truoc"/); // cửa cũ đã xoá ở máy chủ (08/12)
@@ -259,8 +264,9 @@ test("Kiểm đầu/cuối ca: tìm từng thuốc, giữ số đã nhập khi l
   assert.match(kieu, /loiKyThuat = \/mã lỗi/);
   assert.match(kieu, /lỗi chưa lường trước\/i/);
   assert.match(kiem, /import \{\s*goi,[\s\S]*?\} from "\.\/kiem-ca-kieu"/);
-  // Mở lần: POST không gửi ngày / ca / loại — máy chủ mở lần hoặc trả nháp của cơ sở.
-  assert.match(kiem, /\("POST", URL_GOC, \{\}\)/);
+  // Mở lần: POST không gửi ngày / ca / loại — máy chủ mở lần hoặc trả nháp của cơ sở;
+  // chỉ gửi lý do (bắt buộc từ lần 2 trong ngày — máy chủ ép).
+  assert.match(kiem, /\("POST", URL_GOC, \{ ghi_chu: lyDo \|\| null \}\)/);
   assert.doesNotMatch(kiem, /loai: loaiDangKiem|Phiếu đầu ca trong ngày|Phiếu cuối ca trong ngày/);
 });
 
@@ -271,10 +277,10 @@ test("Kiểm kê hai nút (08/12): ★ / đầu-cuối ngày / màu ô chép ch�
   // Lần thứ mấy / ★ cuối ngày do máy chủ xếp; màn không tự đếm thứ tự.
   assert.match(lan, /g\.lan_thu/);
   assert.match(lan, /g\.nhan_lan/);
-  // Tuyền 08/12: một hàng nút gọn, không toggle, không chữ "nháp".
-  assert.match(lan, /<nav aria-label="Các lần kiểm kê trong ngày"/);
-  assert.doesNotMatch(lan, /<details|nháp|đang nhập/i);
-  assert.doesNotMatch(lan, /Đầu ngày|Cuối ngày/);
+  // Tuyền 08/12: MỘT ô chọn lần, cùng hàng với ô đầu / cuối ngày; không chữ "nháp".
+  assert.match(lan, /<OChon\s+aria-label="Các lần kiểm kê trong ngày"/);
+  assert.doesNotMatch(lan, /<details|<nav|nháp|đang nhập/i);
+  assert.doesNotMatch(lan, /Đầu ngày|Cuối ngày/); // ô chọn + lý do: kiem-ke-lan-cuoi-boundary
   assert.doesNotMatch(kiem, />\s*Lưu nháp|"Nháp"/);
   // Ô đầu / cuối ngày: ★ theo cờ `la_cuoi_ngay`, đầu ngày theo `nhac.dau_ngay`.
   assert.match(dc, /p\.la_cuoi_ngay/);
@@ -283,7 +289,10 @@ test("Kiểm kê hai nút (08/12): ★ / đầu-cuối ngày / màu ô chép ch�
   assert.match(dc, /s\.chep_chua_dem/);
   assert.match(kiem, /const mau = mauChep\(s\);/);
   // "★ Dùng lại số" chỉ theo cờ máy chủ; nút cũ Sửa số đếm · Điều chỉnh · Hoàn tác đã gỡ.
-  assert.match(kiem, /ghiDuoc && tt\?\.dung_lai_duoc \?/);
+  // Ai ghi được lần ĐÃ CHỐT: cờ `sua_duoc` từng lần (người trực đúng ca / Thủ kho, #701),
+  // không phải cờ chung ghiDuoc của cả tab.
+  assert.match(kiem, /tt\?\.sua_duoc && tt\.dung_lai_duoc \?/);
+  assert.doesNotMatch(kiem, /ghiDuoc && tt\?\./);
   assert.match(kiem, /chep-lan-gan-nhat\?nguon_id=\$\{nguon\}/);
   assert.doesNotMatch(kiem, /sua-so-dem|\/dieu-chinh`|hoan-tac-dieu-chinh/);
   assert.doesNotMatch(kiem, /phieu\.dieu_chinh_luc && !phieu\.hoan_tac_luc/);
