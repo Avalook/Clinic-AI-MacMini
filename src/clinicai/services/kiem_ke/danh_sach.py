@@ -21,6 +21,7 @@ from clinicai.services.kiem_ke.lan import cach_sua
 from clinicai.services.kiem_ke_ca_service import bi_kiem_sau_chan
 
 CUOI_NGAY = "★ Cuối ngày"
+DAU_NGAY = "Đầu ngày"
 DANG_DEM = "Đang đếm"
 
 
@@ -54,12 +55,16 @@ def xep_lan(
     for lan in theo_ngay.values():
         lan.sort(key=lambda r: r["chot_luc"])
         for i, r in enumerate(lan, 1):
-            so[r["id"]] = (i, CUOI_NGAY if i == len(lan) else None)
+            # Tuyền 08/12: thường một lần/ngày (= cuối ngày); bấm "Kiểm kê cuối ngày"
+            # thì ngày có ≥ 2 lần → lần 1 là đầu ngày, lần chốt sau cùng là cuối ngày.
+            nhan = CUOI_NGAY if i == len(lan) else DAU_NGAY if i == 1 else None
+            so[r["id"]] = (i, nhan)
     for r in rows:
         if r["goc_id"] not in so and r["loai"] == "KIEM_KE" and r["goc_id"] == r["id"]:
             so[r["id"]] = (len(theo_ngay.get(r["ngay"], [])) + 1, DANG_DEM)
         r["lan_thu"], r["nhan_lan"] = so.get(r["goc_id"], (None, None))
         r["la_cuoi_ngay"] = r["nhan_lan"] == CUOI_NGAY
+        r["la_dau_ngay"] = r["nhan_lan"] == DAU_NGAY
         r["dung_lai_duoc"] = (
             r["lan_thu"] is not None
             and r["trang_thai"] == "CHOT"

@@ -182,10 +182,12 @@ async def test_dau_ngay_la_sao_hom_truoc_khong_phai_lan_som_nhat(co: Co) -> None
     )
     assert (a, "viên", "DAU") not in k  # một lần hôm nay KHÔNG vừa đầu vừa cuối
     pid = await _lan_hom_qua(co, **{a: 8})
-    nay = await _lan(co, **{a: 7})
     k = await _bao_cao(co)
-    assert k[(a, "viên", "DAU")]["phieu_id"] == pid  # ★ hôm qua
+    assert k[(a, "viên", "DAU")]["phieu_id"] == pid  # một lần hôm nay → ★ hôm qua
     assert k[(a, "viên", "DAU")]["dem"] == D(8)
+    nay = await _lan(co, **{a: 7})  # "Kiểm kê cuối ngày" → hôm nay có 2 lần
+    k = await _bao_cao(co)
+    assert k[(a, "viên", "DAU")]["phieu_id"] == mot  # đầu ngày = lần 1 hôm nay
     assert k[(a, "viên", "CUOI")]["phieu_id"] == nay
     n = await lan.nhac_kiem_ke(co.q.pool, identity=co.ds)
     assert n["dau_ngay"] == hom_nay_vn() - timedelta(days=1)
@@ -201,7 +203,10 @@ async def test_nhieu_lan_cuoi_la_lan_chot_sau_theo_tung_thuoc(co: Co) -> None:
     assert k[(a, "viên", "CUOI")]["phieu_id"] == l2
     assert k[(a, "viên", "CUOI")]["dem"] == D(9)
     assert k[(b, "viên", "CUOI")]["phieu_id"] == l1
-    assert (a, "viên", "DAU") not in k and (b, "viên", "DAU") not in k
+    # "Kiểm kê cuối ngày": thuốc đếm ≥ 2 lần trong ngày → đầu ngày = lần 1 của hôm đó.
+    assert k[(a, "viên", "DAU")]["phieu_id"] == l1
+    assert k[(a, "viên", "DAU")]["dem"] == D(10)
+    assert (b, "viên", "DAU") not in k  # một lần → không vừa đầu vừa cuối
 
 
 # ── ★ Dùng lại số lần này ────────────────────────────────────────────────
@@ -313,7 +318,7 @@ async def test_sua_lan_cu_da_co_lan_sau_chi_ghi_so_khong_doi_ton(co: Co) -> None
         r["id"]: (r["lan_thu"], r["nhan_lan"], r["cach_sua"], r["co_the_hoan_tac"])
         for r in await danh_sach_lan(co.q.pool, identity=co.ds)
     }  # màn đọc đúng câu trả lời mà sua_so_dem / hoan_tac_dieu_chinh dùng
-    assert ds[l1] == (1, None, "CHI_GHI_SO", False)
+    assert ds[l1] == (1, "Đầu ngày", "CHI_GHI_SO", False)
     assert ds[l2] == (2, "★ Cuối ngày", "PHAI_HOAN_TAC", True)
     sua = await lan.sua_so_dem(
         co.q.pool, identity=co.ds, phieu_id=l1, ly_do="đếm sót 1 hộp"

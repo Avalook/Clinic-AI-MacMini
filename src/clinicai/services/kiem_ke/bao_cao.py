@@ -86,19 +86,28 @@ def chon_dau_cuoi(
     cu: list[dict[str, Any]],
     lan: list[dict[str, Any]],
     truoc: list[dict[str, Any]] | None = None,
+    tu_ngay: date | None = None,
 ) -> dict[tuple[str, str, str], dict[str, Any]]:
     """Ghép số kiểm thành khoá (thuốc, đơn vị, 'DAU'|'CUOI'), cộng các cơ sở. Thuần.
 
-    Theo TỪNG (cơ sở, thuốc, đơn vị) — Tuyền 08/12, chuẩn "tồn đầu kỳ = tồn cuối kỳ
-    trước": CUỐI = lần chốt muộn nhất trong khoảng (★); ĐẦU = lần chốt muộn nhất
-    TRƯỚC ngày đầu khoảng (`truoc`), không có thì phiếu DAU cũ — KHÔNG lấy lần sớm
-    nhất trong khoảng (một lần/ngày thì đầu = cuối, bán trong ngày mất đối chiếu).
-    Số của lần mới đánh dấu ``theo_lan`` — lệch của nó là lệch TẠI LÚC ĐẾM."""
+    Theo TỪNG (cơ sở, thuốc, đơn vị) — Tuyền 08/12: CUỐI = lần chốt muộn nhất trong
+    khoảng (★). ĐẦU: ngày đầu khoảng có ≥ 2 lần (bấm "Kiểm kê cuối ngày") thì lần
+    sớm nhất ngày đó; không thì lần chốt muộn nhất TRƯỚC khoảng (`truoc` — "tồn đầu
+    kỳ = tồn cuối kỳ trước"), không có nữa thì phiếu DAU cũ. Một lần/ngày KHÔNG vừa
+    đầu vừa cuối. Số lần mới đánh dấu ``theo_lan`` — lệch là lệch TẠI LÚC ĐẾM."""
     chon: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for r in cu:
         chon[(r["location_id"], r["drug_catalog_id"], r["don_vi"], r["loai"])] = r
     for (cs, thuoc, dv), r in _muon_nhat(truoc or []).items():
         chon[(cs, thuoc, dv, "DAU")] = {**r, "theo_lan": True}
+    dau_ngay: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for r in sorted(lan, key=lambda r: r["goc_luc"]):
+        if r["ngay"] == tu_ngay:
+            k = (r["location_id"], r["drug_catalog_id"], r["don_vi"])
+            dau_ngay.setdefault(k, []).append(r)
+    for (cs, thuoc, dv), ds in dau_ngay.items():
+        if len(ds) >= 2:
+            chon[(cs, thuoc, dv, "DAU")] = {**ds[0], "theo_lan": True}
     for (cs, thuoc, dv), r in _muon_nhat(lan).items():
         chon[(cs, thuoc, dv, "CUOI")] = {**r, "theo_lan": True}
     kq: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -143,4 +152,4 @@ async def kiem_trong_khoang(
         tu_ngay - timedelta(days=1),
         None,
     )
-    return chon_dau_cuoi(cu, lan, [dict(r) for r in truoc])
+    return chon_dau_cuoi(cu, lan, [dict(r) for r in truoc], tu_ngay)
