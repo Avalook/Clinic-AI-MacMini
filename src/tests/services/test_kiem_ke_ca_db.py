@@ -844,7 +844,17 @@ async def test_migration_dinh_chinh_chay_lai_khong_mat_du_lieu(co: Co) -> None:
         Path(__file__).resolve().parents[3]
         / "supabase/migrations/20261018120000_kiem_ke_ca_dinh_chinh.sql"
     )
-    await co.q.pool.execute(migration.read_text())
+    # Migration cũ viết đè `kiem_ke_ca_phien_ban_hop_le()` về bản trước 20261208100000
+    # (đòi bản gốc đã hoàn tác điều chỉnh). Không trả lại thì tệp chạy SAU trên cùng DB
+    # worker (test_kiem_ke_gop_db — bản sửa chỉ-ghi-số) đỏ trong ci-may, riêng thì xanh.
+    ham_moi = await co.q.pool.fetchval(
+        "SELECT pg_get_functiondef("
+        "'public.kiem_ke_ca_phien_ban_hop_le()'::regprocedure)"
+    )
+    try:
+        await co.q.pool.execute(migration.read_text())
+    finally:
+        await co.q.pool.execute(ham_moi)
     assert (await kk.doc_phieu(co.q.pool, identity=co.ds, phieu_id=sua["id"]))[
         "phien_ban"
     ] == 2
