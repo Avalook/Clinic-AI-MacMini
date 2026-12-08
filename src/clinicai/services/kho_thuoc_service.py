@@ -55,6 +55,7 @@ from clinicai.services.pharmacy_service import (
     quy_doi_dong_nhap,
     tach_kho_quay_bat,
 )
+from clinicai.services.thuoc.so_kho_theo_lo import SO_THEO_LO
 
 #: Loại dòng sổ đổi tồn VẬT LÝ (khác SALE / SALE_REVERSAL).
 LOAI_VAT_LY = (
@@ -280,29 +281,8 @@ async def xuat_nhap_ton(
     moc_cuoi = dau_ngay_vn(b + timedelta(days=1))
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            """
-            WITH so AS (
-                SELECT t.drug_batch_id,
-                       sum(t.quantity) AS tu_dau,
-                       sum(t.quantity) FILTER (WHERE t.performed_at >= $3)
-                           AS tu_cuoi,
-                       sum(t.quantity) FILTER (WHERE t.performed_at < $3
-                           AND t.txn_type = 'RECEIVE') AS nhap,
-                       -- Xuất RÒNG: hoàn tác giao trả lại số đã xuất.
-                       sum(-t.quantity) FILTER (WHERE t.performed_at < $3
-                           AND t.txn_type IN ('DISPENSE', 'DISPENSE_REVERSAL')) AS xuat,
-                       sum(t.quantity) FILTER (WHERE t.performed_at < $3
-                           AND t.txn_type = 'ADJUST') AS dieu_chinh,
-                       sum(-t.quantity) FILTER (WHERE t.performed_at < $3
-                           AND t.txn_type = 'DISCARD') AS huy,
-                       sum(t.quantity) FILTER (WHERE t.performed_at < $3
-                           AND t.txn_type = 'RETURN_RECEIVED') AS tra_lai
-                  FROM public.inventory_txn t
-                 WHERE t.clinic_id = $1::uuid
-                   AND t.performed_at >= $2
-                   AND t.txn_type = ANY($4::text[])
-                 GROUP BY t.drug_batch_id
-            ), lo AS (
+            f"""
+            WITH {SO_THEO_LO}, lo AS (
                 SELECT b.drug_catalog_id, b.cost_price, b.unit,
                        lower(btrim(b.unit)) AS dv,
                        b.quantity_on_hand - coalesce(so.tu_dau, 0) AS ton_dau,

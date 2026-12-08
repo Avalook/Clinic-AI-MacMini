@@ -210,31 +210,27 @@ async def test_hoan_huy_con_doc_duoc_sau_tai_lai_man(q: Quay) -> None:
     assert next(row for row in rows if row["id"] == batch)["huy_lo_txn_id"] is None
 
 
-async def test_ba_lenh_lo_di_qua_cua_quyen_ghi(
-    q: Quay, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from importlib import import_module
-    from unittest.mock import AsyncMock
-
+async def test_ba_lenh_lo_di_qua_cua_quyen_ghi(q: Quay) -> None:
+    # Từ 08/12 (Tuyền): cửa sửa lô đi theo NƠI CHỨA của lô — lô KHO cần Thủ kho, lô
+    # QUẦY cần Thủ kho hoặc người trực quầy trong ca (`permissions/cua_kho_quay.py`).
+    # Người không có cả hai bị chặn; luật chi tiết đo ở test_quyen_kho_quay_db.py.
     from fastapi.routing import APIRoute
 
     from clinicai.api.v1.routers import pharmacy
     from clinicai.core.exceptions import SafetyGateError
+    from clinicai.permissions import kho_quay
+    from clinicai.permissions.cua_kho_quay import cua_lo
 
-    gates = import_module("clinicai.permissions.cua_quyen")
-    check = AsyncMock(return_value=False)
-    monkeypatch.setattr(gates, "can", check)
     for path in ("sua-lo", "huy-lo-het-han", "hoan-huy-lo"):
         route = next(
             route
             for route in pharmacy.router.routes
             if isinstance(route, APIRoute) and route.path == f"/pharmacy/{path}"
         )
-        assert pharmacy._GHI in [dep.call for dep in route.dependant.dependencies]
-    with pytest.raises(SafetyGateError):
-        await pharmacy._GHI(identity=q.duoc_si, pool=q.pool)
-    assert check.await_args is not None
-    assert check.await_args.args[2] == "pharmacy.dispense"
+        assert cua_lo in [dep.call for dep in route.dependant.dependencies]
+    async with q.pool.acquire() as conn:
+        with pytest.raises(SafetyGateError):
+            await kho_quay.doi_sua_lo(conn, q.duoc_si, lo_id=await _batch(q))
 
 
 @pytest.mark.parametrize("raw", ["rác", "31/02/2026", "2026-13-01", 123, {}, True])

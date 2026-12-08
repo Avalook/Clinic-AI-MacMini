@@ -21,11 +21,13 @@ from clinicai.api.idempotency import (
 )
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.database import get_db_pool
+from clinicai.permissions.cua_kho_quay import cua_quay
 from clinicai.permissions.cua_quyen import cua_quyen
 from clinicai.services.khach_tra_thuoc import doc, ghi, hoan_tac, kiem
 
 router = APIRouter()
-_GHI = cua_quyen("pharmacy.dispense")
+# Khách trả thuốc là việc của QUẦY: người trực quầy trong ca, hoặc Thủ kho.
+_GHI = cua_quay
 _DOC = cua_quyen("pharmacy.view", "pharmacy.dispense")
 _GOC = "/pharmacy/khach-tra-thuoc"
 

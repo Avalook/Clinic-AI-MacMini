@@ -283,7 +283,10 @@ test("Kiểm kê hai nút (08/12): ★ / đầu-cuối ngày / màu ô chép ch�
   assert.match(dc, /s\.chep_chua_dem/);
   assert.match(kiem, /const mau = mauChep\(s\);/);
   // "★ Dùng lại số" chỉ theo cờ máy chủ; nút cũ Sửa số đếm · Điều chỉnh · Hoàn tác đã gỡ.
-  assert.match(kiem, /ghiDuoc && tt\?\.dung_lai_duoc \?/);
+  // Ai ghi được lần ĐÃ CHỐT: cờ `sua_duoc` từng lần (người trực đúng ca / Thủ kho, #701),
+  // không phải cờ chung ghiDuoc của cả tab.
+  assert.match(kiem, /tt\?\.sua_duoc && tt\.dung_lai_duoc \?/);
+  assert.doesNotMatch(kiem, /ghiDuoc && tt\?\./);
   assert.match(kiem, /chep-lan-gan-nhat\?nguon_id=\$\{nguon\}/);
   assert.doesNotMatch(kiem, /sua-so-dem|\/dieu-chinh`|hoan-tac-dieu-chinh/);
   assert.doesNotMatch(kiem, /phieu\.dieu_chinh_luc && !phieu\.hoan_tac_luc/);
@@ -299,13 +302,11 @@ test("Kho thuốc: lọc mã lô và các nhãn nói rõ nghĩa", () => {
   const ton = doc("app/(dashboard)/pharmacy/inventory/InventoryBoard.tsx");
   const nhap = doc("app/(dashboard)/pharmacy/inventory/PhieuNhap.tsx");
   const dm = doc("app/(dashboard)/pharmacy/inventory/DanhMucKho.tsx");
-  const gan = doc("app/(dashboard)/pharmacy/inventory/ChoGanLo.tsx");
   const baoCao = doc("app/(dashboard)/pharmacy/inventory/XuatNhapTon.tsx");
   assert.match(ton, /aria-label="Lọc tồn kho theo tên thuốc hoặc mã lô"/);
   assert.match(ton, /placeholder="Nhập tên thuốc hoặc mã lô/);
   assert.match(nhap, /Thêm thuốc vào phiếu nhập/);
   assert.match(dm, /Thông tin thuốc cần kiểm tra/);
-  assert.match(gan, /SL đã giao cho khách/);
   assert.doesNotMatch(baoCao, /Các cột nghĩa là gì/);
 });
 

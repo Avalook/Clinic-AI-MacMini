@@ -88,9 +88,14 @@ export interface TomTat {
   nhan_lan: string | null;
   /** Lần chốt muộn nhất của ngày = ★ cuối ngày (Tuyền 08/12). */
   la_cuoi_ngay: boolean;
+  /** Ngày có ≥ 2 lần: lần 1 = đầu ngày (bấm "Kiểm kê cuối ngày"). */
+  la_dau_ngay: boolean;
   /** Lần của hôm nay, chưa là ★: "★ Dùng lại số lần này" được. */
   dung_lai_duoc: boolean;
   chep_tu_id: string | null;
+  /** Máy chủ tính (`permissions/kho_quay.sua_lan_duoc`): người đang xem sửa được lần
+   *  này không — nháp: Thủ kho / đang trực; đã chốt: Thủ kho / trực ĐÚNG ngày + ca. */
+  sua_duoc: boolean;
 }
 
 /** Máy chủ (`kiem_ke/lan.NhacKiemKe`): cuối ngày = ★ hôm nay; đầu ngày = ★ ngày trước. */

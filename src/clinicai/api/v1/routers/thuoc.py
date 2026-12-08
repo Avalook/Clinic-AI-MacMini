@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from clinicai.api.identity import StaffIdentity, get_current_identity
 from clinicai.core.database import get_db_pool
+from clinicai.permissions.cua_kho_quay import cua_thu_kho
 from clinicai.permissions.cua_quyen import cua_quyen
 from clinicai.services.thuoc import (
     cach_dung_db,
@@ -28,7 +29,8 @@ from clinicai.services.thuoc.cach_dung import CachDung
 
 router = APIRouter()
 _DOC = cua_quyen("pharmacy.view", "pharmacy.dispense")
-_GHI = cua_quyen("pharmacy.dispense")
+# Ghi danh mục (cách dùng, đơn vị con, xoá / khôi phục thuốc) là việc của KHO.
+_GHI = cua_thu_kho
 #: Quầy thu thuốc + nhà thuốc xem ngày dự tính dùng hết thuốc (Tuyền 26/11).
 _HET = cua_quyen("payment.medicine.collect", "pharmacy.view", "pharmacy.dispense")
 

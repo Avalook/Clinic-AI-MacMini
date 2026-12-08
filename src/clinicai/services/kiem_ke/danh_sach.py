@@ -1,9 +1,11 @@
 """Danh sách phiếu kiểm kê của màn, xếp thành LẦN (08/12/2026).
 
 Màn chỉ hiển thị: máy chủ tính sẵn phiếu thuộc lần nào (`goc_id`), lần thứ mấy trong
-ngày, lần nào là ★ cuối ngày (`la_cuoi_ngay` — lần chốt muộn nhất, Tuyền 08/12: đầu
-ngày = ★ hôm trước, không gắn tay), lần nào "★ Dùng lại số" được (`dung_lai_duoc`),
-cách thêm bản sửa (`cach_sua`) và hoàn tác được không (`co_the_hoan_tac`).
+ngày, nhãn "Đầu ngày" / "★ Cuối ngày" (`la_dau_ngay` / `la_cuoi_ngay` — Tuyền 08/12:
+thường một lần/ngày; ≥ 2 lần thì lần 1 là đầu, chốt sau cùng là cuối), lần nào
+"★ Dùng lại số" được (`dung_lai_duoc`), cách thêm bản sửa (`cach_sua`), hoàn tác được
+không (`co_the_hoan_tac`), người đang xem sửa được lần ấy không (`sua_duoc`, luật ở
+`permissions/kho_quay.py`).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import asyncpg
 
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import hom_nay_vn
+from clinicai.permissions.kho_quay import quyen_kho_quay, sua_lan_duoc
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.kiem_ke.lan import cach_sua
 from clinicai.services.kiem_ke_ca_service import bi_kiem_sau_chan
@@ -82,7 +85,10 @@ async def danh_sach_lan(
     ds = await kk.danh_sach(pool, identity=identity, ngay=ngay)
     rows = xep_lan(ds, hom_nay_vn())
     async with pool.acquire() as conn:
+        quyen = await quyen_kho_quay(conn, identity)
         for r in rows:
+            # Cùng hàm cửa ghi dùng (`doi_sua_lan_kiem_ke`): màn chỉ ẩn / hiện nút.
+            r["sua_duoc"] = sua_lan_duoc(quyen, r["trang_thai"], (r["ngay"], r["ca"]))
             cuoi = r["trang_thai"] == "CHOT" and r["phieu_sau_id"] is None
             r["cach_sua"] = await cach_sua(conn, identity, r) if cuoi else None
             # Cùng điều kiện `hoan_tac_dieu_chinh` kiểm trước khi ghi (trừ ca quản lý

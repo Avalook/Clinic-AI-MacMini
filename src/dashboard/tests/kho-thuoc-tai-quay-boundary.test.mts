@@ -64,7 +64,6 @@ const KHO_MOCK = {
   "./InventoryBoard": (p: { batches: { id: string }[]; taiQuay?: boolean }) =>
     React.createElement("table", {}, `bang:${p.taiQuay ? "quay" : "kho"}:${p.batches.map((b) => b.id).join(",")}`),
   "./KiemKeCa": () => React.createElement("p", {}, "kiem-ke-ca"),
-  "./ChoGanLo": rong,
   "./ChuyenKho": rong,
   "./DanhMucKho": rong,
   "./KiemKho": rong,
@@ -73,6 +72,7 @@ const KHO_MOCK = {
   "./TheoDoiThuoc": rong,
   "./XuatNhapTon": rong,
   "./ThuocDaXoa": rong,
+  "./BaoCaoTongHop": () => React.createElement("p", {}, "bao-cao-tong-hop"),
 };
 
 const BATCHES = [lo("k1", "KHO", 10), lo("k2", "KHO", 0), lo("q1", "QUAY", 4), lo("q0", "QUAY", 0)];
@@ -80,11 +80,14 @@ const KhoThuoc = nap("app/(dashboard)/pharmacy/inventory/KhoThuoc.tsx", KHO_MOCK
 const ve = (props: Record<string, unknown>) =>
   renderToStaticMarkup(React.createElement(KhoThuoc, { batches: BATCHES, thuoc: [], ...props }));
 
-test("08/12: ?tab=khach-tra mở tab Khách trả thuốc ở QUẦY, sau Đã giao chưa trừ kho", () => {
+test("08/12: ?tab=khach-tra mở tab Khách trả thuốc ở QUẦY, ngay sau Kiểm kê; tab Đã giao chưa trừ kho đã ẩn", () => {
   for (const tach of [true, false]) {
-    const html = ve({ tachKhoQuay: tach, tabDau: "khach-tra", ghiDuoc: true });
-    assert.match(html, /\[Đã giao, chưa trừ kho \(0\)\]<\/i><i>\[Khách trả thuốc\]/);
+    const html = ve({ tachKhoQuay: tach, tabDau: "khach-tra", ghiQuay: true });
+    assert.match(html, /\[Kiểm kê\]<\/i><i>\[Khách trả thuốc\]/);
+    assert.doesNotMatch(html, /Đã giao, chưa trừ kho/);
     assert.match(html, /khach-tra:true/);
+    // Nút ghi quầy theo cờ máy chủ ghiQuay, không theo ghiKho.
+    assert.match(ve({ tachKhoQuay: tach, tabDau: "khach-tra", ghiKho: true }), /khach-tra:false/);
     assert.doesNotMatch(html, /\[Nhập thuốc\]/, "đang ở khu QUẦY, không vẽ tab KHO");
   }
 });
@@ -126,6 +129,18 @@ test("chưa tách: không có nút quầy, tab kho vẽ đủ mọi lô như cũ
   const link = ve({ tachKhoQuay: false, tabDau: "thuoc-quay" });
   assert.doesNotMatch(link, /Thuốc tại quầy|bang:/);
   assert.match(link, /kiem-ke-ca/);
+});
+
+test("ba nút khu chia đều KHO · QUẦY · BÁO CÁO TỔNG HỢP; ?tab=tong-hop mở báo cáo, không vẽ bảng lô (08/12)", () => {
+  const html = ve({ tachKhoQuay: true, tabDau: "tong-hop" });
+  const khu = [...html.matchAll(/role="tab" aria-selected="(true|false)"[^>]*>.*?<span[^>]*>([^<]+)/g)].map(
+    (m) => [m[2], m[1]],
+  );
+  assert.deepEqual(khu, [["KHO", "false"], ["QUẦY", "false"], ["BÁO CÁO TỔNG HỢP", "true"]]);
+  assert.match(html, /sm:grid-cols-3/);
+  assert.match(html, /bao-cao-tong-hop/);
+  // Khu báo cáo không có dãy tab nhỏ, không vẽ bảng lô kho / quầy.
+  assert.doesNotMatch(html, /bang:|\[Thuốc trong kho|\[Kiểm đầu ca\]/);
 });
 
 test("bảng quầy không có [+ Nhập lô] (nhập khi đã tách luôn vào KHO)", () => {

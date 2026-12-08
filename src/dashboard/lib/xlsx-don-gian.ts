@@ -6,11 +6,13 @@
 
 export type GiaTriO = string | number;
 
-/** Vùng gộp, toạ độ 0-gốc tính cả dòng tiêu đề (dòng 0). */
+/** Vùng gộp, toạ độ 0-gốc tính cả mọi dòng tiêu đề (dòng 0 = tiêu đề trên cùng). */
 export interface VungGop { r1: number; c1: number; r2: number; c2: number }
 
 export interface TrangTinh {
   ten: string;
+  /** Các hàng tiêu đề nằm TRÊN `tieuDe` (tiêu đề nhiều tầng, vd "Số lượng" gộp ngang). */
+  tieuDeTren?: readonly (readonly string[])[];
   tieuDe: readonly string[];
   dong: readonly (readonly GiaTriO[])[];
   gop?: readonly VungGop[];
@@ -83,8 +85,12 @@ export const tenCot = (c: number): string => {
 const LOAI = [
   { fmt: 0, font: 0, fill: 0 }, { fmt: 3, font: 0, fill: 0 }, { fmt: 164, font: 0, fill: 0 }, { fmt: 0, font: 1, fill: 2 },
 ];
-const XF = LOAI.flatMap((l) => ["left", "right"].map((can) =>
-  `<xf numFmtId="${l.fmt}" fontId="${l.font}" fillId="${l.fill}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${can}" vertical="center"${l.font ? ' wrapText="1"' : ""}/></xf>`));
+const xf = (l: (typeof LOAI)[number], can: string) =>
+  `<xf numFmtId="${l.fmt}" fontId="${l.font}" fillId="${l.fill}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${can}" vertical="center"${l.font ? ' wrapText="1"' : ""}/></xf>`;
+// Kiểu cuối: tiêu đề căn GIỮA — cho ô tiêu đề gộp ngang ("Số lượng" trên các cột số),
+// như trên màn; căn phải theo cột số thì chữ dồn về mép phải vùng gộp.
+const XF = [...LOAI.flatMap((l) => ["left", "right"].map((can) => xf(l, can))), xf(LOAI[3], "center")];
+export const MA_TIEU_DE_GIUA = XF.length;
 const KIEU = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.###"/></numFmts>
@@ -97,12 +103,12 @@ const KIEU = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 export const maKieu = (loai: 0 | 1 | 2 | 3, phai: boolean) => loai * 2 + (phai ? 1 : 0) + 1;
 
-const oXml = (r: number, c: number, v: GiaTriO | undefined, tieuDe: boolean, phai: boolean): string => {
+const oXml = (r: number, c: number, v: GiaTriO | undefined, tieuDe: boolean, phai: boolean, giua = false): string => {
   const ref = `${tenCot(c)}${r + 1}`;
   if (typeof v === "number" && Number.isFinite(v)) {
     return `<c r="${ref}" s="${maKieu(Number.isInteger(v) ? 1 : 2, phai)}"><v>${v}</v></c>`;
   }
-  const s = maKieu(tieuDe ? 3 : 0, phai);
+  const s = tieuDe && giua ? MA_TIEU_DE_GIUA : maKieu(tieuDe ? 3 : 0, phai);
   return v ? `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xml(String(v))}</t></is></c>` : `<c r="${ref}" s="${s}"/>`;
 };
 
@@ -115,18 +121,21 @@ export function cotCanPhai(dong: readonly (readonly GiaTriO[])[], soCot: number)
 }
 
 function trangXml(t: TrangTinh): string {
-  const hang = [t.tieuDe, ...t.dong];
+  const tren = t.tieuDeTren ?? [];
+  const soDau = tren.length + 1;
+  const hang = [...tren, t.tieuDe, ...t.dong];
   // reduce, không spread: bảng rất dài spread vào Math.max sẽ tràn stack.
   const soCot = hang.reduce((m, h) => Math.max(m, h.length), 1);
   const rong = Array.from({ length: soCot }, (_, c) =>
     Math.min(60, hang.reduce((m, h) => Math.max(m, String(h[c] ?? "").length + 2), 6)));
   const cols = rong.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join("");
   const phai = cotCanPhai(t.dong, soCot);
+  const giua = new Set((t.gop ?? []).filter((g) => g.r1 < soDau && g.c2 > g.c1).map((g) => `${g.r1}:${g.c1}`));
   const rows = hang.map((h, r) => `<row r="${r + 1}">${Array.from({ length: soCot }, (_, c) =>
-    oXml(r, c, h[c], r === 0, phai[c])).join("")}</row>`).join("");
+    oXml(r, c, h[c], r < soDau, phai[c], giua.has(`${r}:${c}`))).join("")}</row>`).join("");
   const gop = (t.gop ?? []).map((g) => `<mergeCell ref="${tenCot(g.c1)}${g.r1 + 1}:${tenCot(g.c2)}${g.r2 + 1}"/>`);
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${rows}</sheetData>${gop.length ? `<mergeCells count="${gop.length}">${gop.join("")}</mergeCells>` : ""}</worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${soDau}" topLeftCell="A${soDau + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${rows}</sheetData>${gop.length ? `<mergeCells count="${gop.length}">${gop.join("")}</mergeCells>` : ""}</worksheet>`;
 }
 
 /** Tên trang tính: ≤ 31 ký tự, không []:*?/\, không nháy ' ở đầu/cuối, không "History"

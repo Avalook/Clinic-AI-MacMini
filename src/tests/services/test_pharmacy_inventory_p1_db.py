@@ -20,6 +20,7 @@ from clinicai.core.database import get_db_pool
 from clinicai.main import app
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.services.test_tien_thuoc_cp1_db import Quay, _nhap_lo, q  # noqa: F401
+from tests.thu_kho import cap_thu_kho
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -30,6 +31,7 @@ AI: dict[str, StaffIdentity] = {}
 
 @pytest_asyncio.fixture
 async def api(q: Quay) -> AsyncIterator[httpx.AsyncClient]:
+    await asyncio.gather(*(cap_thu_kho(q.pool, a) for a in (q.duoc_si, q.bac_si)))
     app.dependency_overrides[get_db_pool] = lambda: q.pool
     app.dependency_overrides[_resolve_identity] = lambda: AI["ai"]
     try:

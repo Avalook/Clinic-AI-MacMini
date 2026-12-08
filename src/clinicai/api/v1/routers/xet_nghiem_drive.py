@@ -7,13 +7,13 @@ cùng lớp gác `_GUARDED` ở `main.py`. Router mỏng: luật ở `services/x
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
 from clinicai.api.identity import StaffIdentity, get_current_identity
+from clinicai.api.than_json import than_json as _than
 from clinicai.core.clock import hom_nay_vn
 from clinicai.core.database import get_db_pool
 from clinicai.permissions.cua_quyen import cua_quyen
@@ -77,14 +77,6 @@ class DriveNhipOut(BaseModel):
 class DriveChoListOut(BaseModel):
     tep: list[DriveChoOut]
     nhip: list[DriveNhipOut]
-
-
-async def _than(request: Request) -> dict[str, Any]:
-    try:
-        d = await request.json()
-    except ValueError:
-        d = None
-    return d if isinstance(d, dict) else {}
 
 
 @router.get(f"{P}/drive-cho", response_model=DriveChoListOut)
