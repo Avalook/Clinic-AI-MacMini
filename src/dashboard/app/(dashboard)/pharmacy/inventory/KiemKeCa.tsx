@@ -318,7 +318,7 @@ export default function KiemKeCa({
     });
 
   const daChot = phieu?.trang_thai === "CHOT";
-  const tt = ds?.find((p) => p.id === phieu?.id) ?? null; // cờ máy chủ tính cho phiếu đang mở
+  const tt = ds?.find((p) => p.id === phieu?.id) ?? null; // cờ máy chủ (sua_duoc: lần chốt chỉ người trực đúng ca / Thủ kho)
   const coNhap = ds?.some((p) => p.loai === "KIEM_KE" && p.trang_thai === "NHAP" && !p.phieu_truoc_id);
   const coLech = (phieu?.dong ?? []).some(
     (d) => d.lech !== null && d.lech !== 0 && d.giao_da_tach === null,
@@ -607,7 +607,7 @@ export default function KiemKeCa({
                   onClick={() => void chay(() => docLai(phieu.phieu_sau_id!))}>
                   Xem bản sửa tiếp theo
                 </Button>
-              ) : ghiDuoc && (tt?.cach_sua === "THUONG" || tt?.cach_sua === "CHI_GHI_SO") ? (
+              ) : tt?.sua_duoc && (tt.cach_sua === "THUONG" || tt.cach_sua === "CHI_GHI_SO") ? (
                 <div className="flex flex-wrap items-end gap-2">
                   {tt.cach_sua === "CHI_GHI_SO" ? (
                     <p className="w-full text-meta text-ink-muted">
@@ -622,10 +622,10 @@ export default function KiemKeCa({
                   <Button type="button" variant="secondary" disabled={dang || !lyDoSua.trim()}
                     onClick={() => void suaSoDem()}>Sửa số đếm</Button>
                 </div>
-              ) : ghiDuoc && tt?.cach_sua === "PHAI_HOAN_TAC" ? (
+              ) : tt?.sua_duoc && tt.cach_sua === "PHAI_HOAN_TAC" ? (
                 <p className="text-meta text-ink-muted">Muốn sửa số đếm, hoàn tác phiếu trước.</p>
               ) : null}
-              {ghiDuoc && coLech && !phieu.dieu_chinh_luc && !phieu.phieu_sau_id ? (
+              {tt?.sua_duoc && coLech && !phieu.dieu_chinh_luc && !phieu.phieu_sau_id ? (
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="block min-w-0 flex-1">
                     <span className="mb-1 block text-meta text-ink-soft">
@@ -648,7 +648,7 @@ export default function KiemKeCa({
                   </Button>
                 </div>
               ) : null}
-              {ghiDuoc && tt?.co_the_hoan_tac ? (
+              {tt?.sua_duoc && tt.co_the_hoan_tac ? (
                 <Button type="button" variant="secondary" disabled={dang} onClick={() => void hoanTac()}>
                   Hoàn tác phiếu kiểm
                 </Button>

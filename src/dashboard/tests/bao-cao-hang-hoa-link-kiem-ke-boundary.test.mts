@@ -46,7 +46,7 @@ test("/pharmacy/inventory đọc ?tab= ?ngay= và truyền xuống, tham số l�
   assert.match(k, /useState<Tab>\(\(\) => tabTuUrl\(tabDau\)\)/);
   assert.match(k, /replace\(\/-\/g, "_"\)/); // kiem-ke-ca → kiem_ke_ca
   assert.match(k, /"kiem_ke_ca": "kiem_ke"/); // link cũ → tab Kiểm kê (08/12)
-  assert.match(k, /<KiemKeCa batches=\{batches\} ghiDuoc=\{ghiDuoc\} ngayDau=\{ngayKiemKe\} \/>/);
+  assert.match(k, /<KiemKeCa batches=\{batches\} ghiDuoc=\{ghiQuay\} ngayDau=\{ngayKiemKe\} \/>/);
 });
 
 test("KiemKeCa: mở đúng ngày từ link; nhắc máy chủ không đè ngày đang xem", () => {

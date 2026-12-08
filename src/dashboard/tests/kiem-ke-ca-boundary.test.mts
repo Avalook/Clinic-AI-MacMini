@@ -267,10 +267,13 @@ test("Kiểm kê gộp (08/12): danh sách lần chỉ vẽ cờ máy chủ, nú
   assert.match(lan, /<details/);
   assert.doesNotMatch(lan, /Đầu ngày|Cuối ngày/);
   // Sửa số đếm theo `cach_sua` máy chủ trả, không tự suy từ dieu_chinh_luc.
-  assert.match(kiem, /tt\?\.cach_sua === "PHAI_HOAN_TAC"/);
+  // Ai sửa được lần ĐÃ CHỐT: cờ `sua_duoc` từng lần (người trực đúng ca / Thủ kho, 08/12),
+  // không phải cờ chung ghiDuoc của cả tab.
+  assert.match(kiem, /tt\?\.sua_duoc && tt\.cach_sua === "PHAI_HOAN_TAC"/);
+  assert.doesNotMatch(kiem, /ghiDuoc && tt\?\./);
   assert.doesNotMatch(kiem, /!phieu\.dieu_chinh_luc \|\| phieu\.hoan_tac_luc/);
   // Nút Hoàn tác chỉ đọc cờ máy chủ tính; màn không tự ghép dieu_chinh_luc/hoan_tac_luc.
-  assert.match(kiem, /ghiDuoc && tt\?\.co_the_hoan_tac \?/);
+  assert.match(kiem, /tt\?\.sua_duoc && tt\.co_the_hoan_tac \?/);
   assert.doesNotMatch(kiem, /phieu\.dieu_chinh_luc && !phieu\.hoan_tac_luc/);
   // Nút chép mới + câu báo số dòng đã chép / giữ gõ tay; nút cũ đã gỡ.
   assert.match(kiem, /buocPhieu<Phieu & \{ chep: KetQuaChep \}>\("chep-lan-gan-nhat"\)/);
@@ -284,13 +287,11 @@ test("Kho thuốc: lọc mã lô và các nhãn nói rõ nghĩa", () => {
   const ton = doc("app/(dashboard)/pharmacy/inventory/InventoryBoard.tsx");
   const nhap = doc("app/(dashboard)/pharmacy/inventory/PhieuNhap.tsx");
   const dm = doc("app/(dashboard)/pharmacy/inventory/DanhMucKho.tsx");
-  const gan = doc("app/(dashboard)/pharmacy/inventory/ChoGanLo.tsx");
   const baoCao = doc("app/(dashboard)/pharmacy/inventory/XuatNhapTon.tsx");
   assert.match(ton, /aria-label="Lọc tồn kho theo tên thuốc hoặc mã lô"/);
   assert.match(ton, /placeholder="Nhập tên thuốc hoặc mã lô/);
   assert.match(nhap, /Thêm thuốc vào phiếu nhập/);
   assert.match(dm, /Thông tin thuốc cần kiểm tra/);
-  assert.match(gan, /SL đã giao cho khách/);
   assert.doesNotMatch(baoCao, /Các cột nghĩa là gì/);
 });
 

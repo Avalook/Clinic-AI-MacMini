@@ -79,7 +79,7 @@ test("nhà thuốc: hiện quy đổi, giao theo đơn vị khác, lần giao gh
   assert.ok(g.includes("don_vi_giao") && g.includes("x.don_vi"));
 });
 
-test("chờ gán lô: hiện số sẽ trừ theo đơn vị lô và việc phải làm", () => {
-  const c = doc(`${D}/pharmacy/inventory/ChoGanLo.tsx`);
-  assert.ok(c.includes("so_tru") && c.includes("can_lam"));
+test("08/12: tab Đã giao, chưa trừ kho đã ẩn — màn ChoGanLo và proxy gan-lo không còn", () => {
+  assert.throws(() => doc(`${D}/pharmacy/inventory/ChoGanLo.tsx`), /ENOENT/);
+  assert.ok(!doc("app/api/pharmacy/[action]/route.ts").includes('"gan-lo"'));
 });

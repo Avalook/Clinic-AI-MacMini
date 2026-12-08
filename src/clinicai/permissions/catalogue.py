@@ -177,8 +177,6 @@ KHOI: dict[str, KhoiCongViec] = {
             "permission",
             "Cấp và thu quyền cho nhân sự",
         ),
-        # 24/09/2026 — thu tiền thuốc, nhà thuốc, lịch hẹn thôi hỏi vai
-        # (migration 20260924000013).
         KhoiCongViec(
             "thu_tien_thuoc", "Thu tiền thuốc", "payment", "Thu và huỷ phiếu tiền thuốc"
         ),
@@ -203,8 +201,7 @@ KHOI: dict[str, KhoiCongViec] = {
             "booking",
             "Huỷ lịch, dời lịch, gán / đổi bác sĩ cho lịch",
         ),
-        # ── 21 lego theo thanh bên (Tuyền 25/09/2026) — khối cho những màn trước
-        # đây còn gác theo VAI (migration 20260925000015).
+        # ── Khối cho những màn trước đây còn gác theo VAI (21 lego thanh bên).
         KhoiCongViec(
             "viec_can_xu_ly",
             "Việc cần xử lý",
@@ -252,19 +249,29 @@ KHOI: dict[str, KhoiCongViec] = {
             "catalogue",
             "Đổi giá bán thuốc và giá theo từng đơn vị bán — mặc định Quản lý",
         ),
-        # 14/10/2026 — Kho vật tư là màn RIÊNG, không suy từ Kho thuốc: sổ, tồn,
-        # mức tối thiểu, báo cáo tiêu hao nằm ở bảng vat_tu_* (migration
-        # 20261014181100).
+        # Kho / quầy thuốc (`permissions/kho_quay.py`). KHÔNG "mở full": mở thì ai cũng
+        # là thủ kho. `truc_quay_thuoc` là khối của PHÒNG (Cấu trúc phòng khám).
+        KhoiCongViec(
+            "thu_kho",
+            "Thủ kho",
+            "pharmacy",
+            "Sửa kho thuốc (nhập, danh mục, kiểm đếm, sửa lô ở kho) và quầy mọi lúc",
+        ),
+        KhoiCongViec(
+            "truc_quay_thuoc",
+            "Trực quầy thuốc",
+            "pharmacy",
+            "Người đứng phòng này sửa được quầy thuốc trong giờ ca của mình",
+        ),
+        # Kho vật tư là màn RIÊNG, không suy từ Kho thuốc (bảng vat_tu_*).
         KhoiCongViec(
             "kho_vat_tu",
             "Kho vật tư",
             "supplies",
             "Phiếu kho, kiểm đếm, mức tối thiểu, báo cáo tiêu hao vật tư",
         ),
-        # 14/10/2026 (G8b) — người DUYỆT vật tư cần duyệt (vòng Mirena…, phiếu
-        # nhập chờ duyệt). Trước: vai Quản lý viết cứng ở Python + trigger. Nay là
-        # lego: mặc định chỉ Quản lý (như cũ), Quản lý cấp thêm cho Trưởng ca ở màn
-        # Phân quyền. KHÔNG nằm trong "mở full" — mở cho mọi người thì "duyệt" vô nghĩa.
+        # Người DUYỆT vật tư cần duyệt (Mirena…, phiếu nhập chờ duyệt). KHÔNG "mở
+        # full" — mở cho mọi người thì "duyệt" vô nghĩa.
         KhoiCongViec(
             "duyet_vat_tu",
             "Duyệt vật tư",
@@ -297,10 +304,8 @@ KHOI: dict[str, KhoiCongViec] = {
             "partner",
             "Khách được phân cho mình, điền thông tin, gửi tài liệu",
         ),
-        # KẾ TOÁN (14/10/2026): xem tài chính đầy đủ + xuất hoá đơn + đặt thuế.
-        # KHÔNG vào "mở full lego" (KHOI_CHI_QUAN_LY): có khối này là thấy Dòng
-        # tiền / hoá đơn của MỌI ca, mọi cơ sở không cần lịch trực — Quản lý cấp
-        # cho người cụ thể (gói mẫu "Kế toán"), không phát cho mọi nhân viên.
+        # KẾ TOÁN: thấy Dòng tiền / hoá đơn của MỌI ca, mọi cơ sở — KHÔNG "mở full";
+        # Quản lý cấp cho người cụ thể (gói mẫu "Kế toán").
         KhoiCongViec(
             "ke_toan",
             "Kế toán",
@@ -564,6 +569,20 @@ QUYEN: dict[str, Quyen] = {
             MucRuiRo.VAN_HANH,
         ),
         Quyen(
+            "pharmacy.kho.manage",
+            "Sửa kho thuốc (thủ kho)",
+            "thu_kho",
+            "pharmacy",
+            MucRuiRo.VAN_HANH,
+        ),
+        Quyen(
+            "pharmacy.quay.manage",
+            "Sửa quầy thuốc trong ca trực",
+            "truc_quay_thuoc",
+            "pharmacy",
+            MucRuiRo.VAN_HANH,
+        ),
+        Quyen(
             "booking.create",
             "Đặt lịch và giữ chỗ",
             "dat_lich",
@@ -769,8 +788,6 @@ PRESET: dict[str, Sequence[str]] = {
         "duyet_ket_qua",
     ],
     "TKYK": [
-        # 29/09/2026: ĐD/TKYK trọn quyền ở mọi phòng (Tuyền) — migration
-        # 20260929900000 cấp bù cho tài khoản hiện có.
         "sinh_hieu",
         "chi_dinh",
         "dieu_phoi",
@@ -805,8 +822,6 @@ PRESET: dict[str, Sequence[str]] = {
     # KHÔNG SUY RỘNG: đây là quyền ĐẶT CHỈ ĐỊNH. Ký bệnh án và duyệt/phát hành
     # kết quả là những quyền khác, nằm ở khối khác, và không đi kèm.
     "NURSE_ULTRASOUND": [
-        # 29/09/2026: ĐD/TKYK trọn quyền ở mọi phòng (Tuyền) — migration
-        # 20260929900000 cấp bù cho tài khoản hiện có.
         "sinh_hieu",
         "chi_dinh",
         "dieu_phoi",
@@ -824,8 +839,6 @@ PRESET: dict[str, Sequence[str]] = {
     "CASHIER": ["thu_tien_dv", "chon_dich_vu", "dieu_phoi", "thu_tien_thuoc"],
     "CASHIER_DV": ["thu_tien_dv", "chon_dich_vu", "dieu_phoi"],
     # Thu ngân nhà thuốc KHÔNG thu tiền dịch vụ (`allowed_kinds`: chỉ "thuoc").
-    # Preset cũ có `thu_tien_dv` là lệch — sửa 23/09 khi thu tiền dịch vụ
-    # chuyển sang quyền, kẻo vai này tự dưng thu được tiền dịch vụ.
     "CASHIER_THUOC": ["thu_tien_thuoc", "xem_nha_thuoc"],
     "TRUONG_CA": [
         "dieu_phoi",
@@ -848,13 +861,10 @@ PRESET: dict[str, Sequence[str]] = {
 }
 
 
-# 21 LEGO (Tuyền 25/09/2026): khối mới vào nhóm mẫu theo ĐÚNG tập vai hôm nay
-# đang được vào màn ấy (NAV_ROLES + cửa backend) — không ai mất việc khi chuyển
-# sang quyền. Migration 20260925000015 thêm y hệt vào `quyen_preset`.
+# 21 LEGO: khối vào nhóm mẫu theo ĐÚNG tập vai đang vào màn ấy — không ai mất việc.
 _THEM_THEO_LEGO: dict[str, list[str]] = {
     "DOCTOR": ["viec_can_xu_ly", "ds_benh_nhan", "lich_lam_viec"],
-    # "Việc cần xử lý": ai có khối Điều phối (quyền xem điều phối) vốn THẤY màn
-    # này trên thanh bên từ 24/09 — giữ nguyên, không ai mất việc.
+    # "Việc cần xử lý": ai có khối Điều phối vốn THẤY màn này — giữ nguyên.
     "TKYK": ["viec_can_xu_ly", "ds_benh_nhan", "lich_lam_viec"],
     "RECEPTION": [
         "viec_can_xu_ly",
@@ -909,12 +919,9 @@ for _vai, _them in _THEM_THEO_LEGO.items():
 PRESET["PARTNER"] = ["doi_tac"]
 
 
-# Quản lý có TẤT CẢ các khối — mặc định, không liệt kê, không loại trừ. Tuyền
-# chốt 24/09/2026: "quản lý quyền cao nhất — có module đó thì mọi quyền của nó
-# có cả". Khối mới thêm sau này tự vào (migration thêm khối phải thêm cả vào
-# nhóm này — `test_danh_muc_quyen_db` so hai bên).
-# Trừ khối NỘI BỘ của đội vận hành ClinicAI (09/10/2026) — đó không phải quyền
-# của phòng khám.
+# Quản lý có TẤT CẢ các khối (trừ khối NỘI BỘ và cấp riêng). Khối mới tự vào —
+# migration thêm khối phải thêm cả vào nhóm này (`test_danh_muc_quyen_db` so hai
+# bên).
 PRESET["MANAGEMENT"] = [
     k for k in KHOI if k not in KHOI_NOI_BO and k not in KHOI_CAP_RIENG
 ]
@@ -922,16 +929,10 @@ PRESET["MANAGEMENT"] = [
 
 
 # ── MỞ FULL LEGO (Tuyền 30/09/2026) ─────────────────────────────────────────
-# "Phòng khám chả có quy trình nào, lúc nào, ai thu cũng được… open hết ra, nhân
-# sự có các node gần full để thao tác cho lẹ." Mọi vai nội bộ có MỌI khối, trừ
-# bốn khối của hai lego chỉ Quản lý giữ (Cài đặt phòng khám, Nhân sự & phân
-# quyền) để khỏi loạn. Migration 20260930900000 cấp bù cho tài khoản hiện có và
-# thêm y hệt vào `quyen_preset`.
-#
-# Hệ quả đã chấp nhận: ai đủ lego Bàn khám được suy ra vai DOCTOR ở các cửa cũ
-# (`VAI_THEO_LEGO`). Tên KÝ trên giấy và "bác sĩ của phiên" KHÔNG đi theo lego —
-# chúng đọc `clinic_membership.role` (`services/bac_si_phu_trach.py`,
-# `services/bac_si_ky.py`).
+# Mọi vai nội bộ có MỌI khối, trừ KHOI_CHI_QUAN_LY. Hệ quả đã chấp nhận: ai đủ
+# lego Bàn khám được suy ra vai DOCTOR ở các cửa cũ (`VAI_THEO_LEGO`). Tên KÝ trên
+# giấy và "bác sĩ của phiên" KHÔNG đi theo lego — chúng đọc
+# `clinic_membership.role` (`services/bac_si_phu_trach.py`, `bac_si_ky.py`).
 
 #: Gói mẫu NGAY TRƯỚC khi mở full — giữ để thu lại theo vai nếu cần (không dùng
 #: để cấp).
@@ -950,6 +951,8 @@ KHOI_CHI_QUAN_LY: frozenset[str] = frozenset(
         "duyet_vat_tu",
         "gia_thuoc",
         "xem_bang_gia",
+        "thu_kho",
+        "truc_quay_thuoc",
     }
 )
 
@@ -964,10 +967,8 @@ for _vai in PRESET:
     if _vai not in ("PARTNER", "MANAGEMENT"):
         PRESET[_vai] = list(KHOI_MO_FULL)
 
-# GÓI MẪU "KẾ TOÁN" (Tuyền 14/10/2026): quản lý áp gói này cho người cụ thể (và
-# thêm/bớt lego tuỳ ý). Cố ý KHÔNG có `thu_tien_dv`, `thu_tien_thuoc`: kế toán
-# không thu tiền — máy chủ chặn theo capability của hai khối ấy, không theo tên
-# vai. Đặt SAU vòng mở-full ở trên.
+# GÓI MẪU "KẾ TOÁN": cố ý KHÔNG có `thu_tien_dv`, `thu_tien_thuoc` (kế toán không
+# thu tiền). Đặt SAU vòng mở-full ở trên.
 PRESET["KE_TOAN"] = [
     "bao_cao",
     "ke_toan",
@@ -977,10 +978,8 @@ PRESET["KE_TOAN"] = [
     # Xem giá, không sửa (11/11/2026).
     "xem_bang_gia",
 ]
-# VAI "KẾ TOÁN" `ACCOUNTANT` (Tuyền 16/10/2026) chỉ là NHÃN để chọn khi thêm nhân
-# viên; người mới tạo với vai này được cấp sẵn đúng gói trên (cơ chế chung: nhóm
-# mẫu mã = mã vai, `cap_preset_mac_dinh`). Vai KHÔNG tự cấp quyền — rút/đổi khối
-# trên màn Phân quyền là hết. Giữ hai gói đồng bộ bằng cách chép, không viết lại.
+# Vai `ACCOUNTANT` chỉ là NHÃN: người mới tạo với vai này được cấp sẵn gói trên
+# (`cap_preset_mac_dinh`). Giữ hai gói đồng bộ bằng cách chép, không viết lại.
 PRESET["ACCOUNTANT"] = list(PRESET["KE_TOAN"])
 
 
@@ -1175,6 +1174,7 @@ MAN: dict[str, Man] = {
             ["gia_thuoc"],
             "Quản lý",
         ),
+        _lego("thu_kho", "Thủ kho", ["/pharmacy/inventory"], ["thu_kho"], "Quản lý"),
         _lego(
             "bao_cao",
             "Báo cáo",

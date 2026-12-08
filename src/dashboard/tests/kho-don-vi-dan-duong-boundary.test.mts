@@ -80,12 +80,6 @@ test("màn bán giải thích lô cũ; màn nhập dùng quy đổi, không hi�
     assert.ok(s.includes("he_so:"), `${f} không gửi hệ số quy đổi`);
     assert.ok(s.includes("xac_nhan_he_so:"), `${f} không gửi xác nhận hệ số`);
   }
-  const cho = doc("app/(dashboard)/pharmacy/inventory/ChoGanLo.tsx");
-  assert.ok(cho.includes("lo_khac_don_vi") && cho.includes("khác đơn vị nên không gắn được"));
-  // Điện thoại: cột Khách / Giao lúc ẩn để cột Gán lô (nói lý do) nằm trong màn hình.
-  assert.ok(cho.includes('hidden px-3 py-2 sm:table-cell">Khách'));
-  assert.ok(cho.includes('hidden px-3 py-2 sm:table-cell">Giao lúc'));
-  assert.ok(cho.includes("sm:min-w-2xl"));
 });
 
 test("bảng lô thuốc trên điện thoại: cột Mã lô và Giá nhập ẩn, mã lô hiện trên hạn dùng", () => {
