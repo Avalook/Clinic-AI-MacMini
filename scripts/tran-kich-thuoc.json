@@ -231,7 +231,7 @@
     "src/tests/services/test_ket_qua_chung_lam_them_db.py": 501,
     "src/tests/services/test_kho_quay_db.py": 701,
     "src/tests/services/test_kho_quay_that_db.py": 1388,
-    "src/tests/services/test_kiem_ke_ca_db.py": 853,
+    "src/tests/services/test_kiem_ke_ca_db.py": 834,
     "src/tests/services/test_lam_khong_theo_thu_tu_db.py": 462,
     "src/tests/services/test_lam_them_tai_quay_db.py": 649,
     "src/tests/services/test_lay_mau_doi_tac_db.py": 477,
