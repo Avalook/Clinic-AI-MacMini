@@ -72,5 +72,5 @@ test("Báo cáo tổng hợp: Excel giống bảng — tên thuốc giữ, số 
   assert.match(b, /data-excel-value=\{d\[c\.ma\]\}/, "cột số ghi số thô, không chữ '1.050'");
   assert.match(b, /data-excel-ten=\{bang \?/);
   assert.match(b, /rowSpan=\{2\}[\s\S]*colSpan=\{Math\.max\(cot\.length, 1\)\}/, "hai tầng tiêu đề — bộ xuất đọc đủ (trangTuLuoi)");
-  assert.match(doc("lib/xuat-bang-excel.ts"), /querySelectorAll\("thead tr"\), docHang\)/, "đọc MỌI hàng thead, không chỉ hàng cuối");
+  assert.match(doc("lib/xuat-bang-excel.ts"), /docVung\("thead tr"/, "đọc MỌI hàng thead (lọc như hàng thân), không chỉ hàng cuối");
 });

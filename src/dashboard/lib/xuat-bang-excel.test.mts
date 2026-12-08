@@ -181,3 +181,29 @@ test("tiêu đề một tầng không đổi: không hàng trên, cột thao tá
   assert.match(chuXlsx(taoXlsx([t])), /<pane ySplit="1" topLeftCell="A2"/);
   assert.equal(trangTuLuoi("", traiLuoiGoc([[{ chu: "" }]]), []), null, "bảng không tiêu đề → bỏ");
 });
+
+test("tiêu đề MỘT tầng có ô gộp ngang: ra ô gộp (giống màn), không còn 'Cột N' ở cột sau", () => {
+  const t = trangTuLuoi(
+    "",
+    traiLuoiGoc([[{ chu: "Thuốc" }, { chu: "Tồn", cot: 2 }]]),
+    traiLuoiGoc([[{ chu: "A" }, { chu: "1" }, { chu: "viên" }]]),
+  );
+  assert.ok(t);
+  assert.deepEqual(t.tieuDe, ["Thuốc", "Tồn", ""]);
+  assert.deepEqual(t.gop, [{ r1: 0, c1: 1, r2: 0, c2: 2 }]);
+});
+
+test("cột đầu của nhóm gộp ngang bị bỏ (cột thao tác trống): chữ nhóm chuyển sang cột còn lại", () => {
+  const t = trangTuLuoi(
+    "",
+    traiLuoiGoc([
+      [{ chu: "Thuốc", hang: 2 }, { chu: "Số lượng", cot: 3 }],
+      [{ chu: "" }, { chu: "Đầu" }, { chu: "Cuối" }],
+    ]),
+    traiLuoiGoc([[{ chu: "A" }, { chu: "" }, { chu: "1" }, { chu: "2" }]]),
+  );
+  assert.ok(t);
+  assert.deepEqual(t.tieuDeTren, [["Thuốc", "Số lượng", ""]]);
+  assert.deepEqual(t.tieuDe, ["", "Đầu", "Cuối"]);
+  assert.deepEqual(t.gop?.slice(0, 2), [{ r1: 0, c1: 0, r2: 1, c2: 0 }, { r1: 0, c1: 1, r2: 0, c2: 2 }]);
+});

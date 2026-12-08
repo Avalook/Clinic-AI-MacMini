@@ -159,7 +159,9 @@ const docHang = (tr: Element): ODoc[] =>
  *  nhiều tầng (Tuyền 08/12: "Số lượng" gộp trên Đầu · Nhập · Xuất · Cuối, Tên thuốc
  *  gộp dọc hai tầng) ra đúng các hàng ấy với đúng ô gộp — trước đây chỉ đọc hàng cuối,
  *  hàng cuối thiếu ô gộp dọc nên mọi tiêu đề lệch sang trái. Cột giữ / bỏ theo hàng
- *  tiêu đề cuối (ô gộp dọc có mặt ở mọi hàng nó phủ). `null` = bảng không có tiêu đề. */
+ *  tiêu đề cuối (ô gộp dọc có mặt ở mọi hàng nó phủ). Ô gộp ngang ở tiêu đề MỘT tầng
+ *  cũng thành ô gộp (trước ra "Cột N" ở các cột sau) — giống màn hơn. Chữ ô gộp lấy
+ *  theo ô gốc, nên cột đầu nhóm bị bỏ thì chữ vẫn ở cột còn lại. `null` = không tiêu đề. */
 export function trangTuLuoi(ten: string, dau: readonly (readonly OLuoi[])[], than: readonly (readonly OLuoi[])[]): TrangTinh | null {
   const cuoi = (dau.at(-1) ?? []).map((o) => o.chu);
   if (!cuoi.some(Boolean)) return null;
@@ -168,8 +170,11 @@ export function trangTuLuoi(ten: string, dau: readonly (readonly OLuoi[])[], tha
   const cat = (luoi: readonly (readonly OLuoi[])[]) => luoi.map((h) => giu.map((i) => h[i] ?? { chu: "", goc: thieu-- }));
   const dauGiu = cat(dau);
   const dong = cat(than);
+  const chuGoc = new Map<number, string>();
+  dau.flat().forEach((o) => { if (o.chu && !chuGoc.has(o.goc)) chuGoc.set(o.goc, o.chu); });
+  const chu = (o: OLuoi) => chuGoc.get(o.goc) ?? o.chu;
   const chuDau = dauGiu.map((h, r) => h.map((o, c) => (biPhu(dauGiu, r, c) ? ""
-    : o.chu || (dauGiu.some((x) => x[c].chu) ? "" : `Cột ${giu[c] + 1}`))));
+    : chu(o) || (dauGiu.some((x) => chu(x[c])) ? "" : `Cột ${giu[c] + 1}`))));
   return {
     ten,
     tieuDeTren: chuDau.slice(0, -1),
@@ -185,12 +190,14 @@ function cacBang(container: HTMLElement): TrangTinh[] {
   const tatCa = nguonRieng.length ? nguonRieng : container.querySelectorAll("table:not([data-excel-ignore])");
   for (const table of Array.from(tatCa)) {
     // Trải lưới trên MỌI hàng (cả hàng ẩn / bỏ qua — chúng vẫn ăn rowSpan), lọc sau.
-    const tr = Array.from(table.querySelectorAll("tbody tr"));
-    const than = traiLuoiGoc(tr.map(docHang)).filter((cells, i) =>
-      !tr[i].hasAttribute("data-excel-ignore")
-      && getComputedStyle(tr[i]).display !== "none"
-      && cells.some((o) => o.chu));
-    const dau = traiLuoiGoc(Array.from(table.querySelectorAll("thead tr"), docHang));
+    // Cùng một luật cho hàng tiêu đề và hàng thân.
+    const docVung = (chon: string, can: (cells: OLuoi[]) => boolean) => {
+      const tr = Array.from(table.querySelectorAll(chon));
+      return traiLuoiGoc(tr.map(docHang)).filter((cells, i) =>
+        !tr[i].hasAttribute("data-excel-ignore") && getComputedStyle(tr[i]).display !== "none" && can(cells));
+    };
+    const than = docVung("tbody tr", (cells) => cells.some((o) => o.chu));
+    const dau = docVung("thead tr", () => true);
     const trang = trangTuLuoi(table.getAttribute("data-excel-ten") ?? "", dau, than);
     if (trang) bang.push(trang);
   }
