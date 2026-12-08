@@ -41,8 +41,6 @@ const ACTIONS: Record<string, string> = {
   // 26/11 (PR C): đổi TÊN đơn vị gốc ("hộp 60 viên" → "viên" + hộp = 60) · hoàn tác.
   "doi-ten-goc": "/api/v1/pharmacy/doi-ten-goc",
   "hoan-tac-doi-ten-goc": "/api/v1/pharmacy/hoan-tac-doi-ten-goc",
-  // 28/09: giao không lô → gán lô sau ở Kho thuốc (từ 27/10 chỉ còn khi kho chưa đủ lô để máy tự trừ).
-  "gan-lo": "/api/v1/pharmacy/gan-lo",
   // 29/09: phiếu nhập nhiều dòng · phiếu kiểm kho (bắt buộc Idempotency-Key).
   "phieu-nhap": "/api/v1/pharmacy/phieu-nhap",
   "kiem-kho": "/api/v1/pharmacy/kiem-kho",

@@ -19,6 +19,7 @@ from clinicai.api.idempotency import (
     tra_khoa_neu_bi_tu_choi,
 )
 from clinicai.api.identity import StaffIdentity
+from clinicai.api.v1.routers import quyen_kho_quay
 from clinicai.api.v1.routers.bao_cao_kho_tong_hop import (
     router as bao_cao_kho_tong_hop_router,
 )
@@ -26,6 +27,7 @@ from clinicai.api.v1.routers.khach_tra_thuoc import router as khach_tra_thuoc_ro
 from clinicai.api.v1.routers.thuoc_don_vi import router as thuoc_don_vi_router
 from clinicai.core.clock import doc_ngay, hom_nay_vn
 from clinicai.core.database import get_db_pool
+from clinicai.permissions import cua_kho_quay as ckq
 from clinicai.permissions.can import can
 from clinicai.permissions.cua_quyen import cua_quyen
 from clinicai.services import (
@@ -52,9 +54,9 @@ from clinicai.services.thuoc.don_vi_nhap import xem_truoc_quy_doi
 router = APIRouter()
 for _con in (thuoc_don_vi_router, khach_tra_thuoc_router, bao_cao_kho_tong_hop_router):
     router.include_router(_con)
+router.include_router(quyen_kho_quay.router)
 
-# ĐỌC mở rộng hơn GHI: thu ngân / trưởng ca / quản lý cần thấy đơn và tồn, nhưng
-# chỉ khối "Nhà thuốc" chạm kho. Hỏi QUYỀN, không hỏi vai.
+# ĐỌC rộng hơn GHI. Sửa KHO / QUẦY không qua _GHI mà qua `ckq.*` (cua_kho_quay.py).
 _DOC = cua_quyen("pharmacy.view", "pharmacy.dispense")
 _GHI = cua_quyen("pharmacy.dispense")
 # Huỷ / mở lại CẢ đơn chờ thu (không chạm lô): thu ngân thuốc cũng bấm (03/12/2026).
@@ -98,7 +100,7 @@ class SuaLoRequest(BaseModel):
 @router.post("/pharmacy/sua-lo")
 async def sua_lo(
     body: SuaLoRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lo),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     return await lo_thuoc_service.sua_lo(
@@ -118,7 +120,7 @@ class HuyLoHetHanRequest(BaseModel):
 @router.post("/pharmacy/huy-lo-het-han")
 async def huy_lo_het_han(
     body: HuyLoHetHanRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lo),
     pool: asyncpg.Pool = Depends(get_db_pool),
     khoa: UUID = Header(alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -138,7 +140,7 @@ class HoanHuyLoRequest(BaseModel):
 @router.post("/pharmacy/hoan-huy-lo")
 async def hoan_huy_lo(
     body: HoanHuyLoRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lo),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     return await lo_thuoc_service.hoan_huy_lo(
@@ -344,7 +346,7 @@ class GanMaVachRequest(BaseModel):
 @router.post("/pharmacy/gan-ma-vach")
 async def gan_ma_vach(
     body: GanMaVachRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_thu_kho),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Gắn mã vạch cho thuốc (người có quyền kho). Mã đã thuộc thuốc khác → 409."""
@@ -364,7 +366,7 @@ class GoMaVachRequest(BaseModel):
 @router.post("/pharmacy/go-ma-vach")
 async def go_ma_vach(
     body: GoMaVachRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_thu_kho),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Gỡ mã vạch gắn nhầm (hoàn tác của gắn mã) — ghi nhật ký."""
@@ -492,7 +494,7 @@ class ThuocRequest(BaseModel):
 @router.post("/pharmacy/danh-muc")
 async def luu_thuoc(
     body: ThuocRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_thu_kho),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Thêm / sửa một thuốc: tên, giá bán, đơn vị, hướng dẫn sử dụng, bật/tắt."""
@@ -696,7 +698,7 @@ class PhieuNhapRequest(BaseModel):
 @router.post("/pharmacy/phieu-nhap", status_code=201)
 async def phieu_nhap(
     body: PhieuNhapRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_thu_kho),
     pool: asyncpg.Pool = Depends(get_db_pool),
     idem: IdempotencyGuard = Depends(idempotency_guard),
 ) -> dict[str, Any]:
@@ -741,7 +743,7 @@ class KiemKhoRequest(BaseModel):
 @router.post("/pharmacy/kiem-kho", status_code=201)
 async def kiem_kho(
     body: KiemKhoRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_thu_kho),
     pool: asyncpg.Pool = Depends(get_db_pool),
     idem: IdempotencyGuard = Depends(idempotency_guard),
 ) -> dict[str, Any]:
@@ -767,7 +769,7 @@ async def kiem_kho(
 @router.post("/pharmacy/hoan-tac-kiem-kho", status_code=201)
 async def hoan_tac_kiem_kho(
     body: HoanTacKiemKhoRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_thu_kho),
     pool: asyncpg.Pool = Depends(get_db_pool),
     idem: IdempotencyGuard = Depends(idempotency_guard),
 ) -> dict[str, Any]:
@@ -838,7 +840,7 @@ async def lech_kiem_ke_xlsx(
 @router.post("/pharmacy/sua-so-kiem-ke")
 async def sua_so_kiem_ke(
     body: SuaSoSauCungRequest,
-    identity: StaffIdentity = Depends(cua_quyen(*lech_kiem_ke_service.QUYEN_SUA_SO)),
+    identity: StaffIdentity = Depends(ckq.cua_thu_kho),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Quản lý sửa số đếm sau cùng: sổ ghi thêm dòng, phiếu gốc giữ nguyên."""
@@ -869,7 +871,7 @@ class ChuyenKhoRequest(BaseModel):
 @router.post("/pharmacy/chuyen-kho", status_code=201)
 async def chuyen_kho(
     body: ChuyenKhoRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_quay),
     pool: asyncpg.Pool = Depends(get_db_pool),
     idem: IdempotencyGuard = Depends(idempotency_guard),
 ) -> dict[str, Any]:
@@ -902,7 +904,7 @@ class HoanTacChuyenRequest(BaseModel):
 @router.post("/pharmacy/hoan-tac-chuyen-kho", status_code=201)
 async def hoan_tac_chuyen_kho(
     body: HoanTacChuyenRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_quay),
     pool: asyncpg.Pool = Depends(get_db_pool),
     idem: IdempotencyGuard = Depends(idempotency_guard),
 ) -> dict[str, Any]:
@@ -952,10 +954,8 @@ async def dat_tach_kho_quay(
     )
 
 
-# ── Kiểm kê đầu / cuối ca ở QUẦY (G6, 14/10/2026) ────────────────────────
-# Đọc: ai xem được kho. Ghi: khối "Nhà thuốc" (lego, không gác theo vai); luật
-# (ngày/ca/số rác → 422, chốt rồi không sửa, điều chỉnh có lý do + hoàn tác) ở
-# `kiem_ke_ca_service`.
+# ── Kiểm kê ở QUẦY. Đọc: ai xem được kho. Ghi: người trực quầy trong ca / Thủ kho
+# (`cua_kho_quay`); luật số / chốt / điều chỉnh ở `kiem_ke_ca_service`.
 
 
 class MoKiemKeRequest(BaseModel):
@@ -1016,7 +1016,7 @@ async def nhac_kiem_ke_ca(
 @router.post("/pharmacy/kiem-ke-ca", status_code=201)
 async def mo_kiem_ke_ca(
     body: MoKiemKeRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_quay),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Mở / trả lại lần kiểm kê đang nháp (08/12: đầu / cuối ca đã gộp)."""
@@ -1044,7 +1044,7 @@ async def doc_kiem_ke_ca(
 async def luu_dem_kiem_ke_ca(
     phieu_id: str,
     body: LuuDemRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lan_kiem_ke),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     kq: dict[str, Any] = jsonable_encoder(
@@ -1061,7 +1061,7 @@ async def luu_dem_kiem_ke_ca(
 @router.post("/pharmacy/kiem-ke-ca/{phieu_id}/chep-lan-gan-nhat")
 async def chep_lan_gan_nhat_kiem_ke(
     phieu_id: str,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lan_kiem_ke),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     kq: dict[str, Any] = jsonable_encoder(
@@ -1087,7 +1087,7 @@ async def xem_lech_kiem_ke_ca(
 async def chot_kiem_ke_ca(
     phieu_id: str,
     body: ChotKiemKeRequest | None = None,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lan_kiem_ke),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Chốt = tồn cập nhật theo số đếm ngay (dòng lệch bắt lý do), hoàn tác được."""
@@ -1106,7 +1106,7 @@ async def chot_kiem_ke_ca(
 async def sua_so_dem_kiem_ke_ca(
     phieu_id: str,
     body: DieuChinhKiemKeRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lan_kiem_ke),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Đính chính số đếm bằng phiên bản mới, không thay snapshot đã chốt."""
@@ -1122,7 +1122,7 @@ async def sua_so_dem_kiem_ke_ca(
 async def dieu_chinh_kiem_ke_ca(
     phieu_id: str,
     body: DieuChinhKiemKeRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lan_kiem_ke),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     """Bước RIÊNG sau chốt: ghi ADJUST đưa tồn máy về số đếm (có lý do)."""
@@ -1137,7 +1137,7 @@ async def dieu_chinh_kiem_ke_ca(
 @router.post("/pharmacy/kiem-ke-ca/{phieu_id}/hoan-tac-dieu-chinh")
 async def hoan_tac_dieu_chinh_kiem_ke_ca(
     phieu_id: str,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lan_kiem_ke),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     kq: dict[str, Any] = jsonable_encoder(
@@ -1170,7 +1170,7 @@ class NhapLoRequest(BaseModel):
 @router.post("/pharmacy/receive", status_code=201)
 async def nhap_lo(
     body: NhapLoRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_thu_kho),
     pool: asyncpg.Pool = Depends(get_db_pool),
     khoa: UUID = Header(alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1373,7 +1373,7 @@ class DieuChinhRequest(BaseModel):
 @router.post("/pharmacy/adjust", status_code=201)
 async def dieu_chinh(
     body: DieuChinhRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lo),
     pool: asyncpg.Pool = Depends(get_db_pool),
     khoa: UUID = Header(alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1396,7 +1396,7 @@ class HuyRequest(BaseModel):
 @router.post("/pharmacy/discard", status_code=201)
 async def huy(
     body: HuyRequest,
-    identity: StaffIdentity = Depends(_GHI),
+    identity: StaffIdentity = Depends(ckq.cua_lo),
     pool: asyncpg.Pool = Depends(get_db_pool),
     khoa: UUID = Header(alias="Idempotency-Key"),
 ) -> dict[str, Any]:
