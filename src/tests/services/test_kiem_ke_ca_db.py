@@ -20,7 +20,6 @@ import random
 import uuid
 from datetime import timedelta
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import asyncpg
@@ -832,34 +831,4 @@ async def test_sua_so_dem_dong_thoi_chi_mot_ban(co: Co) -> None:
     assert a["id"] == b["id"]
 
 
-async def test_migration_dinh_chinh_chay_lai_khong_mat_du_lieu(co: Co) -> None:
-    drug, _ = await _thuoc_co_ton(co)
-    p = await _mo(co)
-    await _dem(co, p["id"], **{drug: 10})
-    await _chot(co, p["id"])
-    sua = await lan.sua_so_dem(
-        co.q.pool, identity=co.ds, phieu_id=p["id"], ly_do="Thử migration"
-    )
-    migration = (
-        Path(__file__).resolve().parents[3]
-        / "supabase/migrations/20261018120000_kiem_ke_ca_dinh_chinh.sql"
-    )
-    # Chạy trong giao dịch rồi ROLLBACK: migration cũ ghi đè hàm trigger bằng bản cũ —
-    # để lại thì test khác cùng worker gặp trigger cũ và rớt theo thứ tự (CI 08/12).
-    async with co.q.pool.acquire() as conn:
-        tx = conn.transaction()
-        await tx.start()
-        try:
-            await conn.execute(migration.read_text())
-            assert (
-                await conn.fetchval(
-                    "SELECT phien_ban FROM kiem_ke_ca WHERE id = $1::uuid", sua["id"]
-                )
-                == 2
-            )
-            assert await conn.fetchval(
-                "SELECT dem FROM kiem_ke_ca_dong WHERE kiem_ke_ca_id = $1::uuid",
-                p["id"],
-            ) == D(10)
-        finally:
-            await tx.rollback()
+# Migration chạy lại không mất dữ liệu: test_kiem_ke_migration_db.py.
