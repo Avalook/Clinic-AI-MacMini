@@ -8,8 +8,8 @@ Bất biến (bấm ngẫu nhiên 40 hạt × 10 bước, lệnh thật):
   (1) tồn MỖI HÀNG (lô × nơi chứa) = cộng dồn sổ vật lý của hàng ấy, ≥ 0;
   (2) chỉ CHUYỂN thì tổng KHO + QUẦY của thuốc không đổi;
   (3) tổng mọi hàng của thuốc = tồn "cơ sở cũ" = cộng dồn sổ KHÔNG tính chuyển;
-  (4) KHO không bao giờ bán; DISPENSE ở KHO chỉ khi quầy không đủ (dấu "lấy từ
-      kho", 16/11/2026) hoặc đối chiếu khớp đúng dòng chờ gán lô;
+  (4) KHO không bao giờ bán, không bao giờ giao (08/12/2026) — DISPENSE ở KHO
+      chỉ khi đối chiếu khớp đúng dòng chờ gán lô (nợ cũ);
   (5) hai hàng cùng số lô là CÙNG lô: cùng thuốc, hạn, đơn vị, mã tem.
 """
 
@@ -33,7 +33,7 @@ from clinicai.core.clock import hom_nay_vn
 from clinicai.services import ban_thuoc_service, lo_thuoc_service
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services import ma_vach_service as mv
-from clinicai.services.pharmacy_service import LY_DO_LAY_TU_KHO, PharmacyService
+from clinicai.services.pharmacy_service import PharmacyService
 from tests.no_cu_gan_lo import tao_no_cu
 from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_kho_kiotviet_db import _thuoc_moi
@@ -327,6 +327,8 @@ async def test_giao_tu_kho_bi_chan_o_dich_vu_va_o_db(co: Co) -> None:
     rx, drug = await _don(co, 3)
     await _bat(co)
     kho_lo = await _nhap_kho(co, drug, 10)
+    # 08/12: quầy chỉ thu khi quầy có hàng — chuyển 4 ra quầy trước rồi thu.
+    quay = _id_dich(await _chuyen(co, kho_lo, 4))
     await _thu(co.q)
     svc = PharmacyService(co.q.pool)
     with pytest.raises(ConflictError, match="KHO"):
@@ -345,9 +347,8 @@ async def test_giao_tu_kho_bi_chan_o_dich_vu_va_o_db(co: Co) -> None:
             rx,
             co.ds.staff_id,
         )
-    assert (await _hang(co, kho_lo))["quantity_on_hand"] == 10
-    # Chuyển sang quầy rồi giao được.
-    quay = _id_dich(await _chuyen(co, kho_lo, 4))
+    assert (await _hang(co, kho_lo))["quantity_on_hand"] == 6
+    # Lô ở quầy thì giao được.
     await svc.cap_phat(
         identity=co.ds, prescription_id=rx, drug_batch_id=quay, so_luong=3
     )
@@ -510,24 +511,22 @@ async def _bat_bien(co: Co, thuoc: list[str], trace: tuple[str, ...]) -> None:
             [x for x in kho.LOAI_VAT_LY if not x.startswith("CHUYEN")],
         )
         assert tong == so_cu, (d, tong, so_cu, trace)
-    # (4) Ở KHO: không bao giờ bán; giao chỉ khi quầy không đủ (dấu "lấy từ kho",
-    # 16/11/2026) hoặc gán lô cho lần giao chờ gán; khách trả chỉ về đúng lô kho đã
-    # giao. Dấu "lấy từ kho" không bao giờ nằm trên lô QUẦY.
+    # (4) Ở KHO: không bao giờ bán, không bao giờ giao (Tuyền 08/12: phải chuyển
+    # kho → quầy trước) — trừ gán lô cho nợ cũ chờ gán; khách trả chỉ về đúng lô
+    # kho đã giao.
     sai = await pool.fetchval(
         "SELECT count(*) FROM inventory_txn t JOIN drug_batch b"
         " ON b.id = t.drug_batch_id"
-        " WHERE b.drug_catalog_id = ANY($1::uuid[]) AND ("
-        "  (b.noi_chua = 'KHO' AND (t.txn_type = 'SALE'"
-        "   OR (t.txn_type = 'DISPENSE' AND t.reason IS DISTINCT FROM $2"
+        " WHERE b.drug_catalog_id = ANY($1::uuid[]) AND b.noi_chua = 'KHO' AND ("
+        "   t.txn_type = 'SALE'"
+        "   OR (t.txn_type = 'DISPENSE'"
         "       AND NOT EXISTS (SELECT 1 FROM thuoc_giao_chua_gan_lo g"
         "                        WHERE g.inventory_txn_id = t.id))"
         "   OR (t.txn_type = 'RETURN_RECEIVED' AND NOT EXISTS ("
         "       SELECT 1 FROM drug_return r JOIN inventory_txn x"
         "         ON x.id = r.original_dispense_txn_id"
-        "        WHERE r.id = t.ref_id AND x.drug_batch_id = t.drug_batch_id))))"
-        "  OR (b.noi_chua = 'QUAY' AND t.txn_type = 'DISPENSE' AND t.reason = $2))",
+        "        WHERE r.id = t.ref_id AND x.drug_batch_id = t.drug_batch_id)))",
         thuoc,
-        LY_DO_LAY_TU_KHO,
     )
     assert sai == 0, trace
     lech = await pool.fetchval(  # (5)
@@ -549,10 +548,11 @@ async def test_bam_ngau_nhien_kho_quay_40_luot_10_buoc(co: Co, seed: int) -> Non
     rx, drug0 = await _don(co, 10)
     thuoc = [drug0, await _thuoc_moi(co.q)]
     kho_dau = [await _nhap_kho(co, d, 30) for d in thuoc]
-    await _thu(co.q)  # 30/11: chỉ thu được thuốc đang có hàng ở quầy / kho
-    await _nhap_kho(co, thuoc[0], 5, han=hom_nay_vn() - timedelta(days=1))
-    # Mở đầu bắt buộc: quầy có sẵn 12 viên thuốc kê để các bước giao / trả có việc.
+    # Mở đầu bắt buộc: quầy có sẵn 12 viên thuốc kê để các bước giao / trả có việc
+    # — và để thu được (08/12: chỉ thu thuốc đang có hàng ở QUẦY).
     chuyen_cuoi: list[str] = [(await _chuyen(co, kho_dau[0], 12))["id"]]
+    await _thu(co.q)
+    await _nhap_kho(co, thuoc[0], 5, han=hom_nay_vn() - timedelta(days=1))
     trace: tuple[str, ...] = ()
 
     async def hang_co_ton(noi: str) -> list[str]:

@@ -8,7 +8,8 @@ BÀN KHÁM KÊ ĐƯỢC THUỐC HẾT HÀNG (Tuyền 03/12/2026, bỏ luật 30/
 hiện thuốc ĐÃ CÓ LÔ ở kho / quầy cơ sở (`co_o_kho_quay`, lô về 0 vẫn hiện) — không
 phải cả danh mục; thuốc hết ở CẢ kho lẫn quầy mang cờ `het_ca_kho_quay` để
 màn ghi cảnh báo cạnh tên. Cờ tính bằng ĐÚNG hàm của quầy thu
-(`het_hang.con_ban_duoc`), không đếm lần thứ hai. Quầy vẫn chỉ bán thuốc có lô.
+(`het_hang.con_o_kho_quay`), không đếm lần thứ hai. Quầy chỉ bán lô ĐANG Ở QUẦY
+(Tuyền 08/12) — bàn khám vẫn tính cả kho, không đổi.
 
 Không hiện "kho còn — chuyển ra quầy" ở bàn khám (Tuyền 26/11): việc chuyển là
 của người kho, ở màn Kho thuốc.
@@ -26,7 +27,11 @@ from clinicai.api.identity import StaffIdentity
 from clinicai.services.don_vi_thuoc import BangDonVi, QuyDoiDong, doc_bang, so_dep
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.thuoc.cach_dung_db import gan_mac_dinh_ke_don
-from clinicai.services.thuoc.het_hang import TonThuoc, con_ban_duoc, doc_hang_ban_duoc
+from clinicai.services.thuoc.het_hang import (
+    TonThuoc,
+    con_o_kho_quay,
+    doc_hang_ban_duoc,
+)
 from clinicai.services.thuoc.me_con import chu_me_con
 from clinicai.services.vat_tu_trung_ma import thuoc_la_vat_tu
 
@@ -40,7 +45,7 @@ def het_ca_kho_quay(ton: TonThuoc, bang: BangDonVi) -> bool:
     doi = QuyDoiDong(don_vi=dv, he_so_dong=bang.he_so(dv), bang=bang)
     if any(doi.ty_le(b.unit) is None for b in ton.lo):
         return False
-    return con_ban_duoc(ton, doi) <= 0
+    return con_o_kho_quay(ton, doi) <= 0
 
 
 async def thuoc_het_hang(

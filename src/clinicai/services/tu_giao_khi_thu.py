@@ -7,10 +7,10 @@ khách đã mua, trong CÙNG giao dịch với lần thu, qua đúng thân hàm 
 (`PharmacyService.giao_trong_giao_dich` → `_giao_tu_chon_lo`). Không có đường giao
 thứ hai.
 
-* Trừ QUẦY trước (FEFO); quầy không đủ → phần còn lại trừ ở KHO (FEFO, chỉ cơ sở
-  đã tách kho), dòng sổ ghi "lấy từ kho". Cả hai thiếu: dòng ấy đã bị KHOÁ khỏi hoá
-  đơn trước khi thu (`thuoc.hoa_don_thuoc`, Tuyền 30/11) — ở đây chỉ còn lưới an
-  toàn: giao từ chối, dòng vào `bo_qua`, không còn sổ chờ gán lô cho lần giao mới.
+* Chỉ trừ lô QUẦY (FEFO) — Tuyền 08/12 bỏ luật 16/11 "quầy thiếu thì lấy ở kho".
+  Quầy thiếu: dòng ấy đã bị KHOÁ khỏi hoá đơn trước khi thu (`thuoc.hoa_don_thuoc`)
+  — ở đây chỉ còn lưới an toàn: giao từ chối, dòng vào `bo_qua`, không còn sổ chờ
+  gán lô cho lần giao mới.
 * Khoá MỌI lô có thể giao của MỌI thuốc trong lần thu một lần, id tăng dần, trước
   khi giao từng dòng — khoá theo từng thuốc thì kiểm ca / hoàn tác kiểm kho / lần
   thu khác (khoá nhiều thuốc theo id) khoá chéo được → deadlock.

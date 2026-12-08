@@ -835,8 +835,9 @@ class PharmacyService:
         `so_luong` tính theo đơn vị đã bán của dòng; `don_vi_giao` (31/10/2026) cho
         gõ theo đơn vị khác: khách mua 1 hộp, giao trước 15 gói.
 
-        `drug_batch_id` rỗng = máy TỰ CHỌN lô quầy rồi kho (`_giao_tu_chon_lo`);
-        thiếu thì từ chối (30/11 — sổ chờ gán lô chỉ còn cho nợ cũ, `gan_lo_da_giao`).
+        `drug_batch_id` rỗng = máy TỰ CHỌN lô quầy (`_giao_tu_chon_lo`; không lấy ở
+        kho từ 08/12); thiếu thì từ chối (30/11 — sổ chờ gán lô chỉ còn cho nợ
+        cũ, `gan_lo_da_giao`).
 
         Contract tiền–thuốc CP3: thuốc đã BÁN lúc thu tiền thành công. Giao chỉ
         là thuốc thật rời quầy — ghi DISPENSE (tồn vật lý giảm) gắn đúng phân lô
@@ -1186,11 +1187,11 @@ class PharmacyService:
         """Giao không chỉ định lô: máy TỰ CHỌN lô hết hạn sớm nhất và trừ kho ngay
         (Tuyền 27/10/2026). Trả (dòng đơn sau khi cập nhật, các lô đã trừ).
 
-        Lô nào, bao nhiêu: `thuoc.het_hang.chon_lo_giao` — QUẦY trước, quầy không đủ
-        thì KHO (Tuyền 16/11, dòng sổ mang `LY_DO_LAY_TU_KHO`), cùng một phép tính
-        "còn bán được" với kê đơn và hoá đơn quầy. Quầy + kho vẫn thiếu, hay dòng
-        chưa rõ thuốc / đơn vị → TỪ CHỐI (Tuyền 30/11: chỉ bán thuốc có lô thật;
-        không còn sổ chờ gán lô cho lần giao mới).
+        Lô nào, bao nhiêu: `thuoc.het_hang.chon_lo_giao` — CHỈ lô QUẦY (Tuyền 08/12:
+        kho còn thì phải chuyển kho → quầy trước; bỏ luật 16/11 tự lấy ở kho), cùng
+        một phép tính "bán được" với hoá đơn quầy. Quầy thiếu, hay dòng chưa rõ
+        thuốc / đơn vị → TỪ CHỐI (Tuyền 30/11: chỉ bán thuốc có lô thật; không còn
+        sổ chờ gán lô cho lần giao mới).
         """
         _kiem_khong_giao_qua_so_mua(don, luong)
         thuoc = don.get("drug_catalog_id")
@@ -1232,9 +1233,7 @@ class PharmacyService:
                 drug_batch_id=b.id,
                 txn_type=CAP,
                 quantity=-tru_lo,
-                # Dấu cho chốt `lo_o_kho` (migration 20261116150000) và lời hiện ở
-                # "Theo dõi thuốc": lần giao này lấy ở KHO.
-                reason=LY_DO_LAY_TU_KHO if b.noi_chua == "KHO" else None,
+                reason=None,
                 ref_type="prescription",
                 ref_id=prescription_id,
             )
@@ -3145,9 +3144,6 @@ _SQL_GHI_SO = """
 
 
 NOI_KHO_DANG_O = "Lô này đang ở KHO — chuyển sang quầy rồi mới bán / giao."
-#: `reason` của dòng DISPENSE trên lô KHO khi quầy không đủ. Chốt `lo_o_kho`
-#: (migration 20261116150000) so ĐÚNG chuỗi này — đổi chữ phải đổi cả migration.
-LY_DO_LAY_TU_KHO = "Quầy không đủ — lấy từ kho"
 
 
 async def tach_kho_quay_bat(conn: Any, identity: StaffIdentity) -> bool:

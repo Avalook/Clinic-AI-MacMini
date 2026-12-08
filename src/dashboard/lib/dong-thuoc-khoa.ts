@@ -13,12 +13,12 @@ export interface DongCoKhoa {
   van_de: string | null;
   // Tuỳ chọn: chỉ dòng THUỐC có (hoá đơn thuốc); dòng dịch vụ / khám / vật tư thì máy
   // chủ không trả — thiếu = không khoá.
-  /** Máy chủ: dòng thuốc chưa thu mà quầy + kho không đủ — không thu được. */
+  /** Máy chủ: dòng thuốc chưa thu mà QUẦY không đủ (kho còn cũng khoá, 08/12). */
   khoa?: boolean;
   ly_do_khoa?: string | null;
   /** Máy chủ: lý do là "Chỉ còn N" — hạ số lượng còn N là mở khoá. */
   sua_so_mo_khoa?: boolean;
-  /** Máy chủ: hết ở CẢ quầy lẫn kho (Tuyền 03/12) — ô "Khách lấy" để trống, tích lại
+  /** Máy chủ: quầy không còn gì bán được (03/12; từ 08/12 kho còn cũng tính) — ô "Khách lấy" để trống, tích lại
    *  bị máy chủ từ chối (409). */
   het_hang?: boolean;
 }

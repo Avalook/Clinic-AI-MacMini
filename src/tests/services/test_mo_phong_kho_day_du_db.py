@@ -362,12 +362,12 @@ async def test_bam_ngau_nhien_du_thao_tac_moi_man_bang_so_goc(
     rx, drug0 = await _don(co, 14)
     thuoc = [drug0, await _thuoc_moi(co.q)]
     kho_dau = [await _nhap_kho(co, d, 30) for d in thuoc]
-    chuyen_cuoi: list[str] = [(await _chuyen(co, kho_dau[0], 12))["id"]]
-    await _thu(co.q)  # 30/11: chỉ thu được khi có lô; nợ cũ 2 cho bước gan_lo:
+    chuyen_cuoi: list[str] = [(await _chuyen(co, kho_dau[0], 14))["id"]]
+    await _thu(co.q)  # 08/12: quầy phải đủ 14 mới thu; nợ cũ 2 cho bước gan_lo:
     await tao_no_cu(pool, prescription_id=rx, so=2, staff_id=co.ds.staff_id)
     da_ghi_so: Counter[str] = Counter()
     bi_tu_choi: Counter[str] = Counter()
-    trace: tuple[str, ...] = (f"seed={seed} mở đầu: nhập 30×2, chuyển 12 ra quầy",)
+    trace: tuple[str, ...] = (f"seed={seed} mở đầu: nhập 30×2, chuyển 14 ra quầy",)
     await kiem_tat_ca(co, thuoc, trace)
 
     async def hang_co_ton(noi: str) -> list[str]:
