@@ -1,21 +1,20 @@
 "use client";
 
-// "Phiếu nhập đã lưu" có nút gạt bên phải: Nhà cung cấp (phiếu NHAP — bảng cũ)
-// | Khách trả thuốc (phiếu HT- — Tuyền 03/12/2026). Phiếu HT- hoàn tác được: bắt
-// lý do; máy chủ chặn nếu thuốc khách trả đã bán bớt (câu tiếng Việt hiện tại chỗ).
+// Danh sách phiếu khách trả (HT-) ở QUẦY → tab Khách trả thuốc. Phiếu HT- hoàn tác
+// được: bắt lý do; máy chủ chặn nếu thuốc khách trả đã bán bớt (câu tiếng Việt hiện
+// tại chỗ).
 
-import { Printer } from "lucide-react";
+import { Plus, Printer } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import BangChiXuat, { soThoExcel } from "@/components/ui/BangChiXuat";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
 import { INPUT, TBL_DIV, TBL_HEAD, TBL_WRAP } from "../../form-ui";
-import DanhSachPhieu from "./DanhSachPhieu";
 import { docKho, guiKho, soKho, tienVnd } from "./gui-kho";
-import { inPhieuHoan } from "./KhachTraThuoc";
+import { HopKhachTra, inPhieuHoan } from "./KhachTraThuoc";
 
 interface PhieuHoan {
   id: string;
@@ -41,34 +40,18 @@ const gio = (iso: string) =>
     minute: "2-digit",
   });
 
-export default function PhieuNhapDaLuu({ lanTai, ghiDuoc }: { lanTai: number; ghiDuoc: boolean }) {
-  const [khachTra, setKhachTra] = useState(false);
-  const nut = (chon: boolean) =>
-    `rounded-control px-2.5 py-1 text-body ${
-      chon ? "bg-surface-selected font-medium text-brand-700 ring-1 ring-inset ring-brand-100" : "text-ink-soft"
-    }`;
-  const gat = (
-    <div role="group" aria-label="Loại phiếu nhập" className="flex gap-1">
-      <button type="button" aria-pressed={!khachTra} className={nut(!khachTra)} onClick={() => setKhachTra(false)}>
-        Nhà cung cấp
-      </button>
-      <button type="button" aria-pressed={khachTra} className={nut(khachTra)} onClick={() => setKhachTra(true)}>
-        Khách trả thuốc
-      </button>
-    </div>
-  );
-  if (!khachTra) return <DanhSachPhieu loai="NHAP" lanTai={lanTai} phai={gat} />;
-  return <PhieuKhachTra lanTai={lanTai} ghiDuoc={ghiDuoc} gat={gat} />;
-}
-
-function PhieuKhachTra({ lanTai, ghiDuoc, gat }: { lanTai: number; ghiDuoc: boolean; gat: ReactNode }) {
+/** Tab QUẦY → Khách trả thuốc: nút mở hộp ghi phiếu + danh sách phiếu đã lưu. */
+export default function PhieuKhachTra({ ghiDuoc }: { ghiDuoc: boolean }) {
   const router = useRouter();
+  const [mo, setMo] = useState(false);
   const [ds, setDs] = useState<PhieuHoan[] | null>(null);
   const [loi, setLoi] = useState<string | null>(null);
   const [hoi, setHoi] = useState<string | null>(null);
   const [lyDo, setLyDo] = useState("");
   const [dang, setDang] = useState(false);
   const [lanDoc, setLanDoc] = useState(0);
+  const dongHop = useCallback(() => setMo(false), []);
+  const daGhi = useCallback(() => setLanDoc((n) => n + 1), []);
 
   useEffect(() => {
     let bo = false;
@@ -82,7 +65,7 @@ function PhieuKhachTra({ lanTai, ghiDuoc, gat }: { lanTai: number; ghiDuoc: bool
     return () => {
       bo = true;
     };
-  }, [lanTai, lanDoc]);
+  }, [lanDoc]);
 
   const hoanTac = async (id: string) => {
     setDang(true);
@@ -102,9 +85,15 @@ function PhieuKhachTra({ lanTai, ghiDuoc, gat }: { lanTai: number; ghiDuoc: bool
   return (
     <section aria-label="Phiếu khách trả thuốc đã lưu" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-title text-ink">Phiếu nhập đã lưu</h3>
-        {gat}
+        <h3 className="text-title text-ink">Phiếu khách trả đã lưu</h3>
+        {ghiDuoc ? (
+          <Button type="button" variant="primary" onClick={() => setMo(true)}>
+            <Plus aria-hidden className="size-4" />
+            Khách trả thuốc
+          </Button>
+        ) : null}
       </div>
+      {mo ? <HopKhachTra onDong={dongHop} onDaGhi={daGhi} /> : null}
       {loi ? (
         <p role="alert" className="text-body text-danger">
           {loi}

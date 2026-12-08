@@ -69,6 +69,7 @@ const KHO_MOCK = {
   "./DanhMucKho": rong,
   "./KiemKho": rong,
   "./PhieuNhap": rong,
+  "./PhieuKhachTra": (p: { ghiDuoc: boolean }) => React.createElement("p", {}, `khach-tra:${p.ghiDuoc}`),
   "./TheoDoiThuoc": rong,
   "./XuatNhapTon": rong,
   "./ThuocDaXoa": rong,
@@ -78,6 +79,15 @@ const BATCHES = [lo("k1", "KHO", 10), lo("k2", "KHO", 0), lo("q1", "QUAY", 4), l
 const KhoThuoc = nap("app/(dashboard)/pharmacy/inventory/KhoThuoc.tsx", KHO_MOCK);
 const ve = (props: Record<string, unknown>) =>
   renderToStaticMarkup(React.createElement(KhoThuoc, { batches: BATCHES, thuoc: [], ...props }));
+
+test("08/12: ?tab=khach-tra mở tab Khách trả thuốc ở QUẦY, sau Đã giao chưa trừ kho", () => {
+  for (const tach of [true, false]) {
+    const html = ve({ tachKhoQuay: tach, tabDau: "khach-tra", ghiDuoc: true });
+    assert.match(html, /\[Đã giao, chưa trừ kho \(0\)\]<\/i><i>\[Khách trả thuốc\]/);
+    assert.match(html, /khach-tra:true/);
+    assert.doesNotMatch(html, /\[Nhập thuốc\]/, "đang ở khu QUẦY, không vẽ tab KHO");
+  }
+});
 
 test("đã tách: tab kho chỉ lô KHO, số trên nút chỉ đếm lô KHO", () => {
   const html = ve({ tachKhoQuay: true, tabDau: "ton" });

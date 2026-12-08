@@ -5,7 +5,7 @@
 // Phiếu chỉ thêm — không có nút sửa / xoá (máy chủ chặn bằng trigger).
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 import BangChiXuat, { soThoExcel, type NhomXuat } from "@/components/ui/BangChiXuat";
 import Button from "@/components/ui/Button";
@@ -84,10 +84,7 @@ export default function DanhSachPhieu({
   loai,
   lanTai,
   ghiDuoc = false,
-  phai,
 }: {
-  /** Đặt bên phải tiêu đề (nút gạt Nhà cung cấp | Khách trả thuốc). */
-  phai?: ReactNode;
   loai: "NHAP" | "KIEM";
   /** Đổi số này = đọc lại (vừa lưu phiếu mới). */
   lanTai: number;
@@ -140,10 +137,7 @@ export default function DanhSachPhieu({
 
   return (
     <section aria-label={nhap ? "Phiếu nhập đã lưu" : "Phiếu kiểm đã lưu"} className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-title text-ink">{nhap ? "Phiếu nhập đã lưu" : "Phiếu kiểm đã lưu"}</h3>
-        {phai}
-      </div>
+      <h3 className="text-title text-ink">{nhap ? "Phiếu nhập đã lưu" : "Phiếu kiểm đã lưu"}</h3>
       {loi ? (
         <p role="alert" className="text-body text-danger">
           {loi}

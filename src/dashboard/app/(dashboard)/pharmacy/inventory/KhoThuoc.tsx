@@ -13,6 +13,7 @@ import DanhMucKho, { type ThuocKho } from "./DanhMucKho";
 import InventoryBoard, { type CauHinhHan, type InvBatch } from "./InventoryBoard";
 import KiemKeCa from "./KiemKeCa";
 import KiemKho from "./KiemKho";
+import PhieuKhachTra from "./PhieuKhachTra";
 import PhieuNhap from "./PhieuNhap";
 import TheoDoiThuoc, { type ChonThuoc } from "./TheoDoiThuoc";
 import XuatNhapTon from "./XuatNhapTon";
@@ -21,10 +22,10 @@ import ThuocDaXoa from "./ThuocDaXoa";
 type Khu = "kho" | "quay";
 type Tab =
   | "bao_cao_kho" | "ton" | "nhap" | "chuyen_kho" | "theo_doi" | "danh_muc" | "kiem_kho"
-  | "thuoc_quay" | "kiem_dau" | "kiem_cuoi" | "cho_gan_lo";
+  | "thuoc_quay" | "kiem_dau" | "kiem_cuoi" | "cho_gan_lo" | "khach_tra";
 
 const TAB_KHO: readonly Tab[] = ["ton", "nhap", "chuyen_kho", "bao_cao_kho", "theo_doi", "danh_muc", "kiem_kho"];
-const TAB_QUAY: readonly Tab[] = ["thuoc_quay", "kiem_dau", "kiem_cuoi", "cho_gan_lo"];
+const TAB_QUAY: readonly Tab[] = ["thuoc_quay", "kiem_dau", "kiem_cuoi", "cho_gan_lo", "khach_tra"];
 const TAB_HOP_LE: readonly Tab[] = [...TAB_KHO, ...TAB_QUAY];
 
 /** Tên tab CŨ trong link đã lưu / link từ báo cáo hàng hoá → tab mới tương ứng. */
@@ -129,6 +130,7 @@ export default function KhoThuoc({
       nhan: `Đã giao, chưa trừ kho (${choGanLo.length})`,
       nhac: choGanLo.length > 0,
     },
+    { ma: "khach_tra" as const, nhan: "Khách trả thuốc" },
   ];
 
   return (
@@ -180,6 +182,8 @@ export default function KhoThuoc({
         <ChuyenKho batches={batches} tachKhoQuay={tachKhoQuay} suaTachDuoc={suaTachDuoc} ghiDuoc={ghiDuoc} />
       ) : tab === "cho_gan_lo" ? (
         <ChoGanLo dong={choGanLo} ghiDuoc={ghiDuoc} />
+      ) : tab === "khach_tra" ? (
+        <PhieuKhachTra ghiDuoc={ghiDuoc} />
       ) : tab === "nhap" ? (
         <PhieuNhap thuoc={thuoc} ghiDuoc={ghiDuoc} />
 
