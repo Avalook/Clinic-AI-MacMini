@@ -43,6 +43,7 @@ NHOM_B: frozenset[str] = frozenset(
         "xac_nhan_ket_qua",
         "doi_tac",
         "kho_vat_tu",
+        "truc_quay_thuoc",
     }
 )
 

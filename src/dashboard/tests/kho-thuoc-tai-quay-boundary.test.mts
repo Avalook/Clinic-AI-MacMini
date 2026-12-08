@@ -64,7 +64,6 @@ const KHO_MOCK = {
   "./InventoryBoard": (p: { batches: { id: string }[]; taiQuay?: boolean }) =>
     React.createElement("table", {}, `bang:${p.taiQuay ? "quay" : "kho"}:${p.batches.map((b) => b.id).join(",")}`),
   "./KiemKeCa": () => React.createElement("p", {}, "kiem-ke-ca"),
-  "./ChoGanLo": rong,
   "./ChuyenKho": rong,
   "./DanhMucKho": rong,
   "./KiemKho": rong,
@@ -81,11 +80,14 @@ const KhoThuoc = nap("app/(dashboard)/pharmacy/inventory/KhoThuoc.tsx", KHO_MOCK
 const ve = (props: Record<string, unknown>) =>
   renderToStaticMarkup(React.createElement(KhoThuoc, { batches: BATCHES, thuoc: [], ...props }));
 
-test("08/12: ?tab=khach-tra mở tab Khách trả thuốc ở QUẦY, sau Đã giao chưa trừ kho", () => {
+test("08/12: ?tab=khach-tra mở tab Khách trả thuốc ở QUẦY, ngay sau Kiểm kê; tab Đã giao chưa trừ kho đã ẩn", () => {
   for (const tach of [true, false]) {
-    const html = ve({ tachKhoQuay: tach, tabDau: "khach-tra", ghiDuoc: true });
-    assert.match(html, /\[Đã giao, chưa trừ kho \(0\)\]<\/i><i>\[Khách trả thuốc\]/);
+    const html = ve({ tachKhoQuay: tach, tabDau: "khach-tra", ghiQuay: true });
+    assert.match(html, /\[Kiểm kê\]<\/i><i>\[Khách trả thuốc\]/);
+    assert.doesNotMatch(html, /Đã giao, chưa trừ kho/);
     assert.match(html, /khach-tra:true/);
+    // Nút ghi quầy theo cờ máy chủ ghiQuay, không theo ghiKho.
+    assert.match(ve({ tachKhoQuay: tach, tabDau: "khach-tra", ghiKho: true }), /khach-tra:false/);
     assert.doesNotMatch(html, /\[Nhập thuốc\]/, "đang ở khu QUẦY, không vẽ tab KHO");
   }
 });

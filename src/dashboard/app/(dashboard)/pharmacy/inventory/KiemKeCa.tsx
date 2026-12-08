@@ -288,7 +288,7 @@ export default function KiemKeCa({
     });
 
   const daChot = phieu?.trang_thai === "CHOT";
-  const tt = ds?.find((p) => p.id === phieu?.id) ?? null; // cờ máy chủ tính cho phiếu đang mở
+  const tt = ds?.find((p) => p.id === phieu?.id) ?? null; // cờ máy chủ (sua_duoc: lần chốt chỉ người trực đúng ca / Thủ kho)
   const coNhap = ds?.some((p) => p.loai === "KIEM_KE" && p.trang_thai === "NHAP" && !p.phieu_truoc_id);
   const hang = dong; // cùng dòng `luu()` gửi — `dongCuaPhieu`
   const tuKhoa = boDauThuoc(timThuoc.trim());
