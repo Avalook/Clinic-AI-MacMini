@@ -6,7 +6,7 @@ Router mỏng — luật ở `services/thuoc/`. Quyền khối Nhà thuốc như
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -14,12 +14,13 @@ import asyncpg
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from clinicai.api.identity import StaffIdentity
+from clinicai.api.identity import StaffIdentity, get_current_identity
 from clinicai.core.database import get_db_pool
 from clinicai.permissions.cua_quyen import cua_quyen
 from clinicai.services.thuoc import (
     cach_dung_db,
     don_vi_con,
+    het_thuoc,
     khoi_phuc_thuoc,
     xoa_thuoc,
 )
@@ -28,6 +29,8 @@ from clinicai.services.thuoc.cach_dung import CachDung
 router = APIRouter()
 _DOC = cua_quyen("pharmacy.view", "pharmacy.dispense")
 _GHI = cua_quyen("pharmacy.dispense")
+#: Quầy thu thuốc + nhà thuốc xem ngày dự tính dùng hết thuốc (Tuyền 26/11).
+_HET = cua_quyen("payment.medicine.collect", "pharmacy.view", "pharmacy.dispense")
 
 
 class ChoDungThuoc(BaseModel):
@@ -66,6 +69,62 @@ class ThuocDaXoa(BaseModel):
     da_khoi_phuc: bool
 
 
+class TinhDong(BaseModel):
+    drug_catalog_id: UUID | None = None
+    so_luong: str = Field(default="", max_length=100)
+    don_vi: str = Field(default="", max_length=100)
+    ct: CachDung | None = None
+    #: Chữ cách dùng hiện có (kiểu "chỉ chữ" giữ nguyên chữ này).
+    chu: str = Field(default="", max_length=2000)
+    #: Bác sĩ sửa tay "uống từ ngày thứ … đến ngày thứ … của chu kỳ" (Tuyền 26/11).
+    tu_ngay: int | None = Field(default=None, ge=1, le=60)
+    den_ngay: int | None = Field(default=None, ge=1, le=60)
+
+
+class TinhRequest(BaseModel):
+    visit_id: UUID | None = None
+    #: Bác sĩ nhập tay (để trống = lấy từ phiếu khám của lượt).
+    kinh_lan_cuoi: str | None = Field(default=None, max_length=60)
+    chu_ky: str | None = Field(default=None, max_length=20)
+    dong: list[TinhDong] = Field(default_factory=list, max_length=100)
+
+
+class UocTinh(BaseModel):
+    kinh_toi: date
+    bat_dau: date
+    het: date
+
+
+class KetQuaDong(BaseModel):
+    tinh_duoc: bool
+    ly_do: str | None = None
+    cau: str
+    lieu_ngay: str | None = None
+    so_ngay: int | None = None
+    ngay_het: date | None = None
+    so_lieu_can: str | None = None
+    goi_y_so_luong: int | None = None
+    uoc_tinh: UocTinh | None = None
+    #: Thuốc theo chu kỳ kinh + mốc đang dùng (từ câu cách dùng hoặc bác sĩ sửa).
+    theo_chu_ky: bool = False
+    tu_ngay: int | None = None
+    den_ngay: int | None = None
+
+
+class KinhCuaLuot(BaseModel):
+    kinh_lan_cuoi: str | None = None
+    chu_ky: str | None = None
+    #: "phieu" = lấy từ phiếu khám · "go_tay" = bác sĩ nhập · None = không có.
+    nguon: str | None = None
+    doc_duoc: bool
+
+
+class TinhKetQua(BaseModel):
+    ngay_ke: date
+    kinh: KinhCuaLuot
+    dong: list[KetQuaDong]
+
+
 class CachDungMacDinh(BaseModel):
     id: str
     don_vi_goc: str
@@ -79,6 +138,37 @@ class CachDungMacDinh(BaseModel):
 class LuuCachDung(BaseModel):
     ct: CachDung | None = None
     so_lieu_moi_don_vi_goc: Decimal | None = Field(default=None, gt=0, le=100000)
+
+
+@router.post("/thuoc/cach-dung/tinh", response_model=TinhKetQua)
+async def cua_tinh_cach_dung(
+    body: TinhRequest,
+    identity: StaffIdentity = Depends(get_current_identity),
+    pool: asyncpg.Pool = Depends(get_db_pool),
+) -> TinhKetQua:
+    """Số ngày dùng / ngày hết / gợi ý SL / câu in của các dòng đang kê (chưa lưu)."""
+    kq = await cach_dung_db.tinh_don(
+        pool,
+        identity=identity,
+        visit_id=str(body.visit_id) if body.visit_id else None,
+        dong=[
+            {
+                "drug_catalog_id": str(d.drug_catalog_id)
+                if d.drug_catalog_id
+                else None,
+                "so_luong": d.so_luong,
+                "don_vi": d.don_vi,
+                "ct": d.ct,
+                "chu": d.chu,
+                "tu_ngay": d.tu_ngay,
+                "den_ngay": d.den_ngay,
+            }
+            for d in body.dong
+        ],
+        kinh_lan_cuoi=body.kinh_lan_cuoi,
+        chu_ky=body.chu_ky,
+    )
+    return TinhKetQua.model_validate(kq)
 
 
 @router.get("/thuoc/{thuoc_id}/cach-dung", response_model=CachDungMacDinh)
@@ -108,6 +198,73 @@ async def cua_luu_cach_dung(
         so_lieu=body.so_lieu_moi_don_vi_goc,
     )
     return CachDungMacDinh.model_validate(kq)
+
+
+class NgayHetThuoc(BaseModel):
+    ten: str | None = None
+    so_luong: str
+    so_ngay: int
+    ngay_het: date
+    #: Thuốc theo chu kỳ kinh: ngày bắt đầu uống (ước tính từ kinh lần cuối).
+    bat_dau: date | None = None
+
+
+class DanhSachNgayHet(BaseModel):
+    items: list[NgayHetThuoc]
+
+
+@router.get("/thuoc/het-thuoc", response_model=DanhSachNgayHet)
+async def cua_ngay_het_thuoc(
+    visit_id: UUID | None = None,
+    phieu_id: UUID | None = None,
+    identity: StaffIdentity = Depends(_HET),
+    pool: asyncpg.Pool = Depends(get_db_pool),
+) -> DanhSachNgayHet:
+    """Ngày dự tính dùng hết thuốc của lượt (theo mã lượt hoặc mã phiếu thu thuốc)."""
+    if visit_id is None and phieu_id is None:
+        return DanhSachNgayHet(items=[])
+    ds = await het_thuoc.ngay_het_thuoc_cua_luot(
+        pool,
+        identity=identity,
+        visit_id=str(visit_id) if visit_id else None,
+        phieu_id=str(phieu_id) if phieu_id else None,
+    )
+    return DanhSachNgayHet.model_validate({"items": ds})
+
+
+class DongQuayTinh(BaseModel):
+    id: str = Field(max_length=64)
+    drug_catalog_id: UUID | None = None
+    so_luong: str = Field(default="", max_length=40)
+    don_vi: str = Field(default="", max_length=40)
+    chu: str = Field(default="", max_length=2000)
+
+
+class TinhDongQuay(BaseModel):
+    visit_id: UUID
+    dong: list[DongQuayTinh] = Field(max_length=200)
+
+
+class NgayHetDong(BaseModel):
+    so_ngay: int
+    ngay_het: date
+    bat_dau: date | None = None
+
+
+@router.post("/thuoc/het-thuoc/dong", response_model=dict[str, NgayHetDong])
+async def cua_ngay_het_tung_dong(
+    body: TinhDongQuay,
+    identity: StaffIdentity = Depends(_HET),
+    pool: asyncpg.Pool = Depends(get_db_pool),
+) -> dict[str, NgayHetDong]:
+    """Quầy thu thuốc: ngày hết thuốc theo SỐ ĐANG BÁN của từng dòng (Tuyền 26/11)."""
+    kq = await het_thuoc.ngay_het_tung_dong(
+        pool,
+        identity=identity,
+        visit_id=str(body.visit_id),
+        dong=[d.model_dump(mode="json") for d in body.dong],
+    )
+    return {k: NgayHetDong.model_validate(v) for k, v in kq.items()}
 
 
 class DonViCon(BaseModel):

@@ -2,14 +2,14 @@
 số lượng, bỏ tick thuốc khách không lấy — mọi thay đổi có lịch sử + sự kiện.
 Hai loại dòng (cột ``prescription.nguon``):
   * BAC_SI — bác sĩ kê. Quầy bỏ tick / tích lại / đặt SỐ LƯỢNG tuỳ ý (C19: tăng hay
-    giảm, không còn "trần số kê" của C2), sửa LIỀU × SỐ NGÀY (`thuoc/lieu_quay`; gõ
-    thẳng số lượng thì bỏ liều). Cách dùng là quyết định chuyên môn: chỉ xem.
+    giảm, không còn "trần số kê" của C2). Cách dùng là quyết định chuyên môn: chỉ xem.
   * QUAY — quầy thêm lúc bán ("lấy thêm thuốc"): sửa được số lượng, cách dùng,
     lưu ý. Không nằm trong đơn bác sĩ (phiếu khám / đính chính / ký bỏ qua).
 
-SỐ LƯỢNG BÁC SĨ QUÊN (C14, 01/10/2026): quầy ĐIỀN ngay lúc thu, không "chờ bác sĩ";
-dấu người + lúc điền nằm trên chính dòng đơn (``so_luong_dien_boi/_luc``) để màn kê
-đơn hiện "SL do thu ngân điền".
+SỐ LƯỢNG BÁC SĨ QUÊN (C14, Tuyền 01/10/2026): bác sĩ / điều dưỡng hay vội và để
+trống số lượng. Quầy thu thuốc ĐIỀN ngay lúc thu — không bị chặn "chờ bác sĩ".
+Dòng bác sĩ để trống: quầy điền số lượng; dấu người + lúc điền nằm trên chính dòng
+đơn (``so_luong_dien_boi/_luc``) để màn kê đơn hiện "SL do thu ngân điền".
 
 SỐ LƯỢNG TUỲ Ý (C19, Tuyền 02/10/2026): dòng bác sĩ ĐÃ ghi số, quầy cũng đặt được
 BẤT KỲ số dương nào (tăng hay giảm) — số bác sĩ kê gốc giữ ở ``so_luong_ke_goc`` và
@@ -20,7 +20,8 @@ KHÔNG GỠ DÒNG NÀO. "Bỏ" = bỏ tick (số mua 0): dòng còn nguyên, tí
 lúc thu tiền trở thành sự kiện ``medicine.declined`` ở bản thanh toán cuối. Mọi
 thay đổi ghi nhật ký (event_log) + phát ``medicine.counter_changed``.
 
-Khoá visit → prescription. Thu tiền thuốc rồi thì khoá — huỷ phiếu thu rồi mới chỉnh.
+Thứ tự khoá như mọi thao tác chạm hoá đơn thuốc: visit → prescription.
+Thu tiền thuốc rồi thì khoá — huỷ phiếu thu trước rồi mới chỉnh (như nhà thuốc).
 """
 
 from __future__ import annotations
@@ -42,7 +43,6 @@ from clinicai.services.audit import record_event
 from clinicai.services.don_vi_thuoc import BangDonVi, chuan, doc_bang
 from clinicai.services.payment_access_service import head_money_grant
 from clinicai.services.pharmacy_service import PharmacyService
-from clinicai.services.thuoc.cach_dung_db import lieu_ra
 from clinicai.services.thuoc.gia_dong import don_vi_ke_mac_dinh, dong_chan, gia_cac_dong
 from clinicai.services.thuoc.hoa_don_thuoc import chan_tich_dong_het_hang
 from clinicai.services.thuoc.ke_con_hang import chan_ke_dong_quay
@@ -92,8 +92,8 @@ class QuayThuocService:
                        r.dosage_instructions, r.caution, r.refusal_reason,
                        r.closed_at IS NOT NULL AS da_chot,
                        c.unit_price AS gia_danh_muc, c.name_base, c.name_raw,
-                       r.so_luong_dien_luc, r.so_luong_ke_goc, r.lieu_ngay,
-                       r.so_ngay, sd.full_name AS nguoi_dien
+                       r.so_luong_dien_luc, r.so_luong_ke_goc,
+                       sd.full_name AS nguoi_dien
                   FROM prescription r
                   LEFT JOIN staff sd ON sd.id = r.so_luong_dien_boi
                   LEFT JOIN drug_catalog c
@@ -152,8 +152,8 @@ class QuayThuocService:
                     "dien_luc": r["so_luong_dien_luc"].isoformat()
                     if r["so_luong_dien_luc"]
                     else None,
-                    "don_vi_goi_y": b.don_vi_ke or None,  # trống = đơn vị mẹ / gốc
-                    **lieu_ra(r),  # liều × số ngày — quầy sửa được (`thuoc/lieu_quay`)
+                    # Ô đơn vị trống = đơn vị mẹ (chưa khai mẹ thì gốc như cũ).
+                    "don_vi_goi_y": b.don_vi_ke or None,
                 }
             )
         return {"visit_id": visit_id, "da_thu": da_thu, "dong": dong}
@@ -464,7 +464,7 @@ class QuayThuocService:
         chu = f"{_chuoi_so(so)} {don_vi}".strip()
         await conn.execute(
             "UPDATE prescription SET quantity = $3, quantity_num = $4,"
-            " unit = $5, lieu_ngay = NULL, so_ngay = NULL,"  # xem `thuoc/lieu_quay`
+            " unit = $5,"
             # Đang bỏ tick (số mua 0) thì giữ bỏ tick; còn lại mua đủ số mới.
             " purchased_qty = CASE WHEN purchased_qty = 0 THEN 0 ELSE NULL END,"
             " so_luong_dien_boi = $6::uuid, so_luong_dien_luc = now(),"
