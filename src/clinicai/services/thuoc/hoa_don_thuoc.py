@@ -1,6 +1,7 @@
 """Hoá đơn THUỐC của lượt — tách khỏi `bill_service` (đã quá trần) ngày 30/11/2026.
 
-Dòng CHƯA THU mà quầy + kho không đủ hàng (`thuoc.het_hang`) bị KHOÁ: không cộng
+Dòng CHƯA THU mà QUẦY không đủ hàng (`thuoc.het_hang`; kho còn cũng khoá — phải
+chuyển kho → quầy trước, Tuyền 08/12) bị KHOÁ: không cộng
 tiền, không vào ảnh chụp lần thu, không khoá cả hoá đơn (Tuyền 30/11: "chỉ khoá
 dòng đó"). Dòng khoá nằm ở `HoaDon.dong_khoa`, đi vào dấu `revision` — một dòng
 chuyển khoá / mở thì lần thu bấm theo số cũ bị từ chối (HOA_DON_DOI).
@@ -29,9 +30,9 @@ from clinicai.services.bill_service import (
 from clinicai.services.don_vi_thuoc import BangDonVi, QuyDoiDong, doc_bang
 from clinicai.services.thuoc.gia_dong import gia_cac_dong
 from clinicai.services.thuoc.het_hang import (
-    HET,
     TonThuoc,
     doc_hang_ban_duoc,
+    het_o_quay,
     ly_do_khoa_dong,
     sua_so_mo_khoa,
 )
@@ -169,9 +170,10 @@ def _so_ban(d: Mapping[str, Any]) -> Decimal | None:
 async def ly_do_khoa_cac_dong(
     conn: asyncpg.Connection, clinic_id: str, dong: Sequence[Mapping[str, Any]]
 ) -> dict[str, tuple[str, bool, bool]]:
-    """{id dòng: (lý do khoá, sửa số mở được, hết hẳn)} — dòng CHƯA THU mà quầy + kho
-    không đủ số khách lấy. Cờ thứ hai: `het_hang.sua_so_mo_khoa` ("Chỉ còn N"). Cờ
-    thứ ba: không còn gì bán được (`het_hang.HET`) — quầy hiện ô tick BỎ (03/12).
+    """{id dòng: (lý do khoá, sửa số mở được, hết ở quầy)} — dòng CHƯA THU mà QUẦY
+    không đủ số khách lấy (kho còn cũng khoá, Tuyền 08/12). Cờ thứ hai:
+    `het_hang.sua_so_mo_khoa` ("Chỉ còn N"). Cờ thứ ba: quầy không còn gì bán được
+    (`het_hang.het_o_quay`) — quầy hiện ô tick BỎ (03/12).
 
     Cả danh sách lượt dùng chung vài câu SQL (bảng quầy). Nhiều dòng cùng thuốc trong
     MỘT lượt: dòng trước giữ hàng trước, dòng sau chỉ thấy phần còn lại."""
@@ -219,7 +221,11 @@ async def ly_do_khoa_cac_dong(
         so = _so_ban(d) or Decimal(0)
         ly_do = ly_do_khoa_dong(t, doi, so, truoc)
         if ly_do:
-            ra[d["id"]] = (ly_do, sua_so_mo_khoa(t, doi, so, truoc), ly_do == HET)
+            ra[d["id"]] = (
+                ly_do,
+                sua_so_mo_khoa(t, doi, so, truoc),
+                het_o_quay(t, doi, truoc),
+            )
         else:
             truoc.append((so, dv))
     return ra

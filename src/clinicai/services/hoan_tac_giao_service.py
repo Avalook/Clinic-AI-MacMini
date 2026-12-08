@@ -1,5 +1,6 @@
 """Hoàn tác GIAO thuốc (Tuyền 31/10/2026): thuốc đã giao về ĐÚNG lô đã lấy (lô quầy
-về quầy; lô kho — giao khi quầy không đủ — về kho), sổ kho đồng bộ.
+về quầy; lô kho — lần giao cũ trước 08/12 khi quầy không đủ — về kho), sổ kho
+đồng bộ.
 
 Hai cửa, một đường ghi:
 

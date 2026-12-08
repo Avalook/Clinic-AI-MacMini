@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from clinicai.api.exceptions import ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import theo_doi_thuoc_service as theo_doi
 from clinicai.services.kiem_ke_ca_service import giao_chua_gan_lo_theo_don_vi
@@ -118,8 +119,9 @@ async def test_ban_hop_quay_thieu_gan_lo_tu_kho_va_cau_bao_de_doc(co: Co) -> Non
 
     # Bài này kiểm đường GÁN LÔ từ kho theo quy đổi cho NỢ CŨ: 29 gói đã giao từ
     # quầy, 1 gói cuối giao trước 30/11 mà chưa gắn lô; hàng kho cùng số lô.
-    lo_kho = await nhap(29)
-    await _chuyen(co, lo_kho, 29, ly_do=None)
+    # 08/12: quầy phải đủ 1 hộp (30 gói) mới thu được → chuyển 30 ra quầy.
+    lo_kho = await nhap(30)
+    await _chuyen(co, lo_kho, 30, ly_do=None)
     rx = await _ban(co.q, drug, "1 hộp")
     assert await nhap(30) == lo_kho
     await _thu(co.q)
@@ -136,7 +138,7 @@ async def test_ban_hop_quay_thieu_gan_lo_tu_kho_va_cau_bao_de_doc(co: Co) -> Non
 
     td = await theo_doi.theo_doi_thuoc(co.q.pool, identity=co.ds, thuoc=drug)
     goi = next(x for x in td["dang_o_dau"]["tong"] if x["don_vi"] == "gói")
-    assert goi["cho_gan_lo"] == 1 and goi["tren_ke"] == 29, "kho 30 − 1 đã giao"
+    assert goi["cho_gan_lo"] == 1 and goi["tren_ke"] == 30, "kho 30 + quầy 1 − 1"
 
     async def cho_cua_dong() -> list[dict[str, Any]]:
         ds = (await svc.cho_gan_lo(identity=co.ds))["dong"]
@@ -146,13 +148,13 @@ async def test_ban_hop_quay_thieu_gan_lo_tu_kho_va_cau_bao_de_doc(co: Co) -> Non
     assert cho[0]["hien"] == "1 gói"
     await svc.gan_lo_da_giao(identity=co.ds, dong_id=cho[0]["id"], drug_batch_id=lo_kho)
 
-    assert await _ton_noi(co, drug) == {"KHO": 29, "QUAY": 0}
+    assert await _ton_noi(co, drug) == {"KHO": 29, "QUAY": 1}
     assert not await cho_cua_dong()
 
 
-async def test_ban_hop_quay_thieu_lay_tiep_o_kho_theo_quy_doi(co: Co) -> None:
-    """Luật 16/11/2026: bán 1 hộp (30 gói), quầy 29 gói → 29 ở quầy, 1 gói ở KHO,
-    không vào chờ gán lô."""
+async def test_ban_hop_quay_thieu_phai_chuyen_kho_theo_quy_doi(co: Co) -> None:
+    """Tuyền 08/12 (bỏ luật 16/11): bán 1 hộp (30 gói), quầy 29 gói → KHÔNG thu,
+    không lấy 1 gói ở kho; chuyển thêm 1 gói ra quầy rồi mới thu, giao hết ở quầy."""
     await _bat(co)
     drug = await _thuoc_goi(co.q)
     svc = PharmacyService(co.q.pool)
@@ -167,12 +169,16 @@ async def test_ban_hop_quay_thieu_lay_tiep_o_kho_theo_quy_doi(co: Co) -> None:
     lo_kho = str(nhap["drug_batch_id"])
     await _chuyen(co, lo_kho, 29, ly_do=None)
     rx = await _ban(co.q, drug, "1 hộp")
-    await _thu(co.q)
+    with pytest.raises(ValidationError, match="không có khoản nào"):
+        await _thu(co.q)
+    assert await _ton_noi(co, drug) == {"KHO": 30, "QUAY": 29}
 
+    await _chuyen(co, lo_kho, 1, ly_do=None)
+    await _thu(co.q)
     kq = await svc.cap_phat(
         identity=co.ds, prescription_id=rx, drug_batch_id=None, so_luong=1
     )
-    assert "trừ 1 gói" in kq["tom_tat"] and "ở KHO" in kq["tom_tat"]
+    assert "ở KHO" not in kq["tom_tat"]
     assert float(kq["chua_tru_kho"]) == 0
     assert await _ton_noi(co, drug) == {"KHO": 29, "QUAY": 0}
     ds = (await svc.cho_gan_lo(identity=co.ds))["dong"]

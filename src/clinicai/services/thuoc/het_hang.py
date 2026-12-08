@@ -1,8 +1,8 @@
-"""Còn bán được bao nhiêu — MỘT câu trả lời cho kê đơn, hoá đơn quầy và giao
+"""Còn bao nhiêu — MỘT chỗ tính cho kê đơn, hoá đơn quầy và giao
 (Tuyền chốt 30/11/2026, `docs/KE-HOACH-CHAN-BAN-THUOC-HET-LO.md`).
 
-Danh mục & giá chỉ là menu; bán / giao được hay không do LÔ THẬT ở QUẦY hoặc KHO
-của cơ sở lượt quyết. Số còn bán được của một dòng, theo đơn vị của DÒNG:
+Danh mục & giá chỉ là menu; có hàng hay không do LÔ THẬT của cơ sở lượt quyết.
+Hàng của một dòng, theo đơn vị của DÒNG, chia theo nơi (`chia_lo`):
 
   lô QUẦY + lô KHO (KHO chỉ khi cơ sở đã tách kho) còn tồn, còn hạn, đổi được về
   đơn vị dòng (`QuyDoiDong`), lấy theo `drug_batch_kha_dung` (đã trừ phân lô đang
@@ -11,10 +11,14 @@ của cơ sở lượt quyết. Số còn bán được của một dòng, theo 
     kệ mà sổ chưa biết — gán lô xong là hết trừ)
   − chuyển khoản CHỜ XÁC MINH không phân lô: thu rồi, chờ tiền về — hàng đã hứa
     cho khách đó, khách khác không lấy mất.
+  Phần trừ ăn vào QUẦY trước, vượt quầy thì ăn vào KHO.
 
-Phần trừ ăn vào QUẦY trước, vượt quầy thì ăn vào KHO — đúng thứ tự giao
-(`chon_lo_giao`). Trước 30/11 thiếu thì VẪN giao và ghi sổ chờ gán lô; luật đó
-Tuyền đã bỏ — thiếu là từ chối.
+Hai câu hỏi, hai hàm:
+  * BÁN / GIAO được bao nhiêu (`con_ban_duoc`, `chon_lo_giao`) — CHỈ lô QUẦY
+    (Tuyền 08/12: kho còn thì phải chuyển kho → quầy trước; bỏ luật 16/11 "quầy
+    thiếu thì tự lấy ở kho"). Thiếu là từ chối, câu nói rõ kho còn bao nhiêu.
+  * BÀN KHÁM có nên cảnh báo "hết" không (`con_o_kho_quay`) — quầy + kho: bác sĩ
+    kê thoải mái thuốc kho còn, việc chuyển ra quầy là của người kho.
 
 Vật tư (`vat_tu_trung_ma.thuoc_la_vat_tu`) MIỄN luật này: tồn âm được phép (Quang
 chốt) — người gọi bỏ qua trước khi hỏi.
@@ -137,8 +141,19 @@ def chia_lo(
 
 
 def con_ban_duoc(ton: TonThuoc, doi: QuyDoiDong, them_giu: Giu = ()) -> Decimal:
-    """Số còn bán được, theo đơn vị của dòng (`doi`). Thuần — MỘT hàm cho ba chỗ."""
+    """Số BÁN / GIAO được ngay, theo đơn vị dòng (`doi`): chỉ lô QUẦY. Thuần."""
+    return chia_lo(ton, doi, them_giu)[1]["QUAY"]
+
+
+def con_o_kho_quay(ton: TonThuoc, doi: QuyDoiDong, them_giu: Giu = ()) -> Decimal:
+    """Số còn ở quầy + kho (đơn vị dòng) — chỉ để bàn khám cảnh báo "hết". Thuần."""
     return sum(chia_lo(ton, doi, them_giu)[1].values(), KHONG)
+
+
+def het_o_quay(ton: TonThuoc, doi: QuyDoiDong, them_giu: Giu = ()) -> bool:
+    """Quầy không còn gì bán được (kho còn hay không) — quầy hiện ô tick BỎ.
+    Lô không đổi được đơn vị thì KHÔNG nói là hết: phải khai hệ số, không đoán."""
+    return _cau_don_vi(ton, doi) is None and con_ban_duoc(ton, doi, them_giu) <= 0
 
 
 def _cau_don_vi(ton: TonThuoc, doi: QuyDoiDong) -> str | None:
@@ -148,15 +163,29 @@ def _cau_don_vi(ton: TonThuoc, doi: QuyDoiDong) -> str | None:
     return cau_thieu_quy_doi(doi, [b.unit for b in ton.lo])
 
 
-def ly_do_thieu(ton: TonThuoc, doi: QuyDoiDong, con: Decimal, het: str = HET) -> str:
-    """Câu cho dòng không đủ hàng; `con` = số còn bán được (đơn vị dòng).
+def ly_do_thieu(
+    ton: TonThuoc, doi: QuyDoiDong, con: Decimal, het: str = HET, them_giu: Giu = ()
+) -> str:
+    """Câu cho dòng không đủ hàng; `con` = số bán được ở quầy (đơn vị dòng).
 
     Thiếu một phần: KHOÁ dòng, không tự hạ số (Tuyền 30/11, cách A) — người thu
-    sửa số lượng rồi thu."""
+    sửa số lượng rồi thu. Kho còn thì nói kho còn bao nhiêu để người thu nhờ
+    chuyển kho → quầy (Tuyền 08/12)."""
+
+    def doc(x: Decimal) -> str:
+        return so_de_doc(x, doi.he_so_dong, doi.bang.goc, doi.don_vi)
+
+    kho = chia_lo(ton, doi, them_giu)[1]["KHO"]
     if con <= 0:
-        return _cau_don_vi(ton, doi) or het
-    c = so_de_doc(con, doi.he_so_dong, doi.bang.goc, doi.don_vi)
-    return f"Chỉ còn {c} — sửa số lượng còn {c} để thu"
+        cau = _cau_don_vi(ton, doi)
+        if cau:
+            return cau
+        if kho > 0:
+            return f"Quầy hết — kho còn {doc(kho)}, chuyển kho → quầy rồi thu"
+        return het
+    c = doc(con)
+    them = f" (kho còn {doc(kho)}: chuyển kho → quầy để bán đủ)" if kho > 0 else ""
+    return f"Chỉ còn {c} — sửa số lượng còn {c} để thu{them}"
 
 
 def ly_do_khoa_dong(
@@ -169,7 +198,7 @@ def ly_do_khoa_dong(
     giu = list(them_giu)
     con = con_ban_duoc(ton, doi, giu)
     if con < so:
-        return ly_do_thieu(ton, doi, con)
+        return ly_do_thieu(ton, doi, con, them_giu=giu)
     try:
         chon_lo_giao(ton, doi, so, giu)
     except ConflictError:
@@ -191,17 +220,17 @@ def sua_so_mo_khoa(
 def chon_lo_giao(
     ton: TonThuoc, doi: QuyDoiDong, luong: Decimal, them_giu: Giu = ()
 ) -> list[tuple[LoBan, Decimal]]:
-    """Giao `luong` (đơn vị dòng): QUẦY trước rồi KHO, lô hạn gần nhất.
+    """Giao `luong` (đơn vị dòng): CHỈ lô QUẦY, hạn gần nhất trước (Tuyền 08/12).
 
-    Trả [(lô, số trừ ở lô theo đơn vị LÔ)]. Không đủ → ConflictError, không giao
-    phần nào (luật 30/11: không còn sổ chờ gán lô cho lần giao mới)."""
+    Trả [(lô, số trừ ở lô theo đơn vị LÔ)]. Quầy không đủ → ConflictError, không
+    giao phần nào — kho còn thì câu từ chối nói chuyển kho → quầy."""
     lo, san = chia_lo(ton, doi, them_giu)
     con = luong
     ra: list[tuple[LoBan, Decimal]] = []
     for b, s in lo:
         if con <= 0:
             break
-        if san[b.noi_chua] <= 0:
+        if b.noi_chua != "QUAY" or san["QUAY"] <= 0:
             continue
         lay = min(con, san[b.noi_chua], s)
         tru = doi.so_lo(lay, b.unit) if lay > 0 else None
@@ -211,13 +240,15 @@ def chon_lo_giao(
         con -= lay
         san[b.noi_chua] -= lay
     if con.quantize(SAU_SO_LE) > 0:
-        co = luong - con if ra else con_ban_duoc(ton, doi)
-        raise ConflictError(cau_giao_thieu(ton, doi, co, luong))
+        co = luong - con if ra else con_ban_duoc(ton, doi, them_giu)
+        raise ConflictError(cau_giao_thieu(ton, doi, co, luong, san["KHO"]))
     return ra
 
 
-def cau_giao_thieu(ton: TonThuoc, doi: QuyDoiDong, co: Decimal, luong: Decimal) -> str:
-    """Câu từ chối giao (nút Giao / tự giao lúc thu)."""
+def cau_giao_thieu(
+    ton: TonThuoc, doi: QuyDoiDong, co: Decimal, luong: Decimal, kho: Decimal = KHONG
+) -> str:
+    """Câu từ chối giao (nút Giao / tự giao lúc thu); `co` = quầy, `kho` = kho."""
     don_vi = _cau_don_vi(ton, doi)
     if don_vi:
         return f"Chưa giao được — {don_vi}"
@@ -225,6 +256,11 @@ def cau_giao_thieu(ton: TonThuoc, doi: QuyDoiDong, co: Decimal, luong: Decimal) 
     def doc(x: Decimal) -> str:
         return so_de_doc(x, doi.he_so_dong, doi.bang.goc, doi.don_vi)
 
+    if kho > 0:
+        return (
+            f"Quầy còn {doc(max(co, KHONG))}, không đủ {doc(luong)} để giao — kho "
+            f"còn {doc(kho)}: chuyển kho → quầy rồi giao lại."
+        )
     return (
         f"Hết ở quầy và kho — còn {doc(max(co, KHONG))}, không đủ {doc(luong)} để "
         "giao. Nhập lô hoặc chuyển kho → quầy rồi giao lại."
@@ -331,7 +367,9 @@ __all__ = [
     "chia_lo",
     "chon_lo_giao",
     "con_ban_duoc",
+    "con_o_kho_quay",
     "doc_hang_ban_duoc",
+    "het_o_quay",
     "khoa_lo_cua_luot",
     "khoa_lo_de_giao",
     "ly_do_khoa_dong",
