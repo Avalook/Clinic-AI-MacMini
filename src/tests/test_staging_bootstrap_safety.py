@@ -187,6 +187,8 @@ def _repo_gia(tmp_path: Path) -> tuple[Path, Path]:
         shutil.copy(REPO / "scripts" / ten, goc / "scripts" / ten)
     shutil.copy(LIB, goc / "scripts" / "lib" / "staging-chung.sh")
     shutil.copy(LIB.with_name("gio-kham.sh"), goc / "scripts" / "lib" / "gio-kham.sh")
+    chan_de = "staging-chan-de.sh"
+    shutil.copy(LIB.with_name(chan_de), goc / "scripts" / "lib" / chan_de)
     _ghi_env(goc, _env_hop_le())
     bin_ = tmp_path / "bin"
     bin_.mkdir()

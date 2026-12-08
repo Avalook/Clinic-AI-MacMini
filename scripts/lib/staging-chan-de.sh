@@ -26,8 +26,14 @@ kiem_khong_de_staging() {
     IFS=$'\t' read -r luc nguon cot3 cot4 <<<"$dong"
     ma="${cot4:-${cot3%% *}}"
 
-    cu="$(git rev-parse -q --verify "${ma}^{commit}" 2>/dev/null || true)"
-    if [ -z "$cu" ]; then
+    cu=""
+    if [ -z "$ma" ]; then
+        canh "dòng cuối $nhat_ky không đọc được SHA: «$dong»"
+        ma="(không rõ)"
+    else
+        cu="$(git rev-parse -q --verify "${ma}^{commit}" 2>/dev/null || true)"
+    fi
+    if [ -z "$cu" ] && [ "$ma" != "(không rõ)" ]; then
         # Checkout staging có thể đã mất commit đó (gc) — xin lại origin theo SHA.
         git fetch -q origin "$ma" 2>/dev/null || true
         cu="$(git rev-parse -q --verify "${ma}^{commit}" 2>/dev/null || true)"
