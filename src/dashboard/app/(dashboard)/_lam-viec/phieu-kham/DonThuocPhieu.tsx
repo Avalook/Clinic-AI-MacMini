@@ -19,6 +19,11 @@
 // Không còn dòng gõ tự do (30/11): máy chủ từ chối tên lạ (422). BÀN KHÁM KÊ ĐƯỢC
 // THUỐC HẾT HÀNG (Tuyền 03/12): ô chọn hiện mọi thuốc danh mục, thuốc hết ở cả kho
 // lẫn quầy mang chip cảnh báo. Quầy (`chonDonViLuon`) vẫn chỉ hiện thuốc có hàng.
+//
+// LIỀU × SỐ NGÀY (Tuyền 03/12, chỉ bàn khám — có `visitId`): bác sĩ khai Liều dùng (số
+// thuốc uống 1 ngày) + Số ngày; đủ cả hai thì Số lượng do MÁY CHỦ tính lúc tự lưu
+// (`cach_dung_db.chuan_hoa_dong`) — ô Số lượng/ĐVT chỉ đọc, màn KHÔNG tự nhân. Để trống
+// liều (thuốc bôi / gel / xịt) thì nhập số lượng tay như cũ.
 
 import { useMemo, useState } from "react";
 
@@ -27,9 +32,6 @@ import Chip from "@/components/ui/Chip";
 import { INPUT } from "../../form-ui";
 import ODonVi from "../../ODonVi";
 import ChipHetKhoQuay from "./ChipHetKhoQuay";
-import { useTinhCachDung } from "./useTinhCachDung";
-import KyKinh, { type Kinh, type Moc } from "./KyKinh";
-import { dongKetQua, type CachDungCT } from "@/lib/cach-dung";
 import {
   dongTuMau,
   locMauThuoc,
@@ -51,8 +53,6 @@ const O_DAI = `${INPUT} min-h-16 resize-y [field-sizing:content] sm:min-h-16`;
 /** Ô chữ (không gõ) cao bằng ô nhập ở cùng hàng. */
 const O_CHU = "flex min-h-9 items-center text-body text-ink";
 const NHAN = "block text-meta text-ink-muted";
-/** Kinh lần cuối + chu kỳ: để trống = máy chủ lấy từ phiếu khám. */
-const KINH_TU_PHIEU = { kinh_lan_cuoi: "", chu_ky: "" };
 
 const bo = (x: string) => x.trim().toLowerCase();
 
@@ -67,7 +67,7 @@ export default function DonThuocPhieu({
   /** Quầy thu: luôn CHỌN đơn vị của kho (kể cả thuốc một đơn vị / chưa khai), không
    *  rơi xuống ô gõ ĐVT tự do. Bàn khám: chỉ hiện ô chọn khi thuốc có nhiều đơn vị. */
   chonDonViLuon?: boolean;
-  /** Có = màn bác sĩ: hiện cách dùng có cấu trúc + số ngày / ngày hết (PR E). */
+  /** Có = màn bác sĩ (bàn khám / tư vấn): kê theo Liều dùng × Số ngày (03/12). */
   visitId?: string;
   dong: DongThuoc[];
   mauThuoc: MauThuoc[];
@@ -88,26 +88,23 @@ export default function DonThuocPhieu({
   );
   const loc = useMemo(() => locMauThuoc(chon, tu), [chon, tu]);
   const chiDoc = !onDoi;
+  const banKham = !!visitId;
+  // Bàn khám: hàng trên Thuốc · Đường dùng · Đơn giá, hàng dưới Liều · Số ngày · Số lượng
+  // · ĐVT. Quầy giữ một hàng Thuốc · Đường dùng · Số lượng · ĐVT · Đơn giá như cũ.
+  const o2 = banKham ? "sm:col-span-3" : "sm:col-span-2";
 
-  const sua = (i: number, ma: keyof DongThuoc, v: string | CachDungCT | null) =>
+  const sua = (i: number, ma: keyof DongThuoc, v: string) =>
     onDoi?.(dong.map((d, j) => (j === i ? boTienCu({ ...d, [ma]: v }, ma) : d)));
-  // Số ngày dùng / ngày hết: máy chủ tính từ cách dùng của danh mục × số lượng bán
-  // (Tuyền 26/11: bác sĩ không khai thêm gì). Lệch số dòng = chờ lượt hỏi sau.
-  // Thuốc theo chu kỳ kinh: khung "Tính ngày uống theo kỳ kinh" (Tuyền 26/11). Đóng = không
-  // gửi kỳ kinh, không hiện ngày (không bịa); mở = bác sĩ nhập/sửa kỳ kinh + mốc từng dòng.
-  const [moKy, setMoKy] = useState(false);
-  const [kinh, setKinh] = useState<Kinh>(KINH_TU_PHIEU);
-  const [moc, setMoc] = useState<Record<number, Moc>>({});
-  const tinh = useTinhCachDung(visitId, dong, moKy ? kinh : KINH_TU_PHIEU, moKy ? moc : {});
-  const kqDong = tinh && tinh.dong.length === dong.length ? tinh.dong : null;
-  const moKhungKy = (mo: boolean) => {
-    if (mo && !kinh.kinh_lan_cuoi && tinh?.kinh.kinh_lan_cuoi) {
-      setKinh({ kinh_lan_cuoi: tinh.kinh.kinh_lan_cuoi, chu_ky: tinh.kinh.chu_ky ?? "" });
-    }
-    setMoKy(mo);
-  };
 
-  const oNhap = (i: number, d: DongThuoc, ma: keyof DongThuoc, ten: string, lop: string, dai = false) => (
+  const oNhap = (
+    i: number,
+    d: DongThuoc,
+    ma: keyof DongThuoc,
+    ten: string,
+    lop: string,
+    dai = false,
+    kieuSo?: "decimal" | "numeric",
+  ) => (
     <label key={ma} className={`${NHAN} ${lop}`}>
       {ten}
       {dai ? (
@@ -122,6 +119,7 @@ export default function DonThuocPhieu({
         <input
           value={String(d[ma] ?? "")}
           disabled={chiDoc}
+          inputMode={kieuSo}
           onChange={(e) => sua(i, ma, e.target.value)}
           className={INPUT}
         />
@@ -206,6 +204,66 @@ export default function DonThuocPhieu({
             const dv = cacDv.find((x) => bo(x.don_vi) === bo(d.don_vi));
             const giaDv = d.thanh_tien != null ? d.don_gia : (dv?.gia ?? d.don_gia);
             const tien = d.thanh_tien ?? null;
+            // Đủ liều + số ngày: số lượng / ĐVT là của MÁY CHỦ (chỉ đọc). Ô còn trống
+            // hay gõ dở thì máy chủ không tính — ô số lượng mở như cũ.
+            const mayTinh = banKham && coKho && !!d.lieu_ngay?.trim() && !!d.so_ngay?.trim();
+            const dvLieu = mauKho?.don_vi_lieu || d.dvt_kho || "";
+            const oSoLuong = mayTinh ? (
+              <div key="so_luong" className={`${NHAN} ${o2}`}>
+                Số lượng (= liều × ngày)
+                <p className={`${O_CHU} tabular-nums`} title="Máy tính: liều × số ngày, làm tròn lên">
+                  {d.so_luong || "…"}
+                </p>
+              </div>
+            ) : (
+              oNhap(i, d, "so_luong", "Số lượng", o2)
+            );
+            const oDvt = mayTinh ? (
+              <div className={`${NHAN} ${o2}`}>
+                ĐVT
+                <p className={O_CHU}>{d.don_vi || d.dvt_kho}</p>
+              </div>
+            ) : chonDv ? (
+              <div className={`${NHAN} ${o2}`}>
+                ĐVT
+                <ODonVi
+                  value={d.don_vi}
+                  onChange={(v) => sua(i, "don_vi", v)}
+                  cuaThuoc={cacDv.map((x) => x.don_vi)}
+                  ariaLabel={`Đơn vị ${d.ten_thuoc}`}
+                />
+                {qc && bo(d.don_vi || d.dvt_kho || "") === bo(d.dvt_kho || "") ? (
+                  <span className="text-meta text-ink-muted">1 {d.dvt_kho}{qc.replace(/[()]/g, " = ")}</span>
+                ) : null}
+              </div>
+            ) : dvtChu ? (
+              <div className={`${NHAN} ${o2}`}>
+                ĐVT
+                <p className={O_CHU}>
+                  {d.dvt_kho}
+                  {qc}
+                </p>
+              </div>
+            ) : (
+              oNhap(i, d, "don_vi", d.dvt_kho ? `ĐVT (kho: ${d.dvt_kho})` : "ĐVT", o2)
+            );
+            const oGia = (
+              <div className={`${NHAN} ${banKham ? "sm:col-span-3" : "sm:col-span-2"} sm:text-right`}>
+                Đơn giá
+                <p className="flex min-h-9 flex-col justify-center tabular-nums">
+                  {giaDv != null ? (
+                    <>
+                      <span className="text-body text-ink">{tienVn(giaDv)}</span>
+                      {tien != null ? (
+                        <span className="text-meta text-ink-muted">= {tienVn(tien)}</span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <span className="text-body text-ink-faint">chưa có giá</span>
+                  )}
+                </p>
+              </div>
+            );
             return (
               <li
                 key={`${d.mau_ma ?? "tu-do"}-${i}`}
@@ -253,70 +311,28 @@ export default function DonThuocPhieu({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
                   {/* Tên là của kho, không gõ lại (đổi thuốc = bỏ dòng, chọn thuốc khác). Dòng
                       cũ gõ tay không mã vẫn sửa số / cách dùng được, không đổi tên (30/11). */}
-                  <div className={`${NHAN} sm:col-span-4`}>
+                  <div className={`${NHAN} ${banKham ? "sm:col-span-6" : "sm:col-span-4"}`}>
                     Thuốc
                     <p className={`${O_CHU} font-medium`}>{d.ten_thuoc}</p>
                   </div>
-                  {oNhap(i, d, "duong_dung", "Đường dùng", "sm:col-span-2")}
-                  {oNhap(i, d, "so_luong", "Số lượng", "sm:col-span-2")}
-                  {chonDv ? (
-                    <div className={`${NHAN} sm:col-span-2`}>
-                      ĐVT
-                      <ODonVi
-                        value={d.don_vi}
-                        onChange={(v) => sua(i, "don_vi", v)}
-                        cuaThuoc={cacDv.map((x) => x.don_vi)}
-                        ariaLabel={`Đơn vị ${d.ten_thuoc}`}
-                      />
-                      {qc && bo(d.don_vi || d.dvt_kho || "") === bo(d.dvt_kho || "") ? (
-                        <span className="text-meta text-ink-muted">1 {d.dvt_kho}{qc.replace(/[()]/g, " = ")}</span>
-                      ) : null}
-                    </div>
-                  ) : dvtChu ? (
-                    <div className={`${NHAN} sm:col-span-2`}>
-                      ĐVT
-                      <p className={O_CHU}>
-                        {d.dvt_kho}
-                        {qc}
-                      </p>
-                    </div>
+                  {oNhap(i, d, "duong_dung", "Đường dùng", o2)}
+                  {banKham ? (
+                    <>
+                      {oGia}
+                      {oNhap(i, d, "lieu_ngay", `Liều dùng (${dvLieu || "số thuốc"}/ngày)`, o2, false, "decimal")}
+                      {oNhap(i, d, "so_ngay", "Số ngày", o2, false, "numeric")}
+                      {oSoLuong}
+                      {oDvt}
+                    </>
                   ) : (
-                    oNhap(i, d, "don_vi", d.dvt_kho ? `ĐVT (kho: ${d.dvt_kho})` : "ĐVT", "sm:col-span-2")
+                    <>
+                      {oSoLuong}
+                      {oDvt}
+                      {oGia}
+                    </>
                   )}
-                  <div className={`${NHAN} sm:col-span-2 sm:text-right`}>
-                    Đơn giá
-                    <p className="flex min-h-9 flex-col justify-center tabular-nums">
-                      {giaDv != null ? (
-                        <>
-                          <span className="text-body text-ink">{tienVn(giaDv)}</span>
-                          {tien != null ? (
-                            <span className="text-meta text-ink-muted">= {tienVn(tien)}</span>
-                          ) : null}
-                        </>
-                      ) : (
-                        <span className="text-body text-ink-faint">chưa có giá</span>
-                      )}
-                    </p>
-                  </div>
                   {oNhap(i, d, "cach_dung", "Cách dùng", "sm:col-span-8", true)}
                   {oNhap(i, d, "luu_y", "Lưu ý", "sm:col-span-4", true)}
-                  {visitId && coKho && (kqDong?.[i]?.theo_chu_ky || /kinh/i.test(d.cach_dung)) ? (
-                    <KyKinh
-                      mo={moKy}
-                      onMo={moKhungKy}
-                      kinh={kinh}
-                      onKinh={setKinh}
-                      moc={moc[i] ?? (kqDong?.[i]?.tu_ngay ? { tu_ngay: kqDong[i].tu_ngay!, den_ngay: kqDong[i].den_ngay! } : null)}
-                      onMoc={(m) => setMoc({ ...moc, [i]: m })}
-                      ngayKe={tinh?.ngay_ke ?? null}
-                      ketQua={moKy && kqDong?.[i]?.uoc_tinh ? dongKetQua(kqDong[i]) : null}
-                      chiDoc={chiDoc}
-                    />
-                  ) : visitId && coKho && kqDong?.[i]?.tinh_duoc ? (
-                    <p className="text-meta text-success sm:col-span-12" role="status">
-                      Đủ dùng {dongKetQua(kqDong[i])}
-                    </p>
-                  ) : null}
                 </div>
               </li>
             );

@@ -341,6 +341,20 @@ Lỗi 409 cần lý do đính chính (dòng đã thu / bán / giao): proxy `lib/
 Test: `T/services/test_don_thuoc_ban_tu_van_1310_db.py`, `T/services/test_hanh_trinh_tu_van_db.py`,
 `T/unit/test_hanh_trinh_moc.py`, FT `don-thuoc-ban-tu-van-boundary.test.mts`, `npm run test:phieu-kham`.
 
+**Đơn thuốc theo Liều dùng × Số ngày (03/12/2026, `docs/KE-HOACH-DON-THUOC-LIEU-NGAY.md` việc 2)** —
+bàn khám / tư vấn khai Liều dùng (số thuốc uống 1 ngày) + Số ngày; đủ cả hai thì máy chủ tính
+Số lượng = liều × số ngày (làm tròn lên) lúc lưu, ghi vào `quantity` như cũ. Đơn vị: nhỏ nhất
+quầy bán được (`BangDonVi.lua_chon`); Danh mục khai đơn vị con mà quầy không bán lẻ → liều theo
+viên, số lượng ra hộp. Luật thuần: `S/thuoc/cach_dung.py` (`doc_lieu_ngay`, `doc_so_ngay_dung`,
+`so_luong_theo_lieu`); đường lưu + đơn vị: `S/thuoc/cach_dung_db.py` (`chuan_hoa_don`,
+`chuan_hoa_dong`, `don_vi_lieu`); ghi cột `prescription.lieu_ngay/so_ngay`: `S/dinh_chinh_don.py`
+(mig `20261204090000_don_thuoc_lieu_ngay.sql`). Màn: `D/_lam-viec/phieu-kham/DonThuocPhieu.tsx`
+(ô Số lượng chỉ đọc khi đủ liều + số ngày), `lib/phieu-kham.ts` `donTuDong`/`dongTuDon`; nhãn
+đơn vị liều `S/thuoc/ke_don.py` (`don_vi_lieu` của ô chọn thuốc). Test:
+`T/unit/test_don_thuoc_lieu_ngay.py`, `T/services/test_don_thuoc_lieu_ngay_db.py`, FT
+`thuoc-cach-dung-boundary.test.mts`. Đường cũ PR E 26/11 (máy suy số ngày / ngày hết thuốc,
+khung kỳ kinh, chip "Dự kiến hết thuốc", ô in ngày hết thuốc) đã gỡ.
+
 **Liên thông đơn thuốc quốc gia (TT 26/2025, QĐ 808 — 24/11/2026, TẮT mặc định)** — không
 màn nào. Đơn của lượt đã đóng → hàng chờ `dtqg_gui` (mig `20261124020000`) → worker `su-kien`
 gửi. Code `S/don_thuoc_quoc_gia/` (`cau_hinh` công tắc `DTQG_BAT` · `anh_xa` đơn → gói ·
