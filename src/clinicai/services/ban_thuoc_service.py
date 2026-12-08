@@ -52,6 +52,7 @@ from clinicai.services.don_vi_thuoc import (
 from clinicai.services.khach_khong_lay import co_cua_luot, ly_do_khong_mo_lai
 from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_lo_service import ban_chua_giao
+from clinicai.services.thuoc.con_viec_quay import CON_VIEC as _CON_VIEC
 from clinicai.services.vat_tu_trung_ma import thuoc_la_vat_tu
 
 CHUA_SAN_SANG = "CHUA_SAN_SANG"
@@ -144,6 +145,7 @@ def thao_tac_dong(
     lich_su: bool = False,
     lo_da_ban: bool = False,
     khach_khong_lay: bool = False,
+    tu_xong: bool = False,
 ) -> dict[str, bool]:
     """Nút nào được hiện cho một dòng đơn — cùng luật với lệnh ghi ở
     pharmacy_service (Khám xong, chốt không bỏ lại thuốc đã bán chưa giao)."""
@@ -170,9 +172,11 @@ def thao_tac_dong(
         # huỷ phiếu), và chưa giao gì. Chốt / từ chối trước Khám xong cũng khoá dòng
         # khỏi nút Lưu bệnh án — đúng thứ màn này không được làm khi bác sĩ còn sửa đơn.
         "tu_choi": san_sang and chua_giao == 0 and da_giao == 0,
-        # Chờ xác minh / cần đối soát: không bao giờ. Đã thu (luồng mới): chỉ
-        # khi đã giao đủ số bán — trước CP5 không có đường xử lý phần còn lại.
+        # Chờ xác minh / cần đối soát: không. Đã thu: chỉ khi giao đủ số bán
+        # ròng (sau hoàn/huỷ phần chưa giao) mà dòng chưa tự xong — giao đủ hay
+        # khách không mua là tự xong, không bày nút Chốt (Tuyền 03/12).
         "chot": mo
+        and not tu_xong
         and chua_giao == 0
         and (
             gd in (SAN_SANG, DA_THU_CU)
@@ -224,43 +228,6 @@ def thao_tac_phan_lo(
     return {k: v and co_quyen_ghi for k, v in nut.items()}
 
 
-#: DÒNG ĐƠN CÒN VIỆC ở quầy ($2 = đầu ngày VN). Một điều kiện, dùng cho cả câu
-#: chọn lượt lẫn câu đọc dòng — hai câu không được lệch nhau.
-_CON_VIEC = """
-    ((r.removed_at IS NULL AND (r.closed_at IS NULL OR r.closed_at >= $2))
-     -- CP6: dòng bác sĩ đã đính chính (lịch sử) chỉ hiện khi còn việc đối
-     -- soát ở quầy: đính chính hôm nay, còn phần đã bán chưa giao, hoặc lô
-     -- còn gắn lần thu đang chờ.
-     OR (r.removed_at IS NOT NULL
-         AND (r.removed_at >= $2
-              OR EXISTS (
-                  SELECT 1 FROM public.prescription_allocation a
-                    JOIN public.inventory_txn s
-                      ON s.allocation_id = a.id
-                     AND s.clinic_id = a.clinic_id
-                     AND s.txn_type = 'SALE'
-                   WHERE a.clinic_id = r.clinic_id
-                     AND a.prescription_id = r.id
-                     AND NOT EXISTS (
-                         SELECT 1 FROM public.inventory_txn x
-                          WHERE x.txn_type = 'SALE_REVERSAL'
-                            AND x.reverses_txn_id = s.id)
-                     AND -s.quantity > coalesce((
-                         SELECT -sum(d.quantity)
-                           FROM public.inventory_txn d
-                          WHERE d.txn_type IN ('DISPENSE', 'DISPENSE_REVERSAL')
-                            AND d.allocation_id = a.id), 0))
-              OR EXISTS (
-                  SELECT 1 FROM public.prescription_allocation a
-                    JOIN public.payment_cycle c
-                      ON c.payment_cycle_id = a.payment_cycle_id
-                     AND c.clinic_id = a.clinic_id
-                   WHERE a.clinic_id = r.clinic_id
-                     AND a.prescription_id = r.id
-                     AND a.released_at IS NULL
-                     AND c.status = 'PENDING_VERIFICATION'))))
-"""
-
 #: CỬA SỔ của màn (lượt cũ hơn tìm bằng ô tìm `tim`; màn nói còn bao nhiêu lượt
 #: cũ — `luot_cu_an`):
 #:  · ĐÃ THU chờ giao: lần thu trong CUA_SO_SO_NGAY ngày (cùng hạn "đơn thuốc chưa
@@ -277,12 +244,9 @@ TRAN_TIM_KHACH = 50
 
 #: LƯỢT CÒN VIỆC, mỗi lượt một dòng, việc mới nhất lên đầu (16/11/2026).
 #:
-#: Bản cũ lấy mọi DÒNG còn mở bất kể tuổi rồi `LIMIT 300` theo dòng: prod 16/11
-#: có 6.951 dòng mở (đơn chờ thu từ hàng tháng trước), 300 dòng mới nhất chỉ còn
-#: 56 lượt — lượt hôm nay đông thì lượt chờ giao hôm qua rơi khỏi màn, không ai
-#: biết (log `bang_bi_cat`, màn không nói). Nay: chọn LƯỢT trước; `trong` = lượt
-#: nằm trong cửa sổ ở trên ($4 = mốc đã thu, $6 = mốc chưa thu) hoặc có việc
-#: hôm nay (kê / chốt / đính chính). `$5` (khách khớp ô tìm) bỏ cửa sổ.
+#: Chọn LƯỢT trước — `LIMIT` theo dòng từng làm lượt chờ giao hôm qua rơi khỏi màn
+#: im lặng. `trong` = lượt trong cửa sổ ($4 = mốc đã thu, $6 = mốc chưa thu) hoặc
+#: có việc hôm nay (kê / chốt / đính chính). `$5` (khách khớp ô tìm) bỏ cửa sổ.
 _UNG_VIEN_SQL = (
     """
 WITH hien AS (
@@ -924,6 +888,15 @@ def _dong(
                     "co_the_phan_lo": _so(b["co_the_phan_lo"]),
                 }
             )
+    # Lượt đã thu, dòng khách không mua (bỏ tick ở quầy): hết việc — cùng luật CON_VIEC.
+    # Dòng đính chính (lịch sử) theo nhánh riêng của CON_VIEC — không gắn nhãn này.
+    khong_mua = (
+        not lich_su
+        and gd in (DA_THU, DA_THU_CU, CAN_DOI_SOAT)
+        and ban == 0
+        and da_giao == 0
+    )
+    xong = da_chot or r["dispense_status"] == "CAP_DU" or khong_mua
     return {
         "id": r["id"],
         "drug_name_raw": r["drug_name_raw"],
@@ -934,6 +907,8 @@ def _dong(
         "dispensed_qty": da_giao,
         "dispense_status": r["dispense_status"],
         "closed": da_chot,
+        "xong": xong,
+        "khong_mua": khong_mua,
         "refusal_reason": r["refusal_reason"],
         "dosage_instructions": r["dosage_instructions"],
         "drug_catalog_id": r["drug_catalog_id"],
@@ -995,6 +970,7 @@ def _dong(
                 for p in cac_pl
             ),
             khach_khong_lay=r["refusal_reason"] is not None,
+            tu_xong=xong,
         ),
     }
 

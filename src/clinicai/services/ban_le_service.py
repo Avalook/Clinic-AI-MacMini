@@ -35,6 +35,7 @@ from clinicai.services.audit import record_event
 from clinicai.services.ban_theo_don_service import lich_su_don, noi_don_conn
 from clinicai.services.bill_service import tinh_hoa_don
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
+from clinicai.services.thuoc.da_thu import chi_tiet_da_thu
 
 #: Ai mở được lượt bán lẻ — có MỘT trong các lego này (hướng "MỞ HẾT").
 QUYEN_MO = ("pharmacy.dispense", "payment.medicine.collect", "payment.service.collect")
@@ -209,7 +210,7 @@ class BanLeService:
 
     # ── Đọc cho màn Nhà thuốc ─────────────────────────────────────────────
     async def doc(self, *, visit_id: str, identity: StaffIdentity) -> dict[str, Any]:
-        """Hoá đơn thuốc của lượt bán lẻ + lần thu đang chờ/đã thu + cờ quyền.
+        """Hoá đơn thuốc của lượt (bán lẻ / khám) + lần thu chờ / đã thu + cờ quyền.
 
         Hoá đơn là ĐÚNG thứ ``PaymentService`` tính lại lúc thu
         (``bill_service.tinh_hoa_don``) — màn không tự cộng."""
@@ -229,8 +230,8 @@ class BanLeService:
                 identity.clinic_id,
                 visit_id,
             )
-            if luot is None or not luot["ban_le"]:
-                raise NotFoundError("Không tìm thấy lượt bán lẻ này.")
+            if luot is None:  # lượt KHÁM cũng đọc: thu ngay ở Cấp thuốc (03/12)
+                raise NotFoundError("Không tìm thấy lượt này.")
             lan = await conn.fetchrow(
                 """
                 SELECT payment_cycle_id::text AS payment_cycle_id, status, method,
@@ -266,19 +267,17 @@ class BanLeService:
                 ),
                 "anh_ck": [],
             }
+        paid = lan if lan is not None and lan["status"] == "PAID" else None
         return {
             "visit_id": visit_id,
             "clinic_patient_id": luot["clinic_patient_id"],
             "ten_khach": luot["full_name"],
             "patient_code": luot["patient_code"],
             "da_dong": luot["closed_at"] is not None,
-            "da_thu": lan is not None and lan["status"] == "PAID",
-            # Lần thu đã thu — nút "Hoàn tác lần thu" (01/10/2026).
-            "lan_da_thu": (
-                lan["payment_cycle_id"]
-                if lan is not None and lan["status"] == "PAID"
-                else None
-            ),
+            "da_thu": paid is not None,
+            # Lần thu đã thu — nút "Hoàn tác lần thu"; chi tiết cho khối "Đã thu".
+            "lan_da_thu": paid["payment_cycle_id"] if paid is not None else None,
+            "da_thu_chi_tiet": chi_tiet_da_thu(paid),
             "cho_xac_minh": cho,
             "hoa_don": hd.cho_api(),
             # Kê thêm + thu = quyền "Thu tiền thuốc" (đúng hai lệnh dùng lại).

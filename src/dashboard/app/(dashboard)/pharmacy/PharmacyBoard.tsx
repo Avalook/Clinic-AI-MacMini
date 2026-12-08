@@ -25,17 +25,19 @@ import DongThuoc, { CHAM } from "./DongThuoc";
 import KhachKhongLayCaDon from "./KhachKhongLayCaDon";
 import KhachMuaThuoc from "./KhachMuaThuoc";
 import { INPUT } from "../form-ui";
-import OQuetMa, { NHAN_TRANG_THAI_LO, type KetQuaQuet } from "./inventory/OQuetMa";
-import { cauLoKhongDungDuoc } from "@/lib/lo-bi-loai";
-import { GIAI_DOAN, type LuotThuoc, type ManNhaThuoc } from "./ban-thuoc";
+import { GIAI_DOAN, canTheDong, type LuotThuoc, type ManNhaThuoc } from "./ban-thuoc";
 import { anNoiDon } from "./thong-bao-noi-don";
 import { sdtDoc } from "@/lib/sdt";
 
 type Tab = "dang_lam" | "xong";
 
 // Lượt chưa có dòng nào (bán lẻ vừa mở) là CHƯA xong — `every` của mảng rỗng
-// là true, đừng để nó rơi sang tab "Xong".
-const xongHet = (l: LuotThuoc) => l.dong.length > 0 && l.dong.every((d) => d.closed);
+// là true, đừng để nó rơi sang tab "Xong". `xong` của dòng do máy chủ tính: đã
+// chốt hoặc đã giao đủ (Tuyền 03/12: đã thu + đã giao mà còn ở "Đang xử lý" là thừa).
+const xongHet = (l: LuotThuoc) => l.dong.length > 0 && l.dong.every((d) => d.xong);
+/** Khung có phiếu thu tiền thuốc (`BanLeThu`) không — theo cờ máy chủ trả. */
+const phieuThu = (l: LuotThuoc, m: ManNhaThuoc): "ban-le" | "kham" | null =>
+  l.ban_le ? (m.duoc_mo_ban_le ? "ban-le" : null) : m.duoc_thu_thuoc && l.dong.length > 0 ? "kham" : null;
 
 export default function PharmacyBoard({
   man,
@@ -49,9 +51,6 @@ export default function PharmacyBoard({
   const [tab, setTab] = useState<Tab>("dang_lam");
   const [tim, setTim] = useState("");
   const [xemLuot, setXemLuot] = useState<string | null>(null);
-  // Lô chọn sẵn do quét (G3b): dòng nào, lô nào. Chỉ điền sẵn ô chọn lô của dòng.
-  const [loQuet, setLoQuet] = useState<{ dongId: string; loId: string } | null>(null);
-  const [baoQuet, setBaoQuet] = useState<string | null>(null);
   // Lượt người dùng vừa mở (nút "Khách mua thuốc") — đánh dấu + cuộn tới đó.
   // `chonDau` (đi từ Kho thuốc sang) cũng là lượt vừa mở.
   const [vuaMo, setVuaMo] = useState<string | null>(chonDau);
@@ -60,6 +59,8 @@ export default function PharmacyBoard({
   // Câu báo sau khi giao nằm ở đây: giao xong `DongThuoc` dựng lại theo key, câu
   // giữ trong thẻ sẽ mất trước khi người giao kịp đọc.
   const [tinGiao, setTinGiao] = useState<Record<string, string | null>>({});
+  // Lượt đang mở "Xem từng dòng thuốc" (thẻ dòng ẩn sau phiếu thu).
+  const [moDong, setMoDong] = useState<string | null>(null);
 
   const dem = useMemo(
     () => ({
@@ -96,42 +97,6 @@ export default function PharmacyBoard({
     khungLuot.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     khungLuot.current?.focus({ preventScroll: true });
   }, [luot]);
-
-  const khiQuet = (kq: KetQuaQuet) => {
-    setLoQuet(null);
-    setBaoQuet(null);
-    if (!luot || (kq.loai !== "tem" && kq.loai !== "thuoc")) return;
-    const idThuoc = kq.loai === "tem" ? kq.lo.drug_catalog_id : kq.thuoc.id;
-    const dong = luot.dong.find((d) => d.drug_catalog_id === idThuoc && !d.closed);
-    if (!dong) {
-      setBaoQuet("Thuốc vừa quét không có trong đơn đang chọn.");
-      return;
-    }
-    let loId: string | undefined;
-    if (kq.loai === "tem") {
-      if (kq.lo.trang_thai !== "ok") {
-        setBaoQuet(`Lô ${kq.lo.batch_code} ${NHAN_TRANG_THAI_LO[kq.lo.trang_thai] ?? "không dùng được"}.`);
-        return;
-      }
-      loId = kq.lo.id;
-    } else {
-      // Mã vuông có số lô trùng một lô còn bán được thì lấy đúng lô đó; không thì
-      // lô FEFO đầu tiên (hạn gần nhất, lô chưa có hạn xếp cuối) — đổi được ở ô chọn.
-      loId = kq.lo_theo_ma?.trang_thai === "ok" ? kq.lo_theo_ma.id : kq.goi_y_lo[0]?.id;
-    }
-    if (!loId || !dong.lo_goi_y.some((b) => b.drug_batch_id === loId)) {
-      // Nói ĐÚNG lý do (vd lô tính theo hộp, đơn kê theo gói) — máy chủ trả
-      // `lo_bi_loai`; không có lý do thì câu chung như cũ.
-      setBaoQuet(cauLoKhongDungDuoc(dong.lo_bi_loai, loId, dong.drug_name_raw ?? "thuốc này"));
-      return;
-    }
-    setLoQuet({ dongId: dong.id, loId });
-    const lo = dong.lo_goi_y.find((b) => b.drug_batch_id === loId);
-    // Nút kế tiếp tuỳ giai đoạn dòng (máy chủ quyết `thao_tac`): chưa thu → Chọn lô;
-    // đã thu chưa phân lô → Giao thuốc giao đúng lô vừa quét.
-    const buoc = dong.thao_tac.giao_khong_lo ? "Giao thuốc (giao đúng lô này)" : "Chọn lô";
-    setBaoQuet(`Đã điền lô ${lo?.batch_code ?? ""} cho ${dong.drug_name_raw ?? "thuốc"} — kiểm số rồi bấm ${buoc}.`);
-  };
 
   return (
     <div className="flex h-full flex-col gap-4 p-4">
@@ -314,34 +279,40 @@ export default function PharmacyBoard({
               </Button>
               {xemLuot ? <XemLuot visitId={xemLuot} onDong={() => setXemLuot(null)} /> : null}
               {/* Lượt bán lẻ: kê thêm + thu tiền thuốc ngay tại quầy (V8). */}
-              {luot.ban_le && man.duoc_mo_ban_le ? (
+              {phieuThu(luot, man) === "ban-le" ? (
                 // KEY CÓ TIỀN TỐ RIÊNG (16/11/2026): `KhachKhongLayCaDon` bên dưới là anh
                 // em cùng thẻ — trùng key `visit_id` thì React so con theo key lạc một
                 // fiber: khung bán lẻ bị GẮN LẠI và bản cũ nằm lại thành DOM mồ côi (prod:
                 // khung hiện 2–3 lần, gõ Số lượng vào bản chết không ăn).
                 <BanLeThu key={`ban-le:${luot.visit_id}`} visitId={luot.visit_id} />
               ) : null}
-              {man.co_quyen_ghi && luot.dong.length > 0 ? (
-                <div className="space-y-1">
-                  <OQuetMa
-                    nhan="Quét hộp thuốc / tem lô để chọn lô"
-                    thuoc={man.danh_muc.map((t) => ({
-                      id: t.id,
-                      ten: `${t.name_base}${t.variant ? ` (${t.variant})` : ""}`,
-                    }))}
-                    ghiDuoc={man.co_quyen_ghi}
-                    onKetQua={khiQuet}
-                  />
-                  {baoQuet ? (
-                    <p role="status" className="text-meta text-ink-soft">
-                      {baoQuet}
-                    </p>
-                  ) : null}
-                </div>
+              {/* Lượt KHÁM có đơn: người có quyền thu tiền thuốc thu ngay ở đây (Tuyền 03/12). */}
+              {phieuThu(luot, man) === "kham" ? (
+                <BanLeThu key={`kham-thu:${luot.visit_id}`} visitId={luot.visit_id} kham />
               ) : null}
+              {/* Ô "Quét hộp thuốc / tem lô" đã gỡ (Tuyền 03/12: thừa — máy tự chọn lô
+                  hết hạn sớm nhất khi giao; chọn lô tay vẫn ở từng dòng). */}
               {/* Khách không mua cả đơn / mở lại cả đơn — máy chủ quyết nút nào hiện. */}
-              <KhachKhongLayCaDon key={`khong-lay:${luot.visit_id}`} luot={luot} />
-              {luot.dong.map((d) => (
+              <KhachKhongLayCaDon
+                key={`khong-lay:${luot.visit_id}`}
+                luot={luot}
+                coPhieuThu={phieuThu(luot, man) !== null}
+              />
+              {phieuThu(luot, man) !== null && luot.dong.some((d) => !canTheDong(luot, d)) ? (
+                <Button
+                  className={CHAM}
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setMoDong((cu) => (cu === luot.visit_id ? null : luot.visit_id))}
+                >
+                  {moDong === luot.visit_id
+                    ? "Thu gọn từng dòng thuốc"
+                    : `Xem từng dòng thuốc (${luot.dong.filter((d) => !canTheDong(luot, d)).length})`}
+                </Button>
+              ) : null}
+              {luot.dong
+                .filter((d) => phieuThu(luot, man) === null || moDong === luot.visit_id || canTheDong(luot, d))
+                .map((d) => (
                 // Khoá theo trạng thái của dòng: mỗi lần ghi xong (xác định
                 // thuốc, chọn lô, giao…) dòng dựng lại với ô nhập mới — số còn
                 // cần chọn / còn phải giao đã đổi, giữ số cũ trong ô là mời sai.
@@ -355,9 +326,7 @@ export default function PharmacyBoard({
                     d.da_chon,
                     d.dispensed_qty,
                     d.phan_lo.map((p) => `${p.allocation_id}:${p.handed_over_qty}`).join(","),
-                    loQuet?.dongId === d.id ? loQuet.loId : "",
                   ].join("|")}
-                  loQuet={loQuet?.dongId === d.id ? loQuet.loId : null}
                   tinDau={tinGiao[d.id] ?? null}
                   onTin={(tin) => setTinGiao((cu) => ({ ...cu, [d.id]: tin }))}
                   dong={d}

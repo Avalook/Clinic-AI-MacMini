@@ -33,8 +33,6 @@ interface Props {
   danhMuc: ThuocDanhMuc[];
   /** Người xem không có quyền ghi — câu "chưa có thao tác" không nói về giai đoạn. */
   chiXem?: boolean;
-  /** Lô chọn sẵn do quét hộp / tem (G3b) — chỉ ĐIỀN SẴN ô chọn, dược sĩ bấm Chọn lô. */
-  loQuet?: string | null;
   /** Câu báo của lần giao vừa rồi — thẻ dựng lại sau khi giao nên cha giữ hộ. */
   tinDau?: string | null;
   onTin?: (tin: string | null) => void;
@@ -56,7 +54,6 @@ export default function DongThuoc({
   dong,
   danhMuc,
   chiXem = false,
-  loQuet = null,
   tinDau = null,
   onTin,
 }: Props) {
@@ -75,13 +72,8 @@ export default function DongThuoc({
   // Rơi về lô đầu tiên khi chưa chọn: trình duyệt tô sẵn option đầu, nên giá
   // trị bên trong cũng phải là nó — không thì nút bị khoá mà không ai biết vì
   // sao (bấm thử 19/09: xác định thuốc xong, ô lô hiện X nhưng state còn rỗng).
-  const [loChonTay, setLoChon] = useState(
-    loQuet && dong.lo_goi_y.some((b) => b.drug_batch_id === loQuet) ? loQuet : "",
-  );
+  const [loChonTay, setLoChon] = useState("");
   const loChon = loChonTay || (dong.lo_goi_y[0]?.drug_batch_id ?? "");
-  // Lô vừa QUÉT (tem / mã vuông): giao không lô thì giao thẳng từ lô ấy — kho trừ
-  // ngay, dòng "Đã giao … Lô …" có đủ để khách trả; không thì chữ "điền sẵn lô" nói dối.
-  const loGiaoQuet = loQuet ? dong.lo_goi_y.find((b) => b.drug_batch_id === loQuet) : undefined;
   const [soChon, setSoChon] = useState(conCanLo > 0 ? String(conCanLo) : "");
   const [soGiao, setSoGiao] = useState<Record<string, string>>({});
   const [loDoi, setLoDoi] = useState<Record<string, string>>({});
@@ -158,7 +150,7 @@ export default function DongThuoc({
           </div>
         </div>
         <span className="text-meta text-ink-soft">
-          {NHAN_CAP[dong.dispense_status ?? ""] ?? dong.dispense_status}
+          {dong.khong_mua ? "Khách không mua" : (NHAN_CAP[dong.dispense_status ?? ""] ?? dong.dispense_status)}
           {dong.dispensed_qty > 0 &&
             ` · đã giao ${fmtSo(dong.dispensed_qty)} ${dong.unit ?? ""}`}
           {dong.da_giao_goc ? ` (${dong.da_giao_goc})` : ""}
@@ -256,14 +248,13 @@ export default function DongThuoc({
                 <span className="ml-2 text-meta text-ink-muted">{dong.quy_doi}</span>
               ) : null}
               {/* C14: bác sĩ quên số lượng — thu ngân thuốc điền ở quầy, không chờ bác sĩ. */}
-              {dong.quantity_num === null ? (
+              {dong.quantity_num === null && !dong.khong_mua ? (
                 <span className="ml-2 text-meta text-warning">
                   chưa có số lượng — thu ngân thuốc điền ở màn Thu tiền thuốc
                 </span>
               ) : null}
               {/* Hai bản đơn (Tuyền 24/09): bác sĩ kê ↔ khách chốt mua. */}
-              {dong.purchased_qty !== null &&
-              dong.quantity_num !== null &&
+              {!dong.khong_mua && dong.purchased_qty !== null && dong.quantity_num !== null &&
               dong.purchased_qty !== dong.quantity_num ? (
                 <span className="ml-2 text-meta text-warning">
                   khác số kê {fmtSo(dong.quantity_num)}
@@ -497,7 +488,6 @@ export default function DongThuoc({
                 prescription_id: dong.id,
                 so_luong: Number(soKhongLo),
                 ...(donViGiao && donViGiao !== dong.unit ? { don_vi: donViGiao } : {}),
-                ...(loGiaoQuet ? { drug_batch_id: loGiaoQuet.drug_batch_id } : {}),
               })
             }
           >
@@ -506,9 +496,7 @@ export default function DongThuoc({
           <span className="text-meta text-ink-muted">
             {dong.la_vat_tu
               ? "Hàng này tính ở Kho vật tư — không cần chọn lô."
-              : loGiaoQuet
-                ? `Giao từ lô ${loGiaoQuet.batch_code} (đã quét) — kho trừ ngay.`
-                : "Máy tự chọn lô hết hạn sớm nhất và trừ kho ngay."}
+              : "Máy tự chọn lô hết hạn sớm nhất và trừ kho ngay."}
           </span>
         </div>
       ) : null}

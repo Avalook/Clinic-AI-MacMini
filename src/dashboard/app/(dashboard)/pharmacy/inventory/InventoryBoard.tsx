@@ -229,7 +229,7 @@ export default function InventoryBoard({
       <div className={`${TBL_WRAP} overflow-x-auto`}>
         {/* Điện thoại: bỏ cột Mã lô (hiện trên hạn dùng) và Giá nhập để cột TỒN nằm trong
             màn hình, không phải vuốt ngang mới thấy (đo 17/10 ở 375px). */}
-        <table className="w-full text-left text-body sm:min-w-2xl">
+        <table data-excel-ten="Thuốc trong kho" className="w-full text-left text-body sm:min-w-2xl">
           <thead className={TBL_HEAD}>
             <tr>
               <th className="px-3 py-2">Thuốc</th>
@@ -240,7 +240,7 @@ export default function InventoryBoard({
               <th className="px-3 py-2">Đơn vị</th>
               <th className="hidden px-3 py-2 text-right sm:table-cell">Giá nhập</th>
               <th className="px-3 py-2">Trạng thái</th>
-              <th className="px-3 py-2" />
+              <th data-excel-ignore className="px-3 py-2" />
             </tr>
           </thead>
           <tbody>
@@ -261,7 +261,7 @@ export default function InventoryBoard({
                     {span ? <td rowSpan={span + (nhom === nhomMo ? 1 : 0)} className={O_TEN}>
                       {onXemThe && b.drug_catalog_id ? (
                         <button
-                          type="button"
+                          type="button" data-excel-keep
                           onClick={() => b.drug_catalog_id && onXemThe(b.drug_catalog_id)}
                           title="Theo dõi thuốc"
                           className="text-left font-medium text-brand-700 hover:underline"
@@ -270,7 +270,7 @@ export default function InventoryBoard({
                         </button>
                       ) : tenThuocLo(b)}
                       {Number(b.da_giao_chua_doi_chieu ?? 0) > 0 ? (
-                        <span className="block text-meta font-normal text-warning">
+                        <span data-excel-ignore className="block text-meta font-normal text-warning">
                           Thuốc này: đã giao chưa gắn lô {soKho(b.da_giao_chua_doi_chieu)} {b.unit};
                           trên kệ quầy thật còn {soKho(b.so_tren_ke_quay)} {b.unit}; bán được tại cơ sở{" "}
                           {soKho(b.ton_kha_dung_thuoc)} {b.unit}.
@@ -287,20 +287,20 @@ export default function InventoryBoard({
                       </td>
                     ) : null}
                     <td className="px-3 py-2 text-ink-muted">
-                      <span className="block text-ink sm:hidden">Lô {b.batch_code}</span>
+                      <span data-excel-ignore className="block text-ink sm:hidden">Lô {b.batch_code}</span>
                       {fmtDate(b.expiry_date)}
                     </td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums text-ink">
+                    <td data-excel-value={b.quantity_on_hand} className="px-3 py-2 text-right font-semibold tabular-nums text-ink">
                       {fmtQty(b.quantity_on_hand)}
                     </td>
                     <td className="px-3 py-2 text-ink-muted">{b.unit}</td>
-                    <td className="hidden px-3 py-2 text-right tabular-nums text-ink-muted sm:table-cell">
+                    <td data-excel-value={b.cost_price ?? ""} className="hidden px-3 py-2 text-right tabular-nums text-ink-muted sm:table-cell">
                       {tienVnd(b.cost_price)}
                     </td>
                     <td className="px-3 py-2">
                       <Chip tone={STATE_TONE[st]}>{STATE_LABEL[st]}</Chip>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right">
+                    <td data-excel-ignore className="whitespace-nowrap px-3 py-2 text-right">
                       <a
                         href={`/print/tem-lo?ids=${b.id}`}
                         target="_blank"
@@ -354,7 +354,7 @@ export default function InventoryBoard({
                 if (!dangMo || !lo) return [hang];
                 return [
                   hang,
-                  <tr key={`${b.id}-thao-tac`} className="bg-surface-muted">
+                  <tr key={`${b.id}-thao-tac`} data-excel-ignore className="bg-surface-muted">
                     <td colSpan={8} className="px-3 py-3">
                       <div className="flex flex-wrap items-end gap-2">
                         {lo.loai === "sua-lo" ? (

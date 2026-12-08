@@ -276,7 +276,9 @@ async def test_da_thu_giao_du_thi_chot_duoc(q: Quay) -> None:
     rx, _, lo = await _san_sang(q, 10, 100)
     await _thu(q)
     await _giao(q, rx, lo, 10)
-    assert (await _luot(q))["dong"][0]["thao_tac"]["chot"]
+    d = (await _luot(q))["dong"][0]
+    # 03/12: giao đủ là tự xong, màn không còn nút Chốt; lệnh chốt vẫn nhận.
+    assert d["xong"] and not d["thao_tac"]["chot"]
     kq = await PharmacyService(q.pool).chot(identity=q.duoc_si, prescription_id=rx)
     assert kq["dispense_status"] == "CAP_DU"
 
@@ -305,6 +307,8 @@ def test_nut_chot_theo_giai_doan_va_so_da_giao() -> None:
     assert not _tt(bt.CAN_DOI_SOAT, da_giao=Decimal(10))["chot"]
     assert not _tt(bt.DA_THU, da_giao=Decimal(3))["chot"]
     assert _tt(bt.DA_THU, da_giao=Decimal(10))["chot"]
+    # Tuyền 03/12: dòng đã tự xong (giao đủ / khách không mua) không bày nút Chốt.
+    assert not _tt(bt.DA_THU, da_giao=Decimal(10), tu_xong=True)["chot"]
 
 
 # ── Review CP4 P2: người chỉ đọc không thấy nút ghi ──────────────────────

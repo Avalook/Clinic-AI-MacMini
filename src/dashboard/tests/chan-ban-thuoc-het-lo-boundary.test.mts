@@ -1,8 +1,9 @@
 // Chỉ bán thuốc có lô thật ở quầy / kho (Tuyền chốt 30/11/2026, kế hoạch
 // `docs/KE-HOACH-CHAN-BAN-THUOC-HET-LO.md`, PR 2 — màn hình).
 //
-// 1. Bàn khám không còn nút "+ Thuốc ngoài danh mục": bác sĩ chỉ chọn thuốc đang có
-//    lô (ô chọn lọc `con_hang`), máy chủ từ chối thuốc hết hàng / tên lạ bằng 422.
+// 1. Bàn khám không còn nút "+ Thuốc ngoài danh mục"; máy chủ từ chối tên lạ (422).
+//    Từ 03/12 bàn khám KÊ ĐƯỢC thuốc hết hàng (chip cảnh báo) nhưng chỉ thuốc có lô ở
+//    kho / quầy (`co_o_kho_quay`, lô về 0 vẫn hiện) — quầy vẫn lọc `con_hang`.
 // 2. Quầy thu thuốc (mọi lối: `/thu-ngan/thuoc`, `/thu-ngan/dich-vu` ca_hai, bán lẻ
 //    `/pharmacy`) hiện dòng `khoa` của hoá đơn máy chủ: xám, lý do `ly_do_khoa` dưới
 //    tên, không tiền dòng. Màn không tự viết lý do, không tự cộng tiền.
@@ -22,10 +23,10 @@ const chinh = doc("app/(dashboard)/thu-ngan/ChinhDonQuay.tsx");
 const banLe = doc("app/(dashboard)/pharmacy/BanLeThu.tsx");
 const thuan = doc("lib/dong-thuoc-khoa.ts");
 
-test("bàn khám: không còn nút / dòng thuốc ngoài danh mục, ô chọn chỉ thuốc còn hàng", () => {
+test("bàn khám: không còn dòng ngoài danh mục; quầy lọc còn hàng, bàn khám lọc có lô", () => {
   assert.doesNotMatch(donThuoc, /Thuốc ngoài danh mục/);
   assert.doesNotMatch(donThuoc, /ngoaiDanhMuc|dongNgoaiDanhMuc|OTenTuDo/);
-  assert.match(donThuoc, /mauThuoc\.filter\(\(m\) => m\.con_hang\)/);
+  assert.match(donThuoc, /chonDonViLuon \? m\.con_hang : m\.co_o_kho_quay/);
   // Cả kho hàm dựng dòng trống cũng đã gỡ — không màn nào thêm lại được.
   assert.doesNotMatch(doc("lib/phieu-kham.ts"), /dongNgoaiDanhMuc/);
   assert.doesNotMatch(chinh, /ngoaiDanhMuc/);
@@ -60,9 +61,8 @@ test("ô 'Khách lấy thuốc nào?' ở MỌI lối nhận lý do khoá từ h
   assert.doesNotMatch(khoa + chinh + thuan, /Hết ở quầy và kho|Chỉ còn/);
 });
 
-test("dòng khoá ở 'Khách lấy thuốc nào?': không đơn giá, không ngày hết thuốc", () => {
-  assert.match(chinh, /drug_catalog_id: d\.mua && !khoa\[d\.id\] \? d\.drug_catalog_id : null/);
-  assert.match(chinh, /\{het\[d\.id\] && !khoa\[d\.id\] \? <Chip/);
+test("dòng khoá ở 'Khách lấy thuốc nào?': không đơn giá (chip ngày hết thuốc đã gỡ 03/12)", () => {
+  assert.doesNotMatch(chinh, /Dự kiến hết thuốc/);
   assert.match(chinh, /\{khoa\[d\.id\] \? null : <span[^>]*>\{d\.gia !== null \? tienVn\(d\.gia\)/);
   assert.match(chinh, /\(d\.don_vi_chon \?\? \[\]\)\.length > 1 && !khoa\[d\.id\] \?/, "bảng giá từng đơn vị cũng ẩn");
 });

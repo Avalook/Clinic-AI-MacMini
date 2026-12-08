@@ -1,11 +1,11 @@
-"""Kê đơn chỉ thuốc trong danh mục và đang có hàng; vật tư miễn; đơn vị cũ kiểu
-Ecanix vẫn nhận ra hàng (Tuyền chốt 30/11/2026).
+"""Kê đơn chỉ thuốc trong danh mục; quầy chỉ thêm thuốc đang có hàng; vật tư miễn;
+đơn vị cũ kiểu Ecanix vẫn nhận ra hàng (Tuyền chốt 30/11/2026, sửa 03/12/2026).
 
     scripts/test-nhanh.sh src/tests/services/test_ke_don_het_lo_db.py
 
-7. Kê thuốc hết hàng → 422; kê tên lạ → 422 và KHÔNG có dòng drug_catalog mới (luật
-   24/09 tự thêm danh mục đã bỏ); sửa đơn cũ có thuốc nay hết hàng (dòng giữ nguyên)
-   → lưu được, nhưng thêm dòng thuốc ấy thì không.
+7. Bàn khám kê thuốc hết hàng → LƯU ĐƯỢC (03/12 gỡ luật 30/11 ở bàn khám); kê tên lạ
+   → 422 và KHÔNG có dòng drug_catalog mới (luật 24/09 tự thêm danh mục đã bỏ);
+   quầy "lấy thêm" thuốc hết hàng → vẫn 422.
 8. Vật tư hết vẫn kê / thu như cũ (tồn âm được phép).
 10. Dòng đơn vị cũ "hộp 60 viên", lô đơn vị "hộp" → vẫn là còn hàng.
 """
@@ -25,6 +25,7 @@ from clinicai.api.exceptions import ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services.dinh_chinh_don import luu_don_chua_ky
 from clinicai.services.quay_thuoc_service import QuayThuocService
+from tests.lo_thu import cap_lo
 from tests.services.test_bio_chi_dinh_db import _vat_tu
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import (  # noqa: F401
@@ -76,6 +77,14 @@ async def _dong_don(q: Quay) -> list[dict[str, Any]]:
     ]
 
 
+async def _thuoc_het(q: Quay, ten: str) -> str:
+    """Thuốc CÓ ở quầy nhưng lô đã về 0 — "hết hàng" thật (03/12: thuốc chưa từng
+    có lô thì bàn khám không kê được)."""
+    thuoc = await _thuoc(q, ten=ten)
+    await cap_lo(q.pool, thuoc, so=0)
+    return thuoc
+
+
 def _gui(r: dict[str, Any], **doi: Any) -> dict[str, Any]:
     return {
         "id": r["id"],
@@ -87,13 +96,35 @@ def _gui(r: dict[str, Any], **doi: Any) -> dict[str, Any]:
     }
 
 
-async def test_7a_ke_thuoc_het_hang_422(q: Quay) -> None:
+async def test_7a_ban_kham_ke_thuoc_het_hang_luu_duoc(q: Quay) -> None:
+    """Đường cũ 30/11 (422) → 03/12: bác sĩ kê đúng chuyên môn; quầy không thu dòng."""
     ten = f"Hết hàng {q.duoi}"
-    thuoc = await _thuoc(q, ten=ten)
-    with pytest.raises(ValidationError, match="đang hết ở quầy và kho") as loi:
-        await _luu(q, [{"drug_catalog_id": thuoc, "drug_name": ten, "quantity": "2"}])
-    assert ten in str(loi.value)
+    thuoc = await _thuoc_het(q, ten)
+    await _luu(q, [{"drug_catalog_id": thuoc, "drug_name": ten, "quantity": "2"}])
+    assert [r["drug_catalog_id"] for r in await _dong_don(q)] == [thuoc]
+    hd = await _hd(q, "thuoc")
+    assert [d.het_hang for d in hd.dong_khoa] == [True] and hd.tong == 0
+
+
+async def test_7f_thuoc_chua_tung_co_lo_khong_ke_duoc_dong_cu_van_giu(q: Quay) -> None:
+    """Tuyền 03/12: bàn khám kê thuốc ở kho / quầy (lô về 0 vẫn được), KHÔNG kê thuốc
+    chỉ nằm trong danh mục. Dòng đã kê từ trước giữ nguyên thuốc thì vẫn lưu được."""
+    ten = f"Chỉ danh mục {q.duoi}"
+    rong = await _thuoc(q, ten=ten)
+    with pytest.raises(ValidationError, match="chưa có ở kho / quầy"):
+        await _luu(q, [{"drug_catalog_id": rong, "drug_name": ten, "quantity": "1"}])
+    with pytest.raises(ValidationError, match="chưa có ở kho / quầy"):  # gõ tên
+        await _luu(q, [{"drug_name": ten, "quantity": "1"}])
     assert await _dong_don(q) == []
+    # Dòng cũ (kê lúc thuốc còn lô, nay lô không còn ở cơ sở) — giữ thuốc thì lưu được.
+    await cap_lo(q.pool, rong, so=0)
+    await _luu(q, [{"drug_catalog_id": rong, "drug_name": ten, "quantity": "1"}])
+    await q.pool.execute(
+        "DELETE FROM drug_batch WHERE drug_catalog_id = $1::uuid", rong
+    )
+    (cu,) = await _dong_don(q)
+    await _luu(q, [_gui(cu, quantity="2")])
+    assert [r["quantity"] for r in await _dong_don(q)] == ["2"]
 
 
 async def test_7b_ke_ten_la_422_khong_de_danh_muc(q: Quay) -> None:
@@ -113,7 +144,7 @@ async def test_7c_ke_ten_trung_thuoc_co_hang_tu_gan_ma(q: Quay) -> None:
     assert [r["drug_catalog_id"] for r in await _dong_don(q)] == [thuoc]
 
 
-async def test_7d_sua_don_cu_thuoc_nay_het_van_luu_khong_them_duoc(q: Quay) -> None:
+async def test_7d_sua_don_cu_thuoc_nay_het_van_luu_them_duoc(q: Quay) -> None:
     ten = f"Sắp hết {q.duoi}"
     thuoc = await _thuoc(q, ten=ten)
     lo = await _nhap_lo(q, thuoc, 10)
@@ -129,13 +160,14 @@ async def test_7d_sua_don_cu_thuoc_nay_het_van_luu_khong_them_duoc(q: Quay) -> N
     await _luu(q, [_gui(cu, quantity="3 viên")])  # giữ thuốc, sửa số
     (sau,) = await _dong_don(q)
     assert (sau["dosage_instructions"], sau["quantity"]) == ("Ngày 2 lần", "3 viên")
+    # 03/12: thêm dòng thuốc đang hết, hay đổi dòng cũ sang thuốc hết khác — lưu được.
     moi = {"drug_catalog_id": thuoc, "drug_name": ten, "quantity": "1 viên"}
-    with pytest.raises(ValidationError, match="đang hết"):
-        await _luu(q, [_gui(sau), moi])
-    # Đổi dòng cũ sang thuốc hết hàng khác cũng bị chặn.
-    khac = await _thuoc(q, ten=f"Hết khác {q.duoi}")
-    with pytest.raises(ValidationError, match="đang hết"):
-        await _luu(q, [_gui(sau, drug_catalog_id=khac, drug_name="Hết khác")])
+    await _luu(q, [_gui(sau), moi])
+    assert len(await _dong_don(q)) == 2
+    khac = await _thuoc_het(q, f"Hết khác {q.duoi}")
+    (a, b) = await _dong_don(q)
+    await _luu(q, [_gui(a, drug_catalog_id=khac, drug_name="Hết khác"), _gui(b)])
+    assert khac in [r["drug_catalog_id"] for r in await _dong_don(q)]
 
 
 async def test_7e_quay_lay_them_thuoc_het_hang_422(q: Quay) -> None:

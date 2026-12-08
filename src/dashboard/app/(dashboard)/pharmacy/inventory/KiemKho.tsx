@@ -185,11 +185,14 @@ export default function KiemKho({
             </label>
           </div>
           <div className={`${TBL_WRAP} overflow-x-auto`}>
-            <table className="w-full min-w-2xl text-left text-body">
+            <table data-excel-ten="Lô cần đếm" className="w-full min-w-2xl text-left text-body">
               <thead className={TBL_HEAD}>
                 <tr>
                   <th className="px-3 py-2">Thuốc</th>
                   <th className="py-2 pl-6 pr-3">Lô</th>
+                  {/* Cột chỉ cho Excel: nơi chứa / đơn vị tách khỏi mã lô (Tuyền 07/12). */}
+                  {tachKhoQuay ? <th className="hidden">Nơi chứa</th> : null}
+                  <th className="hidden">Đơn vị</th>
                   <th className="px-3 py-2 text-right">Tồn trên hệ thống</th>
                   <th className="px-3 py-2">Số lượng thực tế</th>
                   <th className="px-3 py-2 text-right">Lệch (xem trước)</th>
@@ -215,12 +218,14 @@ export default function KiemKho({
                         {span ? <td rowSpan={span} className={O_TEN}>{tenLo(b)}</td> : null}
                         <td className="py-2 pl-6 pr-3 text-ink-muted">
                           {b.batch_code}
-                          <span className="block text-meta">
+                          <span data-excel-ignore className="block text-meta">
                             {tachKhoQuay ? `${b.noi_chua === "KHO" ? "Kho" : "Quầy"} · ` : ""}
                             {b.unit}
                           </span>
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-ink">
+                        {tachKhoQuay ? <td className="hidden">{b.noi_chua === "KHO" ? "Kho" : "Quầy"}</td> : null}
+                        <td className="hidden">{b.unit}</td>
+                        <td data-excel-value={Number(b.quantity_on_hand)} className="px-3 py-2 text-right tabular-nums text-ink">
                           {soKho(b.quantity_on_hand)}
                         </td>
                         <td className="px-3 py-2">

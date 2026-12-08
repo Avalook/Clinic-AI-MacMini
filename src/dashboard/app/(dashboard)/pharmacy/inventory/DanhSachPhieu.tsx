@@ -7,6 +7,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import BangChiXuat, { soThoExcel, type NhomXuat } from "@/components/ui/BangChiXuat";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
@@ -56,6 +57,28 @@ const gio = (iso: string) =>
 
 const ngay = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("vi-VN") : "—";
+
+// Cột chung của phiếu đứng trước (gộp dọc), rồi cột của từng dòng thuốc.
+const COT_NHAP = ["Mã phiếu", "Lúc", "Ngày chứng từ", "Nhà cung cấp", "Số hoá đơn", "Người lập", "Ghi chú",
+  "STT", "Thuốc", "Nơi chứa", "Mã lô", "Hạn dùng", "Số lượng", "Đơn vị", "Giá nhập", "Thành tiền"];
+const COT_KIEM = ["Mã phiếu", "Lúc", "Người lập", "Trạng thái", "STT", "Thuốc", "Nơi chứa", "Mã lô",
+  "Hạn dùng", "Đơn vị", "Tồn sổ", "Thực tế", "Chờ gán lô", "Lệch", "Lý do"];
+
+const noi = (n?: "KHO" | "QUAY") => (n === "KHO" ? "Kho" : n === "QUAY" ? "Quầy" : "");
+
+/** Excel: ô chung của phiếu gộp dọc, mỗi thuốc một hàng. */
+function nhomExcel(p: Phieu, nhap: boolean): NhomXuat {
+  const han = (d: DongPhieu) => (d.han_dung ? ngay(d.han_dung) : "");
+  return nhap
+    ? { chung: [p.ma_phieu, gio(p.tao_luc), p.ngay_chung_tu ? ngay(p.ngay_chung_tu) : "", p.nha_cung_cap,
+        p.so_hoa_don, p.nguoi_tao, p.ghi_chu],
+      con: p.dong.map((d) => [d.stt, d.ten, noi(d.noi_chua), d.so_lo, han(d), soThoExcel(d.so_luong), d.don_vi,
+        soThoExcel(d.gia_nhap), d.gia_nhap != null ? Number(d.so_luong ?? 0) * Number(d.gia_nhap) : ""]) }
+    : { chung: [p.ma_phieu, gio(p.tao_luc), p.nguoi_tao,
+        p.hoan_tac_cua ? "Phiếu hoàn tác" : p.da_hoan_tac ? "Đã hoàn tác" : ""],
+      con: p.dong.map((d) => [d.stt, d.ten, noi(d.noi_chua), d.so_lo, han(d), d.don_vi, soThoExcel(d.ton_may),
+        soThoExcel(d.thuc_te), soThoExcel(d.giao_chua_gan_lo), soThoExcel(d.lech), d.ly_do]) };
+}
 
 export default function DanhSachPhieu({
   loai,
@@ -126,8 +149,13 @@ export default function DanhSachPhieu({
           {loi}
         </p>
       ) : null}
+      <BangChiXuat
+        ten={nhap ? "Phiếu nhập đã lưu" : "Phiếu kiểm đã lưu"}
+        cot={nhap ? COT_NHAP : COT_KIEM}
+        nhom={(ds ?? []).map((p) => nhomExcel(p, nhap))}
+      />
       <div className={`${TBL_WRAP} overflow-x-auto`}>
-        <table className="w-full min-w-2xl text-left text-body">
+        <table data-excel-ignore className="w-full min-w-2xl text-left text-body">
           <thead className={TBL_HEAD}>
             <tr>
               <th className="px-3 py-2">Mã phiếu</th>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -9,7 +10,12 @@ import pytest
 
 from clinicai.api.exceptions import ValidationError
 from clinicai.services.don_vi_thuoc import BangDonVi, DonViBan
-from clinicai.services.thuoc.ke_don import chu_ton_ke_don, sap_xep_ke_don
+from clinicai.services.thuoc.het_hang import LoBan, TonThuoc
+from clinicai.services.thuoc.ke_don import (
+    chu_ton_ke_don,
+    het_ca_kho_quay,
+    sap_xep_ke_don,
+)
 from clinicai.services.thuoc.xoa_thuoc import doc_ly_do_xoa
 
 
@@ -47,6 +53,29 @@ def test_sap_xep_con_hang_truoc_giu_moi_muc_ke_ca_chua_gan_kho_chua_gia() -> Non
     ra = sap_xep_ke_don(mau, ton, bang)
     assert [m["ma"] for m in ra] == ["b", "d", "a", "c"], "còn hàng trước, ổn định"
     assert [m["ton_chu"] for m in ra] == ["còn 2 hộp", "còn 1 hộp", None, "hết hàng"]
+
+
+def _lo(so: int, unit: str = "viên", noi: str = "QUAY") -> LoBan:
+    return LoBan("l", "L1", date(2030, 1, 1), unit, noi, Decimal(so))
+
+
+def test_het_ca_kho_quay_khong_lo_la_het() -> None:
+    assert het_ca_kho_quay(TonThuoc(), _bang()) is True
+
+
+def test_het_ca_kho_quay_con_lo_quay_hoac_kho_la_chua_het() -> None:
+    assert het_ca_kho_quay(TonThuoc(lo=[_lo(3)]), _bang()) is False
+    assert het_ca_kho_quay(TonThuoc(lo=[_lo(1, "hộp", "KHO")]), _bang()) is False
+
+
+def test_het_ca_kho_quay_da_hua_het_cho_khach_khac_la_het() -> None:
+    # 5 viên trên kệ nhưng 5 viên đã thu chờ xác minh cho khách khác.
+    ton = TonThuoc(lo=[_lo(5)], giu=[(Decimal(5), "viên")])
+    assert het_ca_kho_quay(ton, _bang()) is True
+
+
+def test_het_ca_kho_quay_lo_khong_doi_duoc_don_vi_khong_doan_la_het() -> None:
+    assert het_ca_kho_quay(TonThuoc(lo=[_lo(4, "lọ lạ")]), _bang()) is False
 
 
 @pytest.mark.parametrize("rac", ["", "   ", None, "x" * 501, "\n\t"])

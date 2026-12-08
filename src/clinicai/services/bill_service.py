@@ -45,9 +45,8 @@ KINDS = ("thuoc", "dich_vu")
 
 @dataclass(frozen=True)
 class DongHoaDon:
-    source_type: (
-        str  # exam | service_order | prescription | phu_thu | vat_tu | lieu_trinh
-    )
+    # exam | service_order | prescription | phu_thu | vat_tu | lieu_trinh
+    source_type: str
     source_id: str
     ten: str
     so_luong: Decimal
@@ -69,9 +68,10 @@ class DongHoaDon:
     # giữ lại để giao / khách trả không đọc nhầm hệ số đã sửa ở danh mục. Không vào
     # `revision`: đơn vị + đơn giá đã có ở đó, hệ số không đổi tiền.
     he_so: Decimal | None = None
-    # Thuốc chưa thu, quầy + kho thiếu (30/11): khoá; sua_so_mo_khoa = "Chỉ còn N".
+    # Thuốc chưa thu, quầy + kho thiếu: khoá; "Chỉ còn N" / hết hẳn (`hoa_don_thuoc`).
     ly_do_khoa: str | None = None
     sua_so_mo_khoa: bool = False
+    het_hang: bool = False
 
 
 @dataclass

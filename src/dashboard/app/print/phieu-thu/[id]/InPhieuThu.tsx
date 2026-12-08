@@ -10,7 +10,6 @@
 import { useEffect, useState } from "react";
 
 import Button from "@/components/ui/Button";
-import NgayHetThuoc from "@/components/NgayHetThuoc";
 import { tenHinhThuc, type PhanThu } from "@/lib/hinh-thuc-thu";
 
 import DoiPhong from "../../../(dashboard)/_lam-viec/DoiPhong";
@@ -265,7 +264,6 @@ export function PhieuThuGiay({ p }: { p: Phieu }) {
           ))}
         </tbody>
       </table>
-      {p.kind === "thuoc" && p.loai === "thu" ? <NgayHetThuoc phieuId={p.id} choIn /> : null}
       {p.giam_gia ? (
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-meta">
           <dt className="text-ink-muted">Tổng trước giảm</dt>

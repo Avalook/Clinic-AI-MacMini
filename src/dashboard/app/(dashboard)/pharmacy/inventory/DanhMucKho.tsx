@@ -303,7 +303,7 @@ export default function DanhMucKho({
       ) : null}
 
       <div className={`${TBL_WRAP} overflow-x-auto`}>
-        <table className="w-full min-w-2xl text-left text-body">
+        <table data-excel-ten="Danh mục thuốc" className="w-full min-w-2xl text-left text-body">
           <thead className={TBL_HEAD}>
             <tr>
               <th className="px-3 py-2">Thuốc</th>
@@ -311,7 +311,7 @@ export default function DanhMucKho({
               <th className="px-3 py-2 text-right">Giá bán</th>
               <th className="px-3 py-2 text-right">Số lượng trong kho</th>
               <th className="px-3 py-2">Cách dùng</th>
-              <th className="px-3 py-2" />
+              <th data-excel-ignore className="px-3 py-2" />
             </tr>
           </thead>
           <tbody className={TBL_DIV}>
@@ -327,7 +327,7 @@ export default function DanhMucKho({
                   <td className="px-3 py-2">
                     {onXemThe ? (
                       <button
-                        type="button"
+                        type="button" data-excel-keep
                         onClick={() => onXemThe(t.id)}
                         title="Theo dõi thuốc"
                         className="text-left text-emph font-medium text-brand-700 hover:underline"

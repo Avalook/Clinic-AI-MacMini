@@ -133,7 +133,7 @@ job_frontend() {
   rm -rf .next/types .next/dev/types
   ./node_modules/.bin/tsc --noEmit
   npm run lint -- --max-warnings=0
-  for t in audit ops boundary roster luu-nhap khung gio-ca bo-nho nhip hanh-trinh sua-mau phieu-kham thanh-ngay o-so clinical-sync tu-luu lam-them so-trang; do
+  for t in audit ops boundary roster luu-nhap khung gio-ca bo-nho nhip hanh-trinh sua-mau phieu-kham thanh-ngay o-so clinical-sync tu-luu lam-them so-trang xuat-bang; do
     npm run "test:$t"
   done
   # Dựng vào `.next` của CÂY NÀY (như CI). Đang chạy `next dev` ở chính cây

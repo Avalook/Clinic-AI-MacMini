@@ -1,22 +1,15 @@
 "use client";
 
 // Quầy thu ngân: ai đang chờ, họ dùng gì, hết bao nhiêu, bấm một nút là xong.
+// Không đối soát (Tuyền 16/09): hiện dịch vụ khách khám ra và tính tiền là xong.
 //
-// THAY CHO MÀN "ĐỐI SOÁT CHI PHÍ" cũ. Màn ấy dựng một quy trình đối soát đầy
-// đủ — checklist trước khi đối soát, nguồn sai lệch, biên bản nguồn ngoài, nút
-// "Bắt đầu đối soát" — mà phần lớn nút đều `disabled` kèm title "Chưa có API".
-// Tuyền chốt 16/09: "thu ngân thì cần gì đối soát, nó là thu ngân dịch vụ
-// luôn, hiện các dịch vụ khách đó khám ra và tính tiền là xong á".
+// TIỀN DO MÁY CHỦ TÍNH (contract tiền–thuốc C3): màn KHÔNG tự cộng — hiện `hoa_don`
+// máy chủ dựng (số lượng × đơn giá, tổng, lý do chưa thu được) và gửi lại `revision`
+// của đúng hoá đơn ấy. Bản trước cộng đơn giá thuốc mà quên nhân số lượng.
 //
-// TIỀN DO MÁY CHỦ TÍNH (contract tiền–thuốc C3, 19/09/2026). Màn này KHÔNG tự
-// cộng nữa: nó hiện `hoa_don` máy chủ dựng (số lượng × đơn giá từng dòng, tổng,
-// lý do chưa thu được) và gửi lại `revision` của đúng hoá đơn ấy. Bản trước
-// cộng đơn giá thuốc mà quên nhân số lượng.
-//
-// GIÁ TRỐNG PHẢI HIỆN RA LÀ TRỐNG, không được hiện thành 0đ. Hôm nay bảng giá
-// mới có 1/39 dịch vụ và 0/80 thuốc có giá (phòng khám chưa gửi bảng giá). Một
-// dòng "0đ" trông như miễn phí; một dòng "chưa có giá" trông như thiếu dữ liệu.
-// Chỉ cái sau là sự thật, và chỉ cái sau khiến có người đi hỏi.
+// GIÁ TRỐNG PHẢI HIỆN RA LÀ TRỐNG, không được hiện thành 0đ: "0đ" trông như miễn
+// phí; "chưa có giá" trông như thiếu dữ liệu — chỉ cái sau là sự thật, và chỉ cái
+// sau khiến có người đi hỏi.
 
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -45,6 +38,7 @@ import ChiaHinhThuc, { type KetQuaChia } from "./ChiaHinhThuc";
 import CongTyKhiThu, { type CongTyThu } from "./CongTyKhiThu";
 import GiamGia, { type GiamGiaResult } from "./GiamGia";
 import NutHoanTac from "./NutHoanTac";
+import NutInHuyDonChoThu, { DonVuaHuy } from "./NutInHuyDonChoThu";
 import { CauMoiDongKhoa, DongHoaDonThu } from "./DongThuocKhoa";
 import { lyDoKhoaTheoDong, type DongCoKhoa } from "@/lib/dong-thuoc-khoa";
 import { sdtDoc } from "@/lib/sdt";
@@ -660,6 +654,7 @@ export default function QuayThuNgan({
 
   return (
     <section className="space-y-3">
+      <DonVuaHuy onDoi={(cau) => (cau && setXong(cau), void tai())} />
       {/* Quầy thuốc lọc theo NGÀY (Tuyền 16/11/2026): ngày khác còn khách chờ thu
           — máy chủ đếm sẵn, bấm để nhảy sang ngày đó xử lý. */}
       {ngayKhac.length > 0 ? (
@@ -959,6 +954,7 @@ export default function QuayThuNgan({
             {quay !== "dich_vu" && l.drugs.length > 0 ? (
               <NhomThu
                 quay="thuoc"
+                huyIn
                 visitId={l.visit_id}
                 tieu_de="Thuốc đã kê"
                 hd={l.hoa_don?.thuoc}
@@ -1186,10 +1182,13 @@ export function NhomThu({
   cho,
   dangThu,
   dangTinhLai = false,
+  huyIn = false,
   onThu,
   onXacMinh,
   onDoi,
 }: {
+  /** Nút "In" đơn chưa thu + "Huỷ đơn" cạnh Tạo bill — phiếu thu tiền thuốc (03/12). */
+  huyIn?: boolean;
   /** Đơn vừa chỉnh, tổng đang nạp lại — che số cũ và khoá Tạo bill. */
   dangTinhLai?: boolean;
   /** Loại tiền của khối — gửi kèm lệnh hoàn tác để máy chủ gác quầy (01/10/2026). */
@@ -1315,6 +1314,19 @@ export function NhomThu({
         </div>
       ) : null}
 
+      {/* Tổng ngay dưới Giảm giá, thẳng cột tiền — thấy số sau giảm trước khi chọn hình thức trả. */}
+      <p className="mt-3 border-t border-line pt-3 text-right text-body font-semibold text-ink">
+        {giamGia?.params ? <span className="text-meta text-ink-muted">{tien(tongGoc)} − {tien(giamGia.tienGiam)} = </span> : null}
+        Tổng:{" "}
+        {dangTinhLai ? (
+          <span role="status" className="text-meta font-normal text-ink-muted">
+            đang tính lại…
+          </span>
+        ) : (
+          <span className="tabular-nums">{mienPhi ? "Miễn phí" : hd ? tien(tongSauGiam) : "—"}</span>
+        )}
+      </p>
+
       {/* Xuất hoá đơn về công ty (16/10/2026) — theo lượt thu */}
       {moGiam ? (
         <div className="mt-3 border-t border-line pt-3">
@@ -1332,30 +1344,15 @@ export function NhomThu({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
         <div>
-          <p className="text-body font-semibold text-ink">
-            {giamGia?.params ? (
-              <span className="text-meta text-ink-muted">
-                {tien(tongGoc)} − {tien(giamGia.tienGiam)} ={" "}
-              </span>
-            ) : null}
-            Tổng:{" "}
-            {dangTinhLai ? (
-              <span role="status" className="text-meta font-normal text-ink-muted">
-                đang tính lại…
-              </span>
-            ) : (
-              <span className="tabular-nums">{mienPhi ? "Miễn phí" : hd ? tien(tongSauGiam) : "—"}</span>
-            )}
-          </p>
           {hd && hd.van_de.length > 0 ? (
-            // KHÔNG cho bấm thu khi còn dòng chưa thu được (thiếu giá, giá mâu
-            // thuẫn, chưa xác định thuốc kho): máy chủ cũng từ chối y như vậy.
+            // Còn dòng chưa thu được (thiếu giá, chưa xác định thuốc kho) → máy chủ từ chối thu.
             <p className="text-meta text-warning">
               {hd.van_de.length} dòng chưa thu được — xem lý do từng dòng.
             </p>
           ) : null}
           {hd && !daThu ? <CauMoiDongKhoa dong={hd.dong} /> : null}
         </div>
+        {huyIn && visitId && !daThu && !cho ? <NutInHuyDonChoThu visitId={visitId} onDoi={onDoi} /> : null}
         {daThu || hd?.chi_doi_tac_thu ? (
           <span className="inline-flex min-h-10 items-center rounded-control border border-success bg-success-bg px-4 text-sm font-semibold text-success">
             {hd?.chi_doi_tac_thu ? "Không còn khoản thu" : "Đã thu"}

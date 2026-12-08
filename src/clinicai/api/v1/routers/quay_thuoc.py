@@ -20,7 +20,7 @@ from clinicai.services.payment_access_service import (
     authorize_payment,
 )
 from clinicai.services.quay_thuoc_service import QuayThuocService
-from clinicai.services.thuoc import go_dong_lech
+from clinicai.services.thuoc import go_dong_lech, lieu_quay
 
 router = APIRouter()
 
@@ -35,7 +35,8 @@ async def doc_don_ban(
     identity = await authorize_payment(
         pool, identity, visit_id=str(visit_id), kind="thuoc"
     )
-    return await QuayThuocService(pool).doc(visit_id=str(visit_id), identity=identity)
+    don = await QuayThuocService(pool).doc(visit_id=str(visit_id), identity=identity)
+    return await lieu_quay.gan_don_vi_lieu(pool, identity.clinic_id, don)
 
 
 class ChonBody(BaseModel):
@@ -72,6 +73,36 @@ async def doi_so_luong(
     return await QuayThuocService(pool).doi_so_luong(
         prescription_id=str(body.prescription_id),
         so_luong=body.so_luong,
+        identity=identity,
+    )
+
+
+class LieuNgayBody(BaseModel):
+    prescription_id: UUID
+    # Chữ như ô bàn khám gõ ("0,5"); trống = bỏ. Luật đọc số ở `chuan_hoa_dong` (422).
+    lieu_ngay: str | None = Field(default=None, max_length=20)
+    so_ngay: str | None = Field(default=None, max_length=10)
+
+
+class KetQuaLieuNgay(BaseModel):
+    ok: bool
+    prescription_id: str
+    so_luong: str | None = None
+
+
+@router.post("/quay-thuoc/lieu-ngay", response_model=KetQuaLieuNgay)
+async def sua_lieu_ngay_quay(
+    body: LieuNgayBody,
+    identity: StaffIdentity = Depends(get_current_identity),
+    pool: asyncpg.Pool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    """Quầy sửa liều 1 ngày × số ngày của dòng bác sĩ kê → số lượng máy tính."""
+    identity = await authorize_drug_line(pool, identity, str(body.prescription_id))
+    return await lieu_quay.sua_lieu_ngay(
+        QuayThuocService(pool),
+        prescription_id=str(body.prescription_id),
+        lieu_ngay=body.lieu_ngay,
+        so_ngay=body.so_ngay,
         identity=identity,
     )
 
