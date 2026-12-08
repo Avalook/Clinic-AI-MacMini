@@ -563,7 +563,7 @@ export interface MauThuoc {
   unit: string;
   /** null = chưa gắn thuốc kho. `ton_chu`/`con_hang`: tồn cơ sở, máy chủ soạn (26/11). */
   drug_catalog_id: string | null;
-  gia?: number | null; ton_chu?: string | null; con_hang?: boolean; het_ca_kho_quay?: boolean; co_o_kho_quay?: boolean; ten_kho?: string | null; quy_cach?: string | null;
+  gia?: number | null; ton_chu?: string | null; con_hang?: boolean; het_ca_kho_quay?: boolean; co_o_kho_quay?: boolean; ten_kho?: string | null; quy_cach?: string | null; don_vi_lieu?: string | null;
   /** Đơn vị bán của thuốc, gốc trước — máy chủ trả (31/10/2026). */
   cac_don_vi?: { don_vi: string; he_so: string; gia: number | null; goc: boolean }[];
   cach_dung_ct?: CachDungCT | null; // mặc định có cấu trúc của danh mục (PR E)
@@ -643,6 +643,7 @@ export interface DongThuoc {
   so_luong_ke_goc?: string | null;
   /** Cách dùng có cấu trúc (PR E) — có thì câu in do máy chủ sinh. */
   cach_dung_ct?: CachDungCT | null;
+  lieu_ngay?: string; so_ngay?: string; // liều 1 ngày + số ngày: đủ cả hai → MÁY CHỦ tính SL
 }
 
 /** Chọn một thuốc từ danh mục gợi ý → dòng đơn điền sẵn, bác sĩ sửa được. */
@@ -672,9 +673,8 @@ export function soLuongTuChu(s: string): number | null {
   return n > 0 ? n : null;
 }
 
-// Đơn thuốc ↔ bảng `prescription`. Bảng không có cột đường dùng / đơn vị
-// (IP-5): ghép vào `dosage_instructions` ("Uống — …") và `quantity` ("10 hộp"),
-// tách lại khi đọc. Chữ ghép giữ nguyên nghĩa cho nhà thuốc đọc.
+// Đơn thuốc ↔ bảng `prescription`. Không có cột đường dùng / đơn vị (IP-5): ghép vào
+// `dosage_instructions` ("Uống — …") và `quantity` ("10 hộp"), tách lại khi đọc.
 export interface DongDonMayChu {
   id: string;
   drug_catalog_id: string | null;
@@ -694,12 +694,12 @@ export interface DongDonMayChu {
   nguoi_ke?: string | null;
   nguoi_ke_la_bac_si?: boolean;
   cach_dung_ct?: CachDungCT | null;
+  lieu_ngay?: string | null; so_ngay?: number | null;
 }
 
-/** Ai kê đơn của lượt, theo ĐÚNG người ghi từng dòng (13/10/2026): bác sĩ chính
- *  điền dở, bác sĩ tư vấn điền tiếp → in cả hai tên. Người không phải bác sĩ
- *  (TKYK/ĐD nhập hộ) là "người nhập", không đứng tên kê. `nguoiKy` = bác sĩ ghi
- *  dòng MỚI NHẤT — chân ký khi in đơn riêng ở bàn tư vấn. */
+/** Ai kê đơn của lượt, theo ĐÚNG người ghi từng dòng: bác sĩ chính điền dở, bác sĩ
+ *  tư vấn điền tiếp → in cả hai tên. TKYK/ĐD nhập hộ là "người nhập", không đứng tên
+ *  kê. `nguoiKy` = bác sĩ ghi dòng MỚI NHẤT — chân ký khi in đơn ở bàn tư vấn. */
 export function nguoiKeDon(dong: DongDonMayChu[]): {
   bacSi: string[];
   nguoiNhap: string[];
@@ -731,11 +731,9 @@ export function dongTuDon(r: DongDonMayChu): DongThuoc {
     drug_catalog_id: r.drug_catalog_id,
     ten_thuoc: r.drug_name_raw ?? "",
     duong_dung: i > 0 ? cd.slice(0, i) : "",
-    // Không bắt đầu bằng số (vd lần tự lưu đầu khi mới chọn thuốc: "hộp") →
-    // cả chuỗi là ĐƠN VỊ. Bấm thật 23/09: nhét vào số lượng thì gõ "2" thành "hộp2".
+    // Không bắt đầu bằng số ("hộp") → cả chuỗi là ĐƠN VỊ (từng gõ "2" ra "hộp2").
     so_luong: m ? m[1] : "",
-    // Đơn cũ chưa ghi đơn vị → lấy ĐVT kê mặc định (đơn vị mẹ) của kho.
-    // Giữ nguyên đơn vị đã ghi, để lần tự lưu không biến "2 hộp" thành "2 viên".
+    // Đơn cũ chưa ghi đơn vị → ĐVT kê mặc định của kho; đã ghi thì giữ nguyên.
     don_vi: (m ? m[2] : sl) || (r.dvt_kho ?? ""),
     cach_dung: i > 0 ? cd.slice(i + NOI.length) : cd,
     luu_y: r.caution ?? "",
@@ -746,6 +744,7 @@ export function dongTuDon(r: DongDonMayChu): DongThuoc {
     so_luong_do_thu_ngan: r.so_luong_do_thu_ngan ?? false,
     so_luong_ke_goc: r.so_luong_ke_goc ?? null,
     cach_dung_ct: r.cach_dung_ct ?? null,
+    lieu_ngay: r.lieu_ngay ?? "", so_ngay: r.so_ngay != null ? String(r.so_ngay) : "",
   };
 }
 
@@ -802,6 +801,7 @@ export function donTuDong(d: DongThuoc) {
     quantity: ghepSoLuongDonVi(d.so_luong, d.don_vi),
     dosage: [d.duong_dung.trim(), d.cach_dung.trim()].filter(Boolean).join(NOI),
     caution: d.luu_y.trim(),
+    lieu_ngay: d.lieu_ngay?.trim() || null, so_ngay: d.so_ngay?.trim() || null,
   };
 }
 

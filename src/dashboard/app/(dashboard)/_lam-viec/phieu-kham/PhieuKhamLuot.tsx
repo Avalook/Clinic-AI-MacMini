@@ -339,9 +339,8 @@ export default function PhieuKhamLuot({
         };
       }
       if (keepalive) return { ok: true };
-      // Nạp lại để dòng mới có MÃ — lần lưu sau không tạo trùng. Chưa gõ thêm
-      // thì lấy nguyên bản máy chủ; đã gõ thêm thì chỉ gắn mã theo thứ tự dòng
-      // có tên (máy chủ trả theo thứ tự tạo), không đè chữ vừa gõ.
+      // Nạp lại để dòng mới có MÃ (lần sau không tạo trùng). Chưa gõ thêm: lấy bản máy
+      // chủ; đã gõ thêm: chỉ gắn mã theo thứ tự dòng có tên, không đè chữ vừa gõ.
       const moi = await napDon();
       if (!moi) return { ok: true };
       if (soLanSuaDon.current === lan) {
@@ -353,7 +352,8 @@ export default function PhieuKhamLuot({
         donRef.current.map((d) => {
           if (!d.ten_thuoc.trim()) return d;
           const may = moi[k++];
-          return d.id || !may ? d : { ...d, id: may.id };
+          // Đính chính đổi MÃ dòng, giữ chỗ (`thuoc/thu_tu_don`): cùng tên → nhận mã mới.
+          return !may || (d.id && may.ten_thuoc !== d.ten_thuoc) ? d : { ...d, id: may.id };
         }),
       );
       return { ok: true };
