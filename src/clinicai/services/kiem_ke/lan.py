@@ -103,13 +103,14 @@ async def mo_lan(
     return {**kq, "moi_mo": moi, "nhap_ngay_cu": nhap_ngay_cu}
 
 
-#: Lần chốt gần nhất theo GIỜ CHỐT của lần gốc (mọi loại, cả cùng ca), lấy bản chốt
-#: mới nhất của chuỗi bản sửa.
+#: Lần chốt gần nhất theo GIỜ CHỐT của lần gốc (mọi loại, cả cùng ca) — hoặc đúng
+#: lần `$4` ("★ Dùng lại số lần này") — lấy bản chốt mới nhất của chuỗi bản sửa.
 _NGUON_SQL = """
     WITH RECURSIVE goc AS (
         SELECT id FROM public.kiem_ke_ca
          WHERE clinic_id = $1::uuid AND location_id = $2::uuid AND id <> $3::uuid
            AND phieu_truoc_id IS NULL AND trang_thai = 'CHOT'
+           AND ($4::uuid IS NULL OR id = $4::uuid)
          ORDER BY chot_luc DESC LIMIT 1
     ), chuoi AS (
         SELECT id, 1 AS bac FROM goc
@@ -118,7 +119,7 @@ _NGUON_SQL = """
           JOIN public.kiem_ke_ca n ON n.phieu_truoc_id = c.id
          WHERE n.trang_thai = 'CHOT'
     )
-    SELECT k.id::text AS id, k.loai, k.chot_luc,
+    SELECT k.id::text AS id, k.loai, k.chot_luc, k.ngay,
            (SELECT count(*) FROM public.kiem_ke_ca_dong d
              WHERE d.kiem_ke_ca_id = k.id) AS so_dong
       FROM chuoi JOIN public.kiem_ke_ca k ON k.id = chuoi.id
@@ -127,21 +128,33 @@ _NGUON_SQL = """
 
 
 async def chep_lan_gan_nhat(
-    pool: asyncpg.Pool, *, identity: StaffIdentity, phieu_id: Any
+    pool: asyncpg.Pool,
+    *,
+    identity: StaffIdentity,
+    phieu_id: Any,
+    nguon_id: Any = None,
 ) -> dict[str, Any]:
     """ "Chép số lần kiểm gần nhất" vào lần đang nháp. Dòng đã gõ tay GIỮ NGUYÊN, và
     máy chủ nói rõ đã chép bao nhiêu / giữ bao nhiêu / từ lần nào (08/12: nút cũ
     chép im lặng nên nhân viên bấm 81 lần vì tưởng không chạy). Số chép mang giờ
-    chốt của lần nguồn — thuốc đi sau đó là phát sinh, không phải lệch."""
+    chốt của lần nguồn — thuốc đi sau đó là phát sinh, không phải lệch.
+
+    `nguon_id` = "★ Dùng lại số lần này": chép NGUYÊN lần ấy (cùng ngày, lần đang
+    nháp phải còn trống) để chốt lại thành ★ — tồn tính theo số lần ấy tại lúc đếm."""
     pid = _doc_uuid(phieu_id, "Mã phiếu")
+    nguon_chon = _doc_uuid(nguon_id, "Lần dùng lại") if nguon_id else None
     co_so = _co_so(identity)
     async with pool.acquire() as conn, conn.transaction():
         p = await _khoa_phieu_nhap(conn, identity, pid)
         if p["phieu_truoc_id"]:
             raise ConflictError("Bản sửa chỉ sửa số đếm gốc, không chép lần khác.")
-        nguon = await conn.fetchrow(_NGUON_SQL, identity.clinic_id, co_so, pid)
+        nguon = await conn.fetchrow(
+            _NGUON_SQL, identity.clinic_id, co_so, pid, nguon_chon
+        )
         if nguon is None:
             raise ConflictError("Chưa có lần kiểm kê nào đã chốt để chép số.")
+        if nguon_chon:
+            await _kiem_dung_lai(conn, p, nguon)
         ket = await conn.execute(
             "INSERT INTO public.kiem_ke_ca_dong (clinic_id, kiem_ke_ca_id,"
             " drug_catalog_id, don_vi, dem, dem_luc) SELECT d.clinic_id, $2::uuid,"
@@ -173,22 +186,50 @@ async def chep_lan_gan_nhat(
     }
 
 
+async def _kiem_dung_lai(
+    conn: asyncpg.Connection, p: asyncpg.Record, nguon: asyncpg.Record
+) -> None:
+    """Dùng lại số chỉ cho lần kiểm kê CÙNG NGÀY, vào lần nháp còn trống (chép đè
+    lên số đang gõ dở thì lẫn hai lần đếm)."""
+    if nguon["loai"] != "KIEM_KE" or nguon["ngay"] != p["ngay"]:
+        raise ConflictError("Chỉ dùng lại được số của lần kiểm kê trong hôm nay.")
+    if await conn.fetchval(
+        "SELECT 1 FROM public.kiem_ke_ca_dong WHERE kiem_ke_ca_id = $1::uuid LIMIT 1",
+        p["id"],
+    ):
+        raise ConflictError(
+            "Lần đang đếm đã có số — chốt lần đó, hoặc xoá hết số rồi dùng lại."
+        )
+
+
 class NhacKiemKe(BaseModel):
-    """Hợp đồng cửa `GET /pharmacy/kiem-ke-ca/nhac`."""
+    """Hợp đồng cửa `GET /pharmacy/kiem-ke-ca/nhac` — nhắc, KHÔNG chặn bán.
+    Cuối ngày = lần chốt muộn nhất trong ngày (★, `lan_cuoi_luc`); đầu ngày = ★ của
+    ngày gần nhất trước đó (`dau_ngay`, `dau_ngay_luc`) — máy tự lấy, không gắn tay."""
 
     ngay: str
     so_lan: int
     chua_kiem: bool
     lan_cuoi_luc: datetime | None
+    dau_ngay: date | None = None
+    dau_ngay_luc: datetime | None = None
 
 
 async def nhac_kiem_ke(
     pool: asyncpg.Pool, *, identity: StaffIdentity, ngay: Any = None
 ) -> dict[str, Any]:
-    """Nhắc (KHÔNG chặn bán): hôm nay đã có lần kiểm nào chốt chưa. Ngày rác → hôm
-    nay, không ném (đường đọc)."""
+    """Ngày rác → hôm nay, không ném (đường đọc)."""
     d = doc_ngay_xem(ngay) or hom_nay_vn()
     async with pool.acquire() as conn:
+        dau = await conn.fetchrow(
+            "SELECT ngay, chot_luc FROM public.kiem_ke_ca WHERE clinic_id = $1::uuid"
+            " AND location_id = $2::uuid AND phieu_truoc_id IS NULL"
+            " AND trang_thai = 'CHOT' AND loai IN ('KIEM_KE', 'CUOI') AND ngay < $3"
+            " ORDER BY ngay DESC, chot_luc DESC LIMIT 1",
+            identity.clinic_id,
+            _co_so(identity),
+            d,
+        )
         r = await conn.fetchrow(
             """
             SELECT count(*) AS so_lan, max(chot_luc) AS lan_cuoi_luc
@@ -208,6 +249,8 @@ async def nhac_kiem_ke(
         "so_lan": int(r["so_lan"]),
         "chua_kiem": int(r["so_lan"]) == 0,
         "lan_cuoi_luc": r["lan_cuoi_luc"],
+        "dau_ngay": dau["ngay"] if dau else None,
+        "dau_ngay_luc": dau["chot_luc"] if dau else None,
     }
 
 

@@ -1,35 +1,35 @@
 """Danh sách phiếu kiểm kê của màn, xếp thành LẦN (08/12/2026).
 
 Màn chỉ hiển thị: máy chủ tính sẵn phiếu thuộc lần nào (`goc_id`), lần thứ mấy trong
-ngày, nhãn "Đầu ngày" / "Cuối ngày", cách thêm bản sửa (`cach_sua`) và có hoàn tác
-điều chỉnh tồn được không (`co_the_hoan_tac`).
+ngày, lần nào là ★ cuối ngày (`la_cuoi_ngay` — lần chốt muộn nhất, Tuyền 08/12: đầu
+ngày = ★ hôm trước, không gắn tay), lần nào "★ Dùng lại số" được (`dung_lai_duoc`),
+cách thêm bản sửa (`cach_sua`) và hoàn tác được không (`co_the_hoan_tac`).
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import date
 from typing import Any
 
 import asyncpg
 
 from clinicai.api.identity import StaffIdentity
+from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.kiem_ke.lan import cach_sua
 from clinicai.services.kiem_ke_ca_service import bi_kiem_sau_chan
 
-
-def _nhan_dau_cuoi_ngay(thu: int, tong: int) -> str | None:
-    if tong == 1:
-        return "Đầu và cuối ngày"  # Q1: một lần thì vừa đầu vừa cuối
-    if thu == 1:
-        return "Đầu ngày"
-    return "Cuối ngày" if thu == tong else None
+CUOI_NGAY = "★ Cuối ngày"
 
 
-def xep_lan(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def xep_lan(
+    rows: list[dict[str, Any]], hom_nay: date | None = None
+) -> list[dict[str, Any]]:
     """Hàm thuần. Một LẦN = phiếu gốc KIEM_KE đã chốt; thứ tự trong ngày theo giờ chốt
     của gốc (bản sửa không đổi thứ tự). Phiếu cũ DAU / CUOI / DOT_XUAT và nháp: không
-    có số lần. `goc_id` gom bản sửa vào đúng lần của nó."""
+    có số lần. `goc_id` gom bản sửa vào đúng lần của nó. Lần chốt muộn nhất của ngày
+    là ★ cuối ngày; lần khác của `hom_nay` dùng lại số được (ngày cũ chỉ xem)."""
     theo_id = {r["id"]: r for r in rows}
     for r in rows:
         g = r
@@ -50,16 +50,25 @@ def xep_lan(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for lan in theo_ngay.values():
         lan.sort(key=lambda r: r["chot_luc"])
         for i, r in enumerate(lan, 1):
-            so[r["id"]] = (i, _nhan_dau_cuoi_ngay(i, len(lan)))
+            so[r["id"]] = (i, CUOI_NGAY if i == len(lan) else None)
     for r in rows:
         r["lan_thu"], r["nhan_lan"] = so.get(r["goc_id"], (None, None))
+        r["la_cuoi_ngay"] = r["nhan_lan"] == CUOI_NGAY
+        r["dung_lai_duoc"] = (
+            r["lan_thu"] is not None
+            and r["id"] == r["goc_id"]
+            and not r["la_cuoi_ngay"]
+            and hom_nay is not None
+            and r["ngay"] == hom_nay
+        )
     return rows
 
 
 async def danh_sach_lan(
     pool: asyncpg.Pool, *, identity: StaffIdentity, ngay: Any = None
 ) -> list[dict[str, Any]]:
-    rows = xep_lan(await kk.danh_sach(pool, identity=identity, ngay=ngay))
+    ds = await kk.danh_sach(pool, identity=identity, ngay=ngay)
+    rows = xep_lan(ds, hom_nay_vn())
     async with pool.acquire() as conn:
         for r in rows:
             cuoi = r["trang_thai"] == "CHOT" and r["phieu_sau_id"] is None
