@@ -10,8 +10,9 @@ Chạy mỗi phút trong worker su-kien, KHÔNG ở lượt nhân viên bấm G�
 chậm hay sập thì nhân viên không phải chờ. Sổ ``phieu_bao_loi_day_ra`` giữ đã
 đẩy tới đâu; lỗi thì vòng sau thử lại. Một chiều: sửa trên Notion không về hệ.
 
-Ảnh/video KHÔNG gửi đi — ảnh màn hình có thể có tên/SĐT khách; chỉ gửi số tệp
-và link mở phiếu trên hệ thống.
+Ảnh/video lên ô Tệp của trang Notion (Tuyền 09/12 tối) — do
+``bao_loi_tep_notion`` chạy trong worker day-tep (container gắn ổ tệp); vòng
+này không gửi ô đó. Telegram chỉ báo số tệp + link.
 
 Bật bằng biến môi trường, chỉ đặt ở ``.env.prod`` (staging không đặt ⇒ không
 đẩy gì — staging nạp lại bản sao prod mỗi đêm, không được dội lên Notion thật):

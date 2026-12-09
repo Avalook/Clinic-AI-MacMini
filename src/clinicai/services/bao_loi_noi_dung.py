@@ -52,16 +52,10 @@ def _ngay_notion(moc: Any) -> dict[str, str] | None:
     return {"start": gio_vn.isoformat(), "time_zone": str(CLINIC_TZ)}
 
 
-def _o_tep(p: dict[str, Any], link_goc: str) -> list[dict[str, Any]]:
-    """Ô "Hình ảnh / video": KHÔNG gửi tệp ra Notion (Tuyền chốt 09/12 — ảnh
-    lỗi có thể chụp dữ liệu khách), chỉ số tệp + link mở trên hệ thống."""
-    so = int(p.get("so_tep") or 0)
-    if not so:
-        return [{"type": "text", "text": {"content": "Không có"}}]
-    link = {"url": link_phieu(p, link_goc)}
-    chu = f"{so} ảnh/video — mở trên hệ thống"
-    return [{"type": "text", "text": {"content": chu, "link": link}}]
-
+#: Ô kiểu Tệp chứa chính ảnh/video (Tuyền 09/12 tối: "ảnh và video về ô luôn,
+#: không cần link"). CHỈ ``bao_loi_tep_notion`` (worker day-tep, có ổ tệp) ghi ô
+#: này — ``thuoc_tinh_notion`` không gửi nó, nên sửa trang không xoá tệp đã gắn.
+O_TEP = "Hình ảnh / video ghi lại lỗi"
 
 #: Nhãn trạng thái TRÊN NOTION — Tuyền đặt "Chưa sửa" cho phiếu mới (09/12).
 _TRANG_THAI_NOTION = {**TRANG_THAI, "moi": "Chưa sửa"}
@@ -83,7 +77,6 @@ def thuoc_tinh_notion(p: dict[str, Any], link_goc: str) -> dict[str, Any]:
             "rich_text": _chu_notion(p.get("anh_huong"))
         },
         "Mức độ ảnh hưởng": {"select": {"name": MUC_DO.get(p["muc_do"], p["muc_do"])}},
-        "Hình ảnh / video ghi lại lỗi": {"rich_text": _o_tep(p, link_goc)},
         "Người xử lý": {"rich_text": _chu_notion(p.get("nguoi_xu_ly"))},
         "Trạng thái xử lý": {"select": {"name": _TRANG_THAI_NOTION.get(tt, tt)}},
         "Xử lý xong lúc": {"date": _ngay_notion(xong)},
@@ -120,6 +113,7 @@ def tin_telegram(p: dict[str, Any], link_goc: str) -> str:
 
 __all__ = [
     "KHUON_NOTION",
+    "O_TEP",
     "link_phieu",
     "thuoc_tinh_notion",
     "tieu_de",
