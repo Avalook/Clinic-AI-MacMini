@@ -1,6 +1,7 @@
 """Sổ kho cộng theo HÀNG LÔ trong một khoảng — MỘT nơi trả lời "tồn đầu / nhập / xuất /
-… / tồn cuối" cho mọi báo cáo kho (luật 1): "Báo cáo kho" (`kho_thuoc_service.
-xuat_nhap_ton`) và "Báo cáo tổng hợp" (`thuoc/bao_cao_tong_hop.py`) cùng ghép CTE này.
+… / tồn cuối" cho mọi báo cáo kho (luật 1): "Báo cáo tổng hợp"
+(`thuoc/bao_cao_tong_hop.py`) và hàm đối chứng `kho_thuoc_service.xuat_nhap_ton`
+(chỉ test gọi) cùng ghép CTE này.
 
 Tham số SQL cố định: `$1` clinic_id · `$2` 00:00 VN ngày đầu · `$3` 00:00 VN ngày SAU
 ngày cuối · `$4` loại sổ VẬT LÝ (`kho_thuoc_service.LOAI_VAT_LY`). Tồn đầu / cuối của

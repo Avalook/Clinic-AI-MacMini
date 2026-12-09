@@ -36,7 +36,6 @@ from clinicai.services import (
     khach_khong_lay,
     kho_thuoc_service,
     kiem_ke_ca_service,
-    lech_kiem_ke_service,
     lo_thuoc_service,
     ma_vach_service,
     theo_doi_thuoc_service,
@@ -619,47 +618,6 @@ async def theo_doi_thuoc_xlsx(
     )
 
 
-@router.get("/pharmacy/xuat-nhap-ton")
-async def xuat_nhap_ton(
-    tu: str | None = None,
-    den: str | None = None,
-    identity: StaffIdentity = Depends(_DOC),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-) -> dict[str, Any]:
-    """Xuất – nhập – tồn theo khoảng ngày. Ngày rác → hôm nay (không 422/500)."""
-    kq: dict[str, Any] = jsonable_encoder(
-        await kho_thuoc_service.xuat_nhap_ton(pool, identity=identity, tu=tu, den=den)
-    )
-    return kq
-
-
-@router.get("/pharmacy/xuat-nhap-ton.xlsx")
-async def xuat_nhap_ton_xlsx(
-    tu: str | None = None,
-    den: str | None = None,
-    identity: StaffIdentity = Depends(_DOC),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-) -> Response:
-    """Download stock records using the same clinic permission and date scope."""
-    from clinicai.services.excel_export import XLSX_MEDIA_TYPE, xlsx_inventory
-
-    report = await kho_thuoc_service.xuat_nhap_ton(
-        pool, identity=identity, tu=tu, den=den
-    )
-    return Response(
-        content=xlsx_inventory(report),
-        media_type=XLSX_MEDIA_TYPE,
-        headers={
-            "Content-Disposition": (
-                f'attachment; filename="xuat-nhap-ton_'
-                f'{report["tu"]}_{report["den"]}.xlsx"'
-            ),
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
-
-
 @router.get("/pharmacy/phieu-kho")
 async def danh_sach_phieu(
     loai: str = "NHAP",
@@ -789,72 +747,6 @@ async def hoan_tac_kiem_kho(
         )
         await idem.save(pool, ket_qua, status_code=201)
     return ket_qua
-
-
-class SuaSoSauCungRequest(BaseModel):
-    nguon: str = Field(max_length=10)
-    dong_id: str = Field(max_length=64)
-    so_moi: Any = None
-    ly_do: str | None = Field(default=None, max_length=1000)
-
-
-@router.get("/pharmacy/lech-kiem-ke")
-async def lech_kiem_ke(
-    tu: str | None = None,
-    den: str | None = None,
-    identity: StaffIdentity = Depends(_DOC),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-) -> dict[str, Any]:
-    """Khối "Lệch kiểm kê" của Báo cáo kho (ngày rác → hôm nay, không ném)."""
-    kq: dict[str, Any] = jsonable_encoder(
-        await lech_kiem_ke_service.ds_lech(pool, identity=identity, tu=tu, den=den)
-    )
-    return kq
-
-
-@router.get("/pharmacy/lech-kiem-ke.xlsx")
-async def lech_kiem_ke_xlsx(
-    tu: str | None = None,
-    den: str | None = None,
-    identity: StaffIdentity = Depends(_DOC),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-) -> Response:
-    """Xuất Excel đúng khoảng ngày đang xem."""
-    from clinicai.services.excel_export import XLSX_MEDIA_TYPE, xlsx_lech_kiem_ke
-
-    report = await lech_kiem_ke_service.ds_lech(pool, identity=identity, tu=tu, den=den)
-    return Response(
-        content=xlsx_lech_kiem_ke(report),
-        media_type=XLSX_MEDIA_TYPE,
-        headers={
-            "Content-Disposition": (
-                f'attachment; filename="lech-kiem-ke_'
-                f'{report["tu"]}_{report["den"]}.xlsx"'
-            ),
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
-
-
-@router.post("/pharmacy/sua-so-kiem-ke")
-async def sua_so_kiem_ke(
-    body: SuaSoSauCungRequest,
-    identity: StaffIdentity = Depends(ckq.cua_thu_kho),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-) -> dict[str, Any]:
-    """Quản lý sửa số đếm sau cùng: sổ ghi thêm dòng, phiếu gốc giữ nguyên."""
-    kq: dict[str, Any] = jsonable_encoder(
-        await lech_kiem_ke_service.sua_so_sau_cung(
-            pool,
-            identity=identity,
-            nguon=body.nguon,
-            dong_id=body.dong_id,
-            so_moi=body.so_moi,
-            ly_do=body.ly_do,
-        )
-    )
-    return kq
 
 
 class DongChuyenKho(BaseModel):
