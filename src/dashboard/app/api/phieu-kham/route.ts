@@ -7,6 +7,7 @@
 //   GET /api/phieu-kham?visit_id=…               → kết quả CLS theo từng chỉ định
 //   GET /api/phieu-kham?visit_id=…&xem=phieu[&form_id=NT] → phiếu của lượt
 //   GET /api/phieu-kham?visit_id=…&xem=don-thuoc → đơn thuốc của lượt
+//   GET /api/phieu-kham?visit_id=…&xem=mau-don   → 4 mẫu đơn gợi ý (09/12/2026)
 //   GET /api/phieu-kham?visit_id=…&xem=lich-su[&chon=NT] → lịch sử sửa phiếu (P4A)
 //   GET /api/phieu-kham?visit_id=…&xem=hanh-trinh → dải mốc hành trình (lát 5)
 //   PUT /api/phieu-kham {thao_tac: "luu-phieu", visit_id, form_id, thay_doi}  (chỉ ô vừa đổi — lát 2)
@@ -75,6 +76,8 @@ export async function GET(request: Request) {
         ? "dau-phieu"
         : xem === "don-thuoc"
           ? "don-thuoc"
+          : xem === "mau-don"
+            ? "mau-don-goi-y"
           : xem === "hanh-trinh"
             ? "hanh-trinh"
             : "ket-qua-chi-dinh";
