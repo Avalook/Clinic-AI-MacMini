@@ -6,7 +6,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from clinicai.services.bao_loi_day_ra import GuiRaError, _che_khoa, cau_hinh_day_ra
-from clinicai.services.bao_loi_noi_dung import thuoc_tinh_notion, tieu_de, tin_telegram
+from clinicai.services.bao_loi_noi_dung import (
+    O_TEP,
+    thuoc_tinh_notion,
+    tieu_de,
+    tin_telegram,
+)
 
 GOC = "https://dr4women.io.vn"
 
@@ -41,9 +46,6 @@ def test_notion_du_cot_va_dung_nhan_tieng_viet() -> None:
     assert t["Trạng thái xử lý"] == {"select": {"name": "Chưa sửa"}}
     assert t["Mức độ ảnh hưởng"] == {"select": {"name": "Không làm tiếp được"}}
     assert t["Người báo lỗi"]["rich_text"][0]["text"]["content"] == "Người thử"
-    tep = t["Hình ảnh / video ghi lại lỗi"]["rich_text"][0]["text"]
-    assert tep["content"] == "1 ảnh/video — mở trên hệ thống"
-    assert tep["link"]["url"].endswith("phieu=" + _p()["id"])
     assert t["Bạn đang làm việc gì?"] == {"rich_text": []}, "ô trống → mảng rỗng"
     assert t["Xử lý xong lúc"] == {"date": None}
     # 17:15 UTC = 00:15 giờ VN hôm sau; ghi giờ VN + múi, Notion hiện đúng giờ VN.
@@ -55,11 +57,11 @@ def test_notion_du_cot_va_dung_nhan_tieng_viet() -> None:
         assert bo not in t, f"cột {bo} Tuyền đã xoá trên Notion — gửi thì Notion 400"
 
 
-def test_notion_khong_co_tep() -> None:
-    t = thuoc_tinh_notion(_p(so_tep=0), GOC)
-    assert t["Hình ảnh / video ghi lại lỗi"]["rich_text"][0]["text"] == {
-        "content": "Không có"
-    }
+def test_sua_trang_khong_dung_o_tep() -> None:
+    """Ô tệp chỉ do vòng tải tệp (day-tep) ghi. Vòng su-kien mà gửi ô này (dù
+    rỗng) là mỗi lần đổi trạng thái lại XOÁ ảnh đã gắn trên Notion."""
+    assert O_TEP not in thuoc_tinh_notion(_p(), GOC)
+    assert O_TEP not in thuoc_tinh_notion(_p(so_tep=0), GOC)
 
 
 def test_notion_xu_ly_xong_luc_chi_khi_da_sua() -> None:
