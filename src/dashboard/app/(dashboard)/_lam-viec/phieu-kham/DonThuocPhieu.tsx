@@ -29,6 +29,7 @@ import ODonVi from "../../ODonVi";
 import ChipHetKhoQuay from "./ChipHetKhoQuay";
 import { useTinhCachDung } from "./useTinhCachDung";
 import KyKinh, { type Kinh, type Moc } from "./KyKinh";
+import MauDonGoiY from "./MauDonGoiY";
 import { dongKetQua, type CachDungCT } from "@/lib/cach-dung";
 import {
   dongTuMau,
@@ -131,6 +132,10 @@ export default function DonThuocPhieu({
 
   return (
     <div className="space-y-3">
+      {/* Mẫu đơn (09/12): chỉ màn kê đơn của lượt — quầy thu không truyền visitId. */}
+      {!chiDoc && visitId ? (
+        <MauDonGoiY visitId={visitId} dong={dong} mauThuoc={mauThuoc} onDoi={onDoi} />
+      ) : null}
       {!chiDoc ? (
         <div className="space-y-2">
           <div className="flex flex-wrap gap-2">

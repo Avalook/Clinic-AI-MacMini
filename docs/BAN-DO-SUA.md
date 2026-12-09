@@ -342,6 +342,16 @@ Lỗi 409 cần lý do đính chính (dòng đã thu / bán / giao): proxy `lib/
 Test: `T/services/test_don_thuoc_ban_tu_van_1310_db.py`, `T/services/test_hanh_trinh_tu_van_db.py`,
 `T/unit/test_hanh_trinh_moc.py`, FT `don-thuoc-ban-tu-van-boundary.test.mts`, `npm run test:phieu-kham`.
 
+**Mẫu đơn gợi ý ở khối Đơn thuốc (09/12/2026)** — nút "Mẫu đơn (N)" đầu khối Đơn thuốc
+(bàn khám, bàn tư vấn, điền đơn; quầy thu KHÔNG có): tối đa 4 mẫu = đơn gần nhất của khách
++ 3 bộ thuốc hay kê nhất phòng khám trong 90 ngày (bộ trùng đơn gần nhất bị bỏ, thuốc chưa
+có lô ở cơ sở lượt bị bỏ). "Dùng mẫu này" THÊM thuốc vào đơn (thuốc đã có giữ nguyên), lưu
+qua đường lưu đơn sẵn có. UI `D/_lam-viec/phieu-kham/MauDonGoiY.tsx` (gắn trong
+`DonThuocPhieu.tsx`), ghép dòng `lib/mau-don.ts` `dongThemTuMau` → `/api/phieu-kham?xem=mau-don`
+→ `GET /phieu-kham/luot/{visit}/mau-don-goi-y` → `S/thuoc/mau_don_goi_y.py` (`mau_don_goi_y`,
+hàm thuần `dung_mau`; số ngày / số mẫu = `SO_NGAY_PHO_BIEN`, `SO_MAU_PHO_BIEN`). Test:
+`T/services/test_mau_don_goi_y_db.py`, `lib/mau-don.test.mts` (`npm run test:phieu-kham`).
+
 **Liên thông đơn thuốc quốc gia (TT 26/2025, QĐ 808 — 24/11/2026, TẮT mặc định)** — không
 màn nào. Đơn của lượt đã đóng → hàng chờ `dtqg_gui` (mig `20261124020000`) → worker `su-kien`
 gửi. Code `S/don_thuoc_quoc_gia/` (`cau_hinh` công tắc `DTQG_BAT` · `anh_xa` đơn → gói ·
