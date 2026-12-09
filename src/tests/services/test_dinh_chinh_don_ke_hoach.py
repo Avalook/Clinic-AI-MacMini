@@ -50,6 +50,15 @@ def test_ke_hoach_bo_dong(muc: int, viec: str) -> None:
     assert getattr(kh, viec) and kh.can_dinh_chinh == (viec == "bo")
 
 
+def test_bo_dong_tao_trong_dinh_chinh_thi_go_khong_xoa() -> None:
+    # Trigger `prescription_dinh_chinh_guard` cấm DELETE dòng có
+    # created_in_correction_id dù mức dấu vết = 0. Xoá thẳng = CheckViolation → 500
+    # (local 09/12: bấm mẫu đơn thay cả đơn). Phải gỡ (cần lý do đính chính).
+    cu = {**_cu("r", 0), "tu_dinh_chinh": True}
+    kh = lap_ke_hoach([cu], [])
+    assert not kh.xoa and kh.bo == [cu] and kh.can_dinh_chinh
+
+
 @pytest.mark.parametrize(
     ("them", "doi"),
     [

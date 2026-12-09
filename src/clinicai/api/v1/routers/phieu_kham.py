@@ -17,7 +17,7 @@ nên không hỏi quyền phiếu.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import asyncpg
@@ -33,6 +33,7 @@ from clinicai.services.phieu_kham_service import (
     PhieuKhamService,
     kiem_quyen_core,
 )
+from clinicai.services.thuoc import mau_don_goi_y as md
 from clinicai.services.thuoc.cach_dung import CachDung
 
 router = APIRouter()
@@ -224,6 +225,44 @@ async def don_thuoc(
             visit_id=str(visit_id), identity=identity
         )
     }
+
+
+class DongMauDon(BaseModel):
+    drug_catalog_id: str
+    drug_name_raw: str | None
+    quantity: str | None
+    dosage_instructions: str | None
+    caution: str | None
+    cach_dung_ct: dict[str, Any] | None
+    dvt_kho: str | None
+
+
+class MauDon(BaseModel):
+    ma: str
+    loai: Literal["gan_nhat", "pho_bien"]
+    tieu_de: str
+    ngay: str | None
+    so_lan: int | None
+    so_dong_bo: int
+    dong: list[DongMauDon]
+
+
+class MauDonGoiY(BaseModel):
+    so_ngay: int
+    mau: list[MauDon]
+
+
+@router.get("/phieu-kham/luot/{visit_id}/mau-don-goi-y", response_model=MauDonGoiY)
+async def doc_mau_don_goi_y(
+    visit_id: UUID,
+    identity: StaffIdentity = Depends(get_current_identity),
+    pool: asyncpg.Pool = Depends(get_db_pool),
+    kiem_quyen: KiemQuyen = Depends(lay_kiem_quyen),
+) -> dict[str, Any]:
+    """Bốn mẫu đơn ở khối Đơn thuốc: đơn gần nhất của khách + 3 đơn hay dùng."""
+    return await md.mau_don_goi_y(
+        pool, visit_id=str(visit_id), identity=identity, kiem_quyen=kiem_quyen
+    )
 
 
 @router.put("/phieu-kham/luot/{visit_id}/don-thuoc")

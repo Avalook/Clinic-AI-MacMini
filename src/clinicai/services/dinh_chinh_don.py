@@ -62,6 +62,7 @@ MAX_CAUTION_LENGTH = 2000
 
 MUC_A, MUC_B, MUC_C = 0, 1, 2
 NHAN_MUC = {
+    MUC_A: "dòng thêm trong lần đính chính trước",  # chỉ gặp khi `tu_dinh_chinh`
     MUC_B: "nhà thuốc đã chọn lô",
     MUC_C: "đã thu tiền / bán / giao / chốt",
 }
@@ -243,14 +244,14 @@ def ghep_dong(
 
 
 def lap_ke_hoach(cu: list[dict[str, Any]], moi: list[dict[str, Any]]) -> KeHoach:
-    """Quyết từng dòng theo mức dấu vết. `cu`: dòng hiện hành kèm `muc`."""
+    """Quyết từng dòng theo `muc`; dòng `tu_dinh_chinh` DB cấm DELETE → luôn gỡ."""
     ghep, them = ghep_dong(cu, moi)
     kh = KeHoach(them=them)
     for r in cu:
         m = ghep[str(r["id"])]
         muc = int(r["muc"])
         if m is None:
-            (kh.xoa.append(r) if muc == MUC_A else kh.bo.append(r))
+            (kh.xoa if muc == MUC_A and not r.get("tu_dinh_chinh") else kh.bo).append(r)
             continue
         doi_thuoc = _doi_thuoc(r, m)
         doi_hd = _doi_huong_dan(r, m)
@@ -337,8 +338,7 @@ async def chuan_bi_don_da_ky(
     hien_hanh = {str(row["id"]) for row in cu}
     moi = _validated_prescription_items(prescriptions, hien_hanh)
     kh = lap_ke_hoach(cu, moi)
-    # Hồ sơ đã ký không được DELETE dòng mức A. Bỏ dòng luôn đi qua correction;
-    # sửa tại chỗ mức A/B vẫn giữ đúng semantics 4a/4b và được snapshot đầy đủ.
+    # Hồ sơ đã ký cấm DELETE: bỏ dòng luôn qua correction; sửa tại chỗ A/B như 4a/4b.
     kh.bo.extend(kh.xoa)
     kh.xoa = []
     can_correction = bool(kh.thay or kh.bo or kh.them)
@@ -612,7 +612,7 @@ async def luu_don_chua_ky(
             """
             SELECT r.id, r.drug_catalog_id, r.drug_name_raw, r.quantity,
                    r.dosage_instructions, r.caution, r.cach_dung_ct,
-                   -- DB tính mức dấu vết, kể cả đã cấp, chốt hoặc khách từ chối.
+                   r.created_in_correction_id IS NOT NULL AS tu_dinh_chinh,
                    greatest(public.prescription_muc_dau_vet(r.id, r.clinic_id),
                             CASE WHEN r.dispensed_qty > 0 OR r.closed_at IS NOT NULL
                                    OR r.refusal_reason IS NOT NULL
