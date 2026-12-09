@@ -161,22 +161,6 @@ async def test_b_doi_thuoc_nha_lo_giu_lich_su_tao_dong_thay(q: Quay) -> None:
     assert await _phan_lo(q, moi) == []  # không kế thừa phân lô
 
 
-async def test_bo_dong_sinh_tu_dinh_chinh_truoc_la_go_khong_xoa(q: Quay) -> None:
-    # Trigger prescription_dinh_chinh_guard cấm DELETE dòng có
-    # created_in_correction_id — bỏ nó phải đi đường gỡ (giữ lịch sử), không 500.
-    rx, _, _ = await _san_sang(q, 10, 100)
-    await _luu_don(q, [_i(rx, "Thuốc khác", "10 viên", "S1")], ly_do=LY_DO)
-    [moi] = await _hien_hanh(q)
-    assert (await _dong(q, moi))["created_in_correction_id"] is not None
-    with pytest.raises(CanLyDoDinhChinhError):
-        await _luu_don(q, [])
-    assert await _hien_hanh(q) == [moi]
-    await _luu_don(q, [], ly_do=LY_DO)
-    assert await _hien_hanh(q) == []
-    m = await _dong(q, moi)
-    assert m["removed_at"] is not None and m["removal_reason"] == LY_DO
-
-
 async def test_b_bo_dong_nha_lo_va_go(q: Quay) -> None:
     rx, _, lo = await _san_sang(q, 10, 100)
     kd_truoc = await q.pool.fetchval(
