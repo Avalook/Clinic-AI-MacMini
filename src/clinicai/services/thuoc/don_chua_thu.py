@@ -29,23 +29,19 @@ DA_THU = (
     "đã thu thay cho đơn chưa thu."
 )
 
-_CACH_DUNG_SQL = """
-SELECT id::text AS id, dosage_instructions AS cach_dung, caution AS luu_y
-  FROM public.prescription
- WHERE clinic_id = $1::uuid AND visit_id = $2::uuid AND removed_at IS NULL
-"""
 
-
-def dong_in(d: DongHoaDon, cd: dict[str, Any] | None) -> dict[str, Any]:
-    """Một dòng bản in. Thuần. Dòng khoá: giá / thành tiền None (không in tiền)."""
+def dong_in(d: DongHoaDon) -> dict[str, Any]:
+    """Một dòng bản in (bảng A4: tên · đơn giá · số lượng · thành tiền — không in
+    cách dùng / lưu ý, Tuyền 09/12/2026). Thuần. Dòng khoá: giá / thành tiền None."""
+    khoa = d.ly_do_khoa is not None
+    gia = None if khoa or d.don_gia is None else int(d.don_gia)
+    thanh_tien = None if khoa or d.thanh_tien is None else int(d.thanh_tien)
     return {
         "ten": d.ten,
         "so_luong": float(d.so_luong),
         "don_vi": d.don_vi,
-        "don_gia": int(d.don_gia) if d.don_gia is not None else None,
-        "thanh_tien": int(d.thanh_tien) if d.thanh_tien is not None else None,
-        "cach_dung": (cd or {}).get("cach_dung"),
-        "luu_y": (cd or {}).get("luu_y"),
+        "don_gia": gia,
+        "thanh_tien": thanh_tien,
         "ly_do_khoa": d.ly_do_khoa,
     }
 
@@ -63,7 +59,6 @@ async def don_chua_thu(
             raise ConflictError(DA_THU)
         k = await conn.fetchrow(_KHACH_SQL, cid, [visit_id])
         hd = await tinh_hoa_don(conn, clinic_id=cid, visit_id=visit_id, kind="thuoc")
-        cd = {r["id"]: dict(r) for r in await conn.fetch(_CACH_DUNG_SQL, cid, visit_id)}
     dong = sorted([*hd.dong, *hd.dong_khoa], key=lambda d: d.ly_do_khoa is not None)
     return {
         "visit_id": visit_id,
@@ -76,7 +71,7 @@ async def don_chua_thu(
         "so_booking": k["so_booking"] if k else None,
         "so_tiep_don": k["so_tiep_don"] if k else None,
         "bac_si": k["bac_si"] if k else None,
-        "dong": [dong_in(d, cd.get(d.source_id)) for d in dong],
+        "dong": [dong_in(d) for d in dong],
         "tong": hd.tong,
         "chua_thu": True,
     }

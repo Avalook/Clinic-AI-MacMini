@@ -308,8 +308,6 @@ class DongDonChuaThu(BaseModel):
     don_vi: str | None
     don_gia: int | None
     thanh_tien: int | None
-    cach_dung: str | None
-    luu_y: str | None
     ly_do_khoa: str | None
 
 
