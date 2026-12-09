@@ -32,8 +32,8 @@ import asyncpg
 import httpx
 import structlog
 
-from clinicai.core.clock import CLINIC_TZ, iso
-from clinicai.services.bao_loi_luat import MUC_DO, TRANG_THAI
+from clinicai.core.clock import CLINIC_TZ
+from clinicai.services.bao_loi_noi_dung import thuoc_tinh_notion, tin_telegram
 
 logger = structlog.get_logger()
 
@@ -43,9 +43,6 @@ NHIP_GIAY = 60
 LO_MOI_VONG = 20
 NOTION_API = "https://api.notion.com/v1"
 NOTION_VERSION = "2025-09-03"
-#: Notion: một khúc rich_text ≤ 2000 ký tự, ≤ 100 khúc một ô.
-_KHUC = 2000
-_TIN_TOI_DA = 4000  # Telegram trần 4096 ký tự
 
 
 @dataclass(frozen=True)
@@ -67,10 +64,14 @@ class CauHinh:
 
 
 def cau_hinh_day_ra(env: dict[str, str] | None = None) -> CauHinh:
+    """Chỉ ``APP_ENV=production`` mới đẩy: staging nạp bản sao prod (cả sổ đẩy
+    lẫn ``notion_page_id`` thật) — lỡ có khoá ở staging cũng không được sửa
+    trang Notion của prod hay báo Telegram thật."""
     e = os.environ if env is None else env
+    prod = (e.get("APP_ENV") or "").strip().lower() == "production"
 
     def lay(ten: str) -> str | None:
-        return (e.get(ten) or "").strip() or None
+        return ((e.get(ten) or "").strip() or None) if prod else None
 
     topic = lay("TELEGRAM_BAO_LOI_THREAD_ID")
     return CauHinh(
@@ -83,94 +84,6 @@ def cau_hinh_day_ra(env: dict[str, str] | None = None) -> CauHinh:
     )
 
 
-# ── Luật thuần: phiếu → nội dung gửi đi ─────────────────────────────────────
-
-
-def _gio_ngay_vn(moc: Any) -> str:
-    if not isinstance(moc, datetime):
-        return ""
-    return moc.astimezone(CLINIC_TZ).strftime("%H:%M %d/%m/%Y")
-
-
-def _chu_notion(chu: Any) -> list[dict[str, Any]]:
-    """Chữ → mảng rich_text của Notion, cắt khúc ≤ 2000 ký tự. Trống → []."""
-    s = str(chu or "").strip()
-    return [
-        {"type": "text", "text": {"content": s[i : i + _KHUC]}}
-        for i in range(0, min(len(s), _KHUC * 100), _KHUC)
-    ]
-
-
-def tieu_de(p: dict[str, Any]) -> str:
-    """Tên dòng trên Notion: câu "khó ở bước" rút gọn — đọc lướt cột là hiểu."""
-    dong = " ".join(str(p.get("kho_o_buoc") or "").split())
-    return dong if len(dong) <= 90 else dong[:89] + "…"
-
-
-def link_phieu(p: dict[str, Any], link_goc: str) -> str:
-    return f"{link_goc}/ops?tab=bao-loi&phieu={p['id']}"
-
-
-def thuoc_tinh_notion(p: dict[str, Any], link_goc: str) -> dict[str, Any]:
-    """Phiếu (dòng đọc từ ``_DOC``) → ``properties`` của trang Notion. Tên cột
-    khớp đúng bảng đã tạo 09/12 — đổi tên cột trên Notion thì sửa ở đây."""
-    tt = p.get("trang_thai") or "moi"
-    xu_ly_luc = iso(p.get("xu_ly_luc"))
-    return {
-        "Name": {"title": _chu_notion(tieu_de(p))},
-        "Trạng thái": {"select": {"name": TRANG_THAI.get(tt, tt)}},
-        "Mức độ": {"select": {"name": MUC_DO.get(p["muc_do"], p["muc_do"])}},
-        "Người báo": {"rich_text": _chu_notion(p.get("ho_ten"))},
-        "Vai trò": {"rich_text": _chu_notion(p.get("vai_tro"))},
-        "Tài khoản gửi": {"rich_text": _chu_notion(p.get("tai_khoan"))},
-        "Gửi lúc": {"date": {"start": iso(p.get("gui_luc"))}},
-        "Đang làm": {"rich_text": _chu_notion(p.get("dang_lam"))},
-        "Khó ở bước": {"rich_text": _chu_notion(p.get("kho_o_buoc"))},
-        "Ảnh hưởng": {"rich_text": _chu_notion(p.get("anh_huong"))},
-        "Màn hình": {"rich_text": _chu_notion(p.get("man_hinh"))},
-        "Trình duyệt": {"rich_text": _chu_notion(p.get("trinh_duyet"))},
-        "Cỡ màn": {"rich_text": _chu_notion(p.get("co_man"))},
-        "Số tệp": {"number": int(p.get("so_tep") or 0)},
-        "Ghi chú xử lý": {"rich_text": _chu_notion(p.get("ghi_chu_xu_ly"))},
-        "Người xử lý": {"rich_text": _chu_notion(p.get("nguoi_xu_ly"))},
-        "Xử lý lúc": {"date": {"start": xu_ly_luc} if xu_ly_luc else None},
-        "Mở trên hệ thống": {"url": link_phieu(p, link_goc)},
-        "Mã phiếu": {"rich_text": _chu_notion(p["id"])},
-    }
-
-
-def tin_telegram(p: dict[str, Any], link_goc: str) -> str:
-    """Tin báo phiếu mới — chữ thường (không parse_mode: chữ nhân viên gõ có thể
-    chứa ký tự làm hỏng Markdown/HTML của Telegram)."""
-    muc = MUC_DO.get(p["muc_do"], p["muc_do"])
-    dong = [
-        f"🐞 Báo lỗi mới — {muc}",
-        " · ".join(
-            (
-                p.get("ho_ten") or "",
-                p.get("vai_tro") or "",
-                _gio_ngay_vn(p.get("gui_luc")),
-            )
-        ),
-    ]
-    if p.get("man_hinh"):
-        dong.append(f"Màn: {p['man_hinh']}")
-    for nhan, o in (
-        ("Đang làm", "dang_lam"),
-        ("Khó ở bước", "kho_o_buoc"),
-        ("Ảnh hưởng", "anh_huong"),
-    ):
-        if p.get(o):
-            dong.append(f"{nhan}: {p[o]}")
-    if p.get("so_tep_chon"):
-        dong.append(f"Kèm {p['so_tep_chon']} ảnh/video (xem trên hệ thống)")
-    cuoi = link_phieu(p, link_goc)
-    than = "\n".join(dong)
-    if len(than) + len(cuoi) + 1 > _TIN_TOI_DA:
-        than = than[: _TIN_TOI_DA - len(cuoi) - 2] + "…"
-    return f"{than}\n{cuoi}"
-
-
 # ── Đọc / ghi sổ ───────────────────────────────────────────────────────────
 
 #: ``dau`` = dấu nội dung Notion cần có (dòng xử lý mới nhất + số tệp đã lên).
@@ -181,8 +94,8 @@ SELECT p.id::text AS id, p.clinic_id::text AS clinic_id, p.gui_luc, p.ho_ten,
        p.trinh_duyet, p.co_man, p.so_tep_chon, s.full_name AS tai_khoan,
        x.trang_thai, x.ghi_chu AS ghi_chu_xu_ly, x.luc AS xu_ly_luc,
        sx.full_name AS nguoi_xu_ly, t.so AS so_tep,
-       d.telegram_luc, d.notion_page_id,
-       coalesce(x.id::text, 'moi') || '|' || t.so AS dau
+       d.telegram_luc, d.notion_page_id, k.dau,
+       (d.notion_page_id IS NULL OR d.notion_dau IS DISTINCT FROM k.dau) AS can_notion
   FROM public.phieu_bao_loi p
   LEFT JOIN public.staff s ON s.id = p.gui_boi_staff_id
   LEFT JOIN public.phieu_bao_loi_day_ra d ON d.phieu_id = p.id
@@ -195,9 +108,9 @@ SELECT p.id::text AS id, p.clinic_id::text AS clinic_id, p.gui_luc, p.ho_ten,
   CROSS JOIN LATERAL (
         SELECT count(*)::int AS so FROM public.phieu_bao_loi_tep
          WHERE clinic_id = p.clinic_id AND phieu_id = p.id) t
+  CROSS JOIN LATERAL (SELECT coalesce(x.id::text, 'moi') || '|' || t.so AS dau) k
  WHERE ($1::bool AND d.telegram_luc IS NULL)  -- chưa có dòng sổ ⇒ cũng NULL
-    OR ($2::bool AND (d.notion_page_id IS NULL
-         OR d.notion_dau IS DISTINCT FROM coalesce(x.id::text, 'moi') || '|' || t.so))
+    OR ($2::bool AND (d.notion_page_id IS NULL OR d.notion_dau IS DISTINCT FROM k.dau))
  ORDER BY p.gui_luc, p.id
  LIMIT $3
 """
@@ -222,6 +135,42 @@ async def _ghi_so_day(pool: asyncpg.Pool, p: dict[str, Any], **cot: Any) -> None
 
 # ── Gửi đi (tách riêng để test thay được) ──────────────────────────────────
 
+#: Mã HTTP nghĩa là CẢ KÊNH đang hỏng (sai khoá, bảng chưa chia sẻ, bị chặn tốc
+#: độ, máy chủ sập; 0 = không tới được mạng) → dừng kênh cho hết vòng. Mã khác
+#: (400 vì nội dung một phiếu…) chỉ là lỗi của phiếu đó → ghi lỗi, sang phiếu kế.
+_MA_CA_KENH = {0, 401, 403, 404, 409, 429}
+
+
+class GuiRaError(Exception):
+    def __init__(self, kenh: str, ma: int, chu: str) -> None:
+        super().__init__(f"{kenh} {ma}: {chu}"[:500])
+        self.ca_kenh = ma in _MA_CA_KENH or ma >= 500
+
+
+def _che_khoa(chu: str, ch: CauHinh) -> str:
+    """Che khoá trước khi ghi sổ / log — phòng thông điệp lỗi có kèm URL."""
+    for khoa in (ch.tg_token, ch.notion_key):
+        if khoa:
+            chu = chu.replace(khoa, "***")
+    return chu
+
+
+async def _goi_api_ngoai(
+    c: httpx.AsyncClient, ch: CauHinh, kenh: str, method: str, url: str, **kw: Any
+) -> dict[str, Any]:
+    """Một lượt gọi; lỗi mạng / mã ≠ 200 / thân không phải JSON → ``GuiRaError``
+    (đã che khoá)."""
+    try:
+        r = await c.request(method, url, **kw)
+        if r.status_code != 200:
+            raise GuiRaError(kenh, r.status_code, _che_khoa(r.text[:200], ch))
+        than: dict[str, Any] = r.json()
+    except httpx.HTTPError as e:
+        raise GuiRaError(kenh, 0, _che_khoa(f"{type(e).__name__} {e}", ch)) from None
+    except ValueError:
+        raise GuiRaError(kenh, 502, "thân trả về không phải JSON") from None
+    return than
+
 
 async def gui_telegram(c: httpx.AsyncClient, ch: CauHinh, chu: str) -> None:
     body: dict[str, Any] = {
@@ -231,38 +180,55 @@ async def gui_telegram(c: httpx.AsyncClient, ch: CauHinh, chu: str) -> None:
     }
     if ch.tg_topic is not None:
         body["message_thread_id"] = ch.tg_topic
-    r = await c.post(
-        f"https://api.telegram.org/bot{ch.tg_token}/sendMessage", json=body
+    url = f"https://api.telegram.org/bot{ch.tg_token}/sendMessage"
+    await _goi_api_ngoai(c, ch, "telegram", "POST", url, json=body)
+
+
+def _dau_notion(ch: CauHinh) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {ch.notion_key}",
+        "Notion-Version": NOTION_VERSION,
+    }
+
+
+async def tim_trang_notion(
+    c: httpx.AsyncClient, ch: CauHinh, phieu_id: str
+) -> str | None:
+    """Trang đã có của phiếu (theo cột "Mã phiếu"). Gọi TRƯỚC khi tạo: lần trước
+    có thể đã tạo xong trên Notion mà chưa kịp ghi sổ — đừng tạo trang thứ hai."""
+    than = await _goi_api_ngoai(
+        c,
+        ch,
+        "notion",
+        "POST",
+        f"{NOTION_API}/data_sources/{ch.notion_nguon}/query",
+        headers=_dau_notion(ch),
+        json={
+            "filter": {"property": "Mã phiếu", "rich_text": {"equals": phieu_id}},
+            "page_size": 1,
+        },
     )
-    if r.status_code != 200:
-        # Không in token: chỉ mã + mô tả Telegram trả về.
-        raise RuntimeError(f"telegram {r.status_code}: {r.text[:200]}")
+    kq = than.get("results") or []
+    return str(kq[0]["id"]) if kq else None
 
 
 async def ghi_notion(
     c: httpx.AsyncClient, ch: CauHinh, page_id: str | None, props: dict[str, Any]
 ) -> str:
     """Tạo trang (``page_id`` rỗng) hoặc cập nhật trang. Trả id trang."""
-    dau = {
-        "Authorization": f"Bearer {ch.notion_key}",
-        "Notion-Version": NOTION_VERSION,
-    }
     if page_id:
-        r = await c.patch(
-            f"{NOTION_API}/pages/{page_id}", headers=dau, json={"properties": props}
-        )
+        url, method = f"{NOTION_API}/pages/{page_id}", "PATCH"
+        body: dict[str, Any] = {"properties": props}
     else:
-        r = await c.post(
-            f"{NOTION_API}/pages",
-            headers=dau,
-            json={
-                "parent": {"type": "data_source_id", "data_source_id": ch.notion_nguon},
-                "properties": props,
-            },
-        )
-    if r.status_code != 200:
-        raise RuntimeError(f"notion {r.status_code}: {r.text[:200]}")
-    return str(r.json()["id"])
+        url, method = f"{NOTION_API}/pages", "POST"
+        body = {
+            "parent": {"type": "data_source_id", "data_source_id": ch.notion_nguon},
+            "properties": props,
+        }
+    than = await _goi_api_ngoai(
+        c, ch, "notion", method, url, headers=_dau_notion(ch), json=body
+    )
+    return str(than["id"])
 
 
 # ── Một vòng ───────────────────────────────────────────────────────────────
@@ -271,61 +237,87 @@ async def ghi_notion(
 async def day_ra_mot_vong(
     pool: asyncpg.Pool, ch: CauHinh | None = None
 ) -> dict[str, int]:
-    """Đẩy tối đa ``LO_MOI_VONG`` phiếu. KHÔNG ném — lỗi ghi vào ``loi_cuoi``,
-    vòng sau thử lại. Một kênh lỗi thì dừng kênh đó cho hết vòng (sai khoá / bảng
-    chưa chia sẻ thì đừng gọi 20 lần một phút)."""
+    """Đẩy tối đa ``LO_MOI_VONG`` phiếu. KHÔNG ném — lỗi ghi vào sổ (đã che
+    khoá), vòng sau thử lại. Lỗi CẢ KÊNH (sai khoá, bảng chưa chia sẻ…) thì dừng
+    kênh đó cho hết vòng; lỗi của MỘT phiếu thì sang phiếu kế.
+
+    Khoá advisory: hai tiến trình su-kien chồng nhau (lúc deploy) không cùng đẩy
+    một phiếu — tránh báo đôi và trang Notion mồ côi."""
     ch = ch or cau_hinh_day_ra()
     dem = {"telegram": 0, "notion": 0, "loi": 0}
     if not (ch.notion or ch.telegram):
         return dem
     try:
-        rows = await pool.fetch(_DOC, ch.telegram, ch.notion, LO_MOI_VONG)
-    except Exception:
-        logger.exception("bao_loi_day_ra_doc_loi")
-        return dem
-    tg_hong = notion_hong = False
-    async with httpx.AsyncClient(timeout=10.0) as c:
-        for r in rows:
-            p = dict(r)
+        async with pool.acquire() as khoa:
+            if not await khoa.fetchval("SELECT pg_try_advisory_lock($1)", _KHOA):
+                return dem
             try:
-                if ch.telegram and not tg_hong and p["telegram_luc"] is None:
-                    try:
-                        await gui_telegram(c, ch, tin_telegram(p, ch.link_goc))
-                        await _ghi_so_day(pool, p, telegram_luc=datetime.now(CLINIC_TZ))
-                        dem["telegram"] += 1
-                    except (httpx.HTTPError, RuntimeError) as e:
-                        tg_hong = True
-                        dem["loi"] += 1
-                        await _ghi_so_day(pool, p, loi_cuoi=str(e)[:500])
-                        logger.warning("bao_loi_day_telegram_loi", loi=str(e)[:200])
-                if ch.notion and not notion_hong:
-                    try:
-                        trang = await ghi_notion(
-                            c,
-                            ch,
-                            p["notion_page_id"],
-                            thuoc_tinh_notion(p, ch.link_goc),
-                        )
-                        await _ghi_so_day(
-                            pool,
-                            p,
-                            notion_page_id=trang,
-                            notion_dau=p["dau"],
-                            notion_luc=datetime.now(CLINIC_TZ),
-                            loi_cuoi=None,
-                        )
-                        dem["notion"] += 1
-                    except (httpx.HTTPError, RuntimeError, KeyError, ValueError) as e:
-                        notion_hong = True
-                        dem["loi"] += 1
-                        await _ghi_so_day(pool, p, loi_cuoi=str(e)[:500])
-                        logger.warning("bao_loi_day_notion_loi", loi=str(e)[:200])
-            except Exception:
-                logger.exception("bao_loi_day_ra_loi", phieu_id=p["id"])
-                dem["loi"] += 1
+                await _mot_lo(pool, ch, dem)
+            finally:
+                await khoa.execute("SELECT pg_advisory_unlock($1)", _KHOA)
+    except Exception:
+        logger.exception("bao_loi_day_ra_loi")
     if any(dem.values()):
         logger.info("bao_loi_day_ra", **dem)
     return dem
+
+
+#: Số khoá advisory riêng của vòng đẩy này (chọn tay, không trùng chỗ khác).
+_KHOA = 20261209300000
+
+
+async def _mot_lo(pool: asyncpg.Pool, ch: CauHinh, dem: dict[str, int]) -> None:
+    rows = await pool.fetch(_DOC, ch.telegram, ch.notion, LO_MOI_VONG)
+    hong: set[str] = set()
+    async with httpx.AsyncClient(timeout=10.0) as c:
+        for r in rows:
+            p = dict(r)
+            if ch.telegram and "telegram" not in hong and p["telegram_luc"] is None:
+                viec = _day_telegram(c, ch, p)
+                await _mot_kenh(pool, p, "telegram", viec, dem, hong)
+            if ch.notion and "notion" not in hong and p["can_notion"]:
+                await _mot_kenh(pool, p, "notion", _day_notion(c, ch, p), dem, hong)
+
+
+async def _mot_kenh(
+    pool: asyncpg.Pool,
+    p: dict[str, Any],
+    kenh: str,
+    viec: Any,
+    dem: dict[str, int],
+    hong: set[str],
+) -> None:
+    """Chạy việc đẩy một kênh của một phiếu; ghi kết quả / lỗi vào sổ."""
+    try:
+        cot: dict[str, Any] = await viec
+    except GuiRaError as e:
+        dem["loi"] += 1
+        if e.ca_kenh:
+            hong.add(kenh)
+        await _ghi_so_day(pool, p, **{f"{kenh}_loi": str(e)})
+        logger.warning("bao_loi_day_ra_kenh_loi", kenh=kenh, loi=str(e)[:200])
+        return
+    await _ghi_so_day(pool, p, **cot, **{f"{kenh}_loi": None})
+    dem[kenh] += 1
+
+
+async def _day_telegram(
+    c: httpx.AsyncClient, ch: CauHinh, p: dict[str, Any]
+) -> dict[str, Any]:
+    await gui_telegram(c, ch, tin_telegram(p, ch.link_goc))
+    return {"telegram_luc": datetime.now(CLINIC_TZ)}
+
+
+async def _day_notion(
+    c: httpx.AsyncClient, ch: CauHinh, p: dict[str, Any]
+) -> dict[str, Any]:
+    trang = p["notion_page_id"] or await tim_trang_notion(c, ch, p["id"])
+    trang = await ghi_notion(c, ch, trang, thuoc_tinh_notion(p, ch.link_goc))
+    return {
+        "notion_page_id": trang,
+        "notion_dau": p["dau"],
+        "notion_luc": datetime.now(CLINIC_TZ),
+    }
 
 
 __all__ = [
@@ -333,8 +325,9 @@ __all__ = [
     "NHIP_GIAY",
     "CauHinh",
     "cau_hinh_day_ra",
+    "GuiRaError",
     "day_ra_mot_vong",
-    "thuoc_tinh_notion",
-    "tieu_de",
-    "tin_telegram",
+    "ghi_notion",
+    "gui_telegram",
+    "tim_trang_notion",
 ]

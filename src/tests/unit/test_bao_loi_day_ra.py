@@ -5,12 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from clinicai.services.bao_loi_day_ra import (
-    cau_hinh_day_ra,
-    thuoc_tinh_notion,
-    tieu_de,
-    tin_telegram,
-)
+from clinicai.services.bao_loi_day_ra import GuiRaError, _che_khoa, cau_hinh_day_ra
+from clinicai.services.bao_loi_noi_dung import thuoc_tinh_notion, tieu_de, tin_telegram
 
 GOC = "https://dr4women.io.vn"
 
@@ -87,22 +83,46 @@ def test_tin_telegram_dai_van_giu_link() -> None:
     assert tin.endswith(_p()["id"])
 
 
+DU = {
+    "APP_ENV": "production",
+    "NOTION_API_KEY": "k",
+    "BAO_LOI_NOTION_DATA_SOURCE_ID": "ds",
+    "TELEGRAM_BOT_TOKEN": "t",
+    "TELEGRAM_BAO_LOI_CHAT_ID": "-1003672911684",
+    "TELEGRAM_BAO_LOI_THREAD_ID": "5657",
+}
+
+
 def test_cau_hinh_thieu_thi_tat_va_rac_khong_nem() -> None:
-    ch = cau_hinh_day_ra({})
+    ch = cau_hinh_day_ra({"APP_ENV": "production"})
     assert not ch.notion and not ch.telegram
-    ch = cau_hinh_day_ra(
-        {
-            "NOTION_API_KEY": "k",
-            "BAO_LOI_NOTION_DATA_SOURCE_ID": "ds",
-            "TELEGRAM_BOT_TOKEN": "t",
-            "TELEGRAM_BAO_LOI_CHAT_ID": "-1003672911684",
-            "TELEGRAM_BAO_LOI_THREAD_ID": "chữ rác",
-            "BAO_LOI_LINK_GOC": "https://staging.x/",
-        }
-    )
-    assert ch.notion and ch.telegram
-    assert ch.tg_topic is None
-    assert ch.link_goc == "https://staging.x"
-    assert cau_hinh_day_ra({"TELEGRAM_BAO_LOI_THREAD_ID": "5657"}).tg_topic == 5657
+    ch = cau_hinh_day_ra({**DU, "BAO_LOI_LINK_GOC": "https://x/"})
+    assert ch.notion and ch.telegram and ch.tg_topic == 5657
+    assert ch.link_goc == "https://x"
+    assert cau_hinh_day_ra({**DU, "TELEGRAM_BAO_LOI_THREAD_ID": "rác"}).tg_topic is None
     # Chỉ có khoá Notion chung (đang dùng cho việc khác) thì KHÔNG bật đẩy.
-    assert not cau_hinh_day_ra({"NOTION_API_KEY": "k"}).notion
+    chung = {"APP_ENV": "production", "NOTION_API_KEY": "k"}
+    assert not cau_hinh_day_ra(chung).notion
+
+
+def test_staging_co_khoa_van_khong_day() -> None:
+    """Staging nạp bản sao prod (cả notion_page_id thật) — lỡ có khoá cũng tắt."""
+    for env in ("staging", "dev", "", "Production-copy"):
+        ch = cau_hinh_day_ra({**DU, "APP_ENV": env})
+        assert not ch.notion and not ch.telegram, env
+    assert cau_hinh_day_ra({**DU, "APP_ENV": " Production "}).notion
+
+
+def test_loi_ca_kenh_hay_loi_mot_phieu() -> None:
+    for ma in (0, 401, 403, 404, 429, 500, 503):
+        assert GuiRaError("notion", ma, "x").ca_kenh, ma
+    for ma in (400, 413, 422):
+        assert not GuiRaError("notion", ma, "x").ca_kenh, ma
+    assert len(str(GuiRaError("notion", 400, "x" * 2000))) <= 500
+
+
+def test_che_khoa_trong_loi() -> None:
+    ch = cau_hinh_day_ra({**DU, "TELEGRAM_BOT_TOKEN": "123:BI-MAT"})
+    url = "https://api.telegram.org/bot123:BI-MAT/sendMessage"
+    chu = _che_khoa(f"ConnectError {url}", ch)
+    assert "BI-MAT" not in chu and "***" in chu

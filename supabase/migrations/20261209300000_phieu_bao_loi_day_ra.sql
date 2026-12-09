@@ -19,11 +19,15 @@ CREATE TABLE IF NOT EXISTS public.phieu_bao_loi_day_ra (
     -- tệp). Khác dấu hiện tại → cần cập nhật trang.
     notion_dau      text,
     notion_luc      timestamptz,
-    loi_cuoi        text,
+    -- Lỗi lần gửi gần nhất của từng kênh (đã che khoá); gửi được thì xoá.
+    telegram_loi    text,
+    notion_loi      text,
     CONSTRAINT phieu_bao_loi_day_ra_phieu_fkey
         FOREIGN KEY (phieu_id, clinic_id)
         REFERENCES public.phieu_bao_loi (id, clinic_id) ON DELETE RESTRICT,
-    CONSTRAINT phieu_bao_loi_day_ra_loi_vua CHECK (coalesce(length(loi_cuoi), 0) <= 500)
+    CONSTRAINT phieu_bao_loi_day_ra_loi_vua CHECK (
+        coalesce(length(telegram_loi), 0) <= 500
+        AND coalesce(length(notion_loi), 0) <= 500)
 );
 CREATE INDEX IF NOT EXISTS ix_phieu_bao_loi_day_ra_clinic
     ON public.phieu_bao_loi_day_ra (clinic_id, phieu_id);
