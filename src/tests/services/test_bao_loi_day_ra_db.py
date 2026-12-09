@@ -98,7 +98,7 @@ async def test_phieu_moi_bao_mot_lan_va_cap_nhat_khi_doi_trang_thai(
     assert len(gia.tin_cua(pid)) == 1
     tao = gia.cua(pid)
     assert len(tao) == 1 and tao[0][0] is None, "lần đầu: TẠO trang"
-    assert tao[0][1]["Trạng thái"] == {"select": {"name": "Mới"}}
+    assert tao[0][1]["Trạng thái xử lý"] == {"select": {"name": "Chưa sửa"}}
     so = await _so(pool, pid)
     assert so is not None and so["telegram_luc"] is not None
     trang = so["notion_page_id"]
@@ -111,9 +111,33 @@ async def test_phieu_moi_bao_mot_lan_va_cap_nhat_khi_doi_trang_thai(
     await day_ra_mot_vong(pool, CH)
     sau = gia.cua(pid)
     assert len(sau) == 2 and sau[1][0] == trang, "đổi trạng thái → SỬA đúng trang cũ"
-    assert sau[1][1]["Trạng thái"] == {"select": {"name": "Đã sửa"}}
-    assert sau[1][1]["Ghi chú xử lý"]["rich_text"][0]["text"]["content"] == "xong"
+    assert sau[1][1]["Trạng thái xử lý"] == {"select": {"name": "Đã sửa"}}
+    assert sau[1][1]["Xử lý xong lúc"]["date"]["time_zone"] == "Asia/Ho_Chi_Minh"
     assert len(gia.tin_cua(pid)) == 1, "đổi trạng thái không báo Telegram lại"
+
+
+async def test_trang_ghi_bang_khuon_cot_cu_duoc_ghi_lai_mot_lan(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Đổi khuôn cột Notion (09/12: tên cột theo form, giờ VN) ⇒ trang đã ghi
+    bằng khuôn cũ phải được SỬA lại một lần, không tạo trang mới."""
+    gia = Gia(monkeypatch)
+    pid = await _phieu(pool)
+    await day_ra_mot_vong(pool, CH)
+    trang = gia.cua(pid)[0]
+    await pool.execute(  # đúng dấu prod đang lưu trước khi có số khuôn ("moi|2")
+        "UPDATE phieu_bao_loi_day_ra"
+        " SET notion_dau = regexp_replace(notion_dau, '^k[0-9]+[|]', '')"
+        " WHERE phieu_id = $1::uuid",
+        pid,
+    )
+    so = await _so(pool, pid)
+    assert so is not None and not so["notion_dau"].startswith("k")
+    await day_ra_mot_vong(pool, CH)
+    await day_ra_mot_vong(pool, CH)
+    lan = gia.cua(pid)
+    assert len(lan) == 2 and lan[1][0] == "trang-1", "sửa đúng trang cũ, đúng một lần"
+    assert trang[0] is None and len(gia.tin_cua(pid)) == 1, "không báo Telegram lại"
 
 
 async def test_kenh_sap_thi_ghi_loi_tung_kenh_va_vong_sau_day_lai(

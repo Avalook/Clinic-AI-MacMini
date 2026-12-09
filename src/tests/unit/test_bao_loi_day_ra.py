@@ -37,29 +37,50 @@ def _p(**kw: Any) -> dict[str, Any]:
 
 def test_notion_du_cot_va_dung_nhan_tieng_viet() -> None:
     t = thuoc_tinh_notion(_p(), GOC)
-    assert t["Trạng thái"] == {"select": {"name": "Mới"}}
-    assert t["Mức độ"] == {"select": {"name": "Không làm tiếp được"}}
-    assert t["Người báo"]["rich_text"][0]["text"]["content"] == "Người thử"
-    assert t["Số tệp"] == {"number": 1}
-    assert t["Đang làm"] == {"rich_text": []}, "ô trống → mảng rỗng, không 'None'"
-    assert t["Xử lý lúc"] == {"date": None}
-    assert t["Gửi lúc"]["date"]["start"].startswith("2026-12-08T17:15")
+    # Tên cột = nhãn ô trên form báo lỗi (Tuyền 09/12); phiếu mới = "Chưa sửa".
+    assert t["Trạng thái xử lý"] == {"select": {"name": "Chưa sửa"}}
+    assert t["Mức độ ảnh hưởng"] == {"select": {"name": "Không làm tiếp được"}}
+    assert t["Người báo lỗi"]["rich_text"][0]["text"]["content"] == "Người thử"
+    tep = t["Hình ảnh / video ghi lại lỗi"]["rich_text"][0]["text"]
+    assert tep["content"] == "1 ảnh/video — mở trên hệ thống"
+    assert tep["link"]["url"].endswith("phieu=" + _p()["id"])
+    assert t["Bạn đang làm việc gì?"] == {"rich_text": []}, "ô trống → mảng rỗng"
+    assert t["Xử lý xong lúc"] == {"date": None}
+    # 17:15 UTC = 00:15 giờ VN hôm sau; ghi giờ VN + múi, Notion hiện đúng giờ VN.
+    assert t["Gửi lúc"] == {
+        "date": {"start": "2026-12-09T00:15:00", "time_zone": "Asia/Ho_Chi_Minh"}
+    }
     assert t["Mở trên hệ thống"]["url"].endswith("/ops?tab=bao-loi&phieu=" + _p()["id"])
+    for bo in ("Tài khoản gửi", "Trình duyệt", "Cỡ màn", "Ghi chú xử lý"):
+        assert bo not in t, f"cột {bo} Tuyền đã xoá trên Notion — gửi thì Notion 400"
 
 
-def test_notion_trang_thai_da_xu_ly() -> None:
+def test_notion_khong_co_tep() -> None:
+    t = thuoc_tinh_notion(_p(so_tep=0), GOC)
+    assert t["Hình ảnh / video ghi lại lỗi"]["rich_text"][0]["text"] == {
+        "content": "Không có"
+    }
+
+
+def test_notion_xu_ly_xong_luc_chi_khi_da_sua() -> None:
     luc = datetime(2026, 12, 9, 3, 0, tzinfo=UTC)
     t = thuoc_tinh_notion(
-        _p(trang_thai="da_sua", ghi_chu_xu_ly="ok", xu_ly_luc=luc, nguoi_xu_ly="QL"),
+        _p(trang_thai="da_sua", xu_ly_luc=luc, nguoi_xu_ly="QL"),
         GOC,
     )
-    assert t["Trạng thái"] == {"select": {"name": "Đã sửa"}}
-    assert t["Xử lý lúc"]["date"]["start"].startswith("2026-12-09T03:00")
+    assert t["Trạng thái xử lý"] == {"select": {"name": "Đã sửa"}}
+    assert t["Xử lý xong lúc"] == {
+        "date": {"start": "2026-12-09T10:00:00", "time_zone": "Asia/Ho_Chi_Minh"}
+    }
+    assert t["Người xử lý"]["rich_text"][0]["text"]["content"] == "QL"
+    for tt in ("dang_sua", "bo_qua"):
+        t = thuoc_tinh_notion(_p(trang_thai=tt, xu_ly_luc=luc), GOC)
+        assert t["Xử lý xong lúc"] == {"date": None}, f"{tt} chưa xong → trống"
 
 
 def test_chu_dai_cat_khuc_2000() -> None:
     t = thuoc_tinh_notion(_p(kho_o_buoc="a" * 4500), GOC)
-    khuc = t["Khó ở bước"]["rich_text"]
+    khuc = t["Bạn gặp khó khăn ở bước nào?"]["rich_text"]
     assert [len(k["text"]["content"]) for k in khuc] == [2000, 2000, 500]
 
 
