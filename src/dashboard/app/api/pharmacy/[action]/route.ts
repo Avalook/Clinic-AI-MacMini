@@ -58,7 +58,6 @@ const ACTIONS: Record<string, string> = {
   "hoan-tac-giao-vat-tu": "/api/v1/pharmacy/hoan-tac-giao-vat-tu",
   "huy-cho-gan-lo": "/api/v1/pharmacy/huy-cho-gan-lo",
   "hoan-tac-kiem-kho": "/api/v1/pharmacy/hoan-tac-kiem-kho",
-  "sua-so-kiem-ke": "/api/v1/pharmacy/sua-so-kiem-ke",
   "tach-kho-quay": "/api/v1/pharmacy/tach-kho-quay",
   // 09/10: bán theo đơn khám cũ — nối / gỡ nối đơn gốc của lượt Bán lẻ.
   "ban-le-theo-don": "/api/v1/pharmacy/ban-le/theo-don",
@@ -87,18 +86,8 @@ const DOC: Record<string, (q: URLSearchParams) => string | null> = {
   "tim-theo-doi": (q) =>
     `/api/v1/pharmacy/theo-doi-thuoc/tim?${new URLSearchParams({ q: q.get("q") ?? "" })}`,
   "theo-doi-thuoc": (q) => `/api/v1/pharmacy/theo-doi-thuoc?${locTheoDoi(q, ["trang"])}`,
-  "xuat-nhap-ton": (q) =>
-    `/api/v1/pharmacy/xuat-nhap-ton?${new URLSearchParams({
-      tu: q.get("tu") ?? "",
-      den: q.get("den") ?? "",
-    })}`,
   "bao-cao-tong-hop": (q) =>
     `/api/v1/pharmacy/bao-cao-tong-hop?${new URLSearchParams({
-      tu: q.get("tu") ?? "",
-      den: q.get("den") ?? "",
-    })}`,
-  "lech-kiem-ke": (q) =>
-    `/api/v1/pharmacy/lech-kiem-ke?${new URLSearchParams({
       tu: q.get("tu") ?? "",
       den: q.get("den") ?? "",
     })}`,
@@ -172,15 +161,9 @@ export async function GET(
   } = await caller.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
   const { action } = await params;
-  if (action === "xuat-nhap-ton-xlsx" || action === "lech-kiem-ke-xlsx" || action === "theo-doi-thuoc-xlsx") {
+  if (action === "theo-doi-thuoc-xlsx") {
     const query = new URL(request.url).searchParams;
-    const khoang = new URLSearchParams({ tu: query.get("tu") ?? "", den: query.get("den") ?? "" });
-    const tep =
-      action === "theo-doi-thuoc-xlsx"
-        ? `/api/v1/pharmacy/theo-doi-thuoc.xlsx?${locTheoDoi(query)}`
-        : action === "lech-kiem-ke-xlsx"
-          ? `/api/v1/pharmacy/lech-kiem-ke.xlsx?${khoang}`
-          : `/api/v1/pharmacy/xuat-nhap-ton.xlsx?${khoang}`;
+    const tep = `/api/v1/pharmacy/theo-doi-thuoc.xlsx?${locTheoDoi(query)}`;
     const headers = await getCallerAuthHeaders();
     const base = process.env.CLINIC_API_URL;
     if (!headers || !base) return NextResponse.json({ error: "Chưa đăng nhập hoặc thiếu CLINIC_API_URL" }, { status: 401 });

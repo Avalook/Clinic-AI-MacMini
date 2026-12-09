@@ -5,7 +5,8 @@
 * **Tổng** : Đầu · Nhập · Xuất (bán) · Cuối — cộng KHO + QUẦY của cùng một lô; chuyển
   nội bộ triệt tiêu nên không hiện.
 
-Cùng nguồn với "Báo cáo kho" (XNT): sổ `inventory_txn` loại VẬT LÝ, tồn đầu / cuối tính
+Cùng nguồn với `kho_thuoc_service.xuat_nhap_ton` (đối chứng trong test):
+sổ `inventory_txn` loại VẬT LÝ, tồn đầu / cuối tính
 NGƯỢC từ tồn hiện tại, khoảng ngày đọc bằng `khoang_xnt` (rác → hôm nay, không ném).
 Số ròng: "Xuất quầy" = chuyển ra quầy − quầy trả về kho; "Xuất bán" = giao − hoàn
 tác giao.

@@ -70,7 +70,6 @@ const KHO_MOCK = {
   "./PhieuNhap": rong,
   "./PhieuKhachTra": (p: { ghiDuoc: boolean }) => React.createElement("p", {}, `khach-tra:${p.ghiDuoc}`),
   "./TheoDoiThuoc": rong,
-  "./XuatNhapTon": rong,
   "./ThuocDaXoa": rong,
   "./BaoCaoTongHop": () => React.createElement("p", {}, "bao-cao-tong-hop"),
 };

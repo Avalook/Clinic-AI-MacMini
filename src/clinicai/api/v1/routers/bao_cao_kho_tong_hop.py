@@ -1,6 +1,6 @@
 """Kho thuốc → nút "Báo cáo tổng hợp": ba bảng Kho / Quầy / Tổng theo lô (08/12/2026).
 Router mỏng: luật ở `services/thuoc/bao_cao_tong_hop.py`. Gắn vào router `pharmacy`
-(cùng tiền tố, cùng cửa đọc với "Báo cáo kho")."""
+(cùng tiền tố, cùng cửa đọc `_DOC` với các báo cáo kho khác)."""
 
 from __future__ import annotations
 

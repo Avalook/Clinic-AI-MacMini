@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -11,13 +11,18 @@ const proxy = doc("app/api/pharmacy/[action]/route.ts");
 const guiKho = doc("app/(dashboard)/pharmacy/inventory/gui-kho.ts");
 
 test("proxy và gui-kho khai đủ lệnh ghi mới", () => {
-  for (const a of ["huy-cho-gan-lo", "hoan-tac-kiem-kho", "sua-so-kiem-ke"]) {
+  for (const a of ["huy-cho-gan-lo", "hoan-tac-kiem-kho"]) {
     assert.match(proxy, new RegExp(`"${a}": "/api/v1/pharmacy/${a}"`));
     assert.match(guiKho, new RegExp(`"${a}"`));
   }
   assert.match(proxy, /"hoan-tac-giao": "\/api\/v1\/pharmacy\/hoan-tac-giao"/);
-  assert.match(proxy, /"lech-kiem-ke":/);
-  assert.match(proxy, /lech-kiem-ke-xlsx/);
+});
+
+test("09/12: Báo cáo kho xoá hẳn — không còn proxy XNT / lệch kiểm kê / sửa số", () => {
+  for (const a of ["xuat-nhap-ton", "lech-kiem-ke", "sua-so-kiem-ke"]) {
+    assert.doesNotMatch(proxy, new RegExp(a));
+    assert.doesNotMatch(guiKho, new RegExp(a));
+  }
 });
 
 test("NutHoanTac: số phải trả do máy chủ tính, không nhận tổng phiếu từ màn", () => {
@@ -45,10 +50,8 @@ test("Quầy → Kho bắt lý do trên màn; nút bật tách lấy trạng th�
   assert.match(ck, /setTachVuaDoi/);
 });
 
-test("Báo cáo kho có khối Lệch kiểm kê; nút Sửa số do máy chủ quyết", () => {
-  const bc = doc("app/(dashboard)/pharmacy/inventory/XuatNhapTon.tsx");
-  assert.match(bc, /<LechKiemKe tu=\{k\.tu\} den=\{k\.den\} \/>/);
-  const lech = doc("app/(dashboard)/pharmacy/inventory/LechKiemKe.tsx");
-  assert.match(lech, /d\.thao_tac\.sua/);
-  assert.match(lech, /Xuất Excel lệch/);
+test("09/12: màn Báo cáo kho và khối Lệch kiểm kê đã xoá", () => {
+  for (const f of ["XuatNhapTon.tsx", "LechKiemKe.tsx"]) {
+    assert.equal(existsSync(join(process.cwd(), "app/(dashboard)/pharmacy/inventory", f)), false, f);
+  }
 });

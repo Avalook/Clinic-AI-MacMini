@@ -16,7 +16,7 @@
     "_doc_khoa": 2,
     "_doi_chieu": 2,
     "_don_vi": 2,
-    "_dong": 19,
+    "_dong": 18,
     "_f": 2,
     "_ghi": 2,
     "_ghi_dong": 2,
@@ -155,7 +155,6 @@
     "tim_khach": 4,
     "tra_ma": 2,
     "tu_choi": 4,
-    "xem_truoc": 2,
-    "xuat_nhap_ton": 2
+    "xem_truoc": 2
   }
 }

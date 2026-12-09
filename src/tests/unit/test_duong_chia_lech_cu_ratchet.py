@@ -4,10 +4,9 @@ Từ 02/12/2026 kiểm ca đếm theo lô ghi lệch thẳng vào đúng lô. `a
 lô nhập gần nhất, thiếu → lô gần hết hạn) chỉ còn sống cho:
   1. `kiem_ke_ca_service.dieu_chinh_theo_kiem_ke` — phiếu cũ / bản sửa theo thuốc;
   2. `kiem_ca_theo_lo.ap_lech_dong` — dòng không có số lô (phiếu cũ);
-  3. `kiem_ca_theo_lo.ap_lech_dong` — phần "đã giao chưa gắn lô" (không thuộc lô nào);
-  4. `lech_kiem_ke_service.sua_so_sau_cung` — chỉ dòng KHÔNG đếm theo lô (dòng theo
-     lô bị chặn 409).
-Thêm chỗ gọi thứ năm ⇒ test đỏ. Bớt được ⇒ hạ `MOC`.
+  3. `kiem_ca_theo_lo.ap_lech_dong` — phần "đã giao chưa gắn lô" (không thuộc lô nào).
+(09/12: `lech_kiem_ke_service.sua_so_sau_cung` xoá cùng tab Báo cáo kho → mốc 4 → 3.)
+Thêm chỗ gọi thứ tư ⇒ test đỏ. Bớt được ⇒ hạ `MOC`.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from pathlib import Path
 
 _SRC = Path(__file__).resolve().parents[2] / "clinicai"
 
-MOC = 4
+MOC = 3
 
 
 def test_cho_goi_ap_lech_chia_chi_duoc_giam() -> None:

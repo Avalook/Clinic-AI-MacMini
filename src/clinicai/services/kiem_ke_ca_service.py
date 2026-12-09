@@ -1416,8 +1416,8 @@ async def hoan_tac_dieu_chinh(
     pool: asyncpg.Pool, *, identity: StaffIdentity, phieu_id: Any
 ) -> dict[str, Any]:
     """Hoàn tác điều chỉnh: mỗi dòng ADJUST của phiếu có một dòng ADJUST ngược (sổ
-    chỉ-thêm). Nếu phần cộng đã bán mất thì không trừ lại được → 409 nói rõ. Quản lý
-    đã sửa số sau cùng thì sửa tiếp ở Báo cáo kho, không hoàn tác ở đây."""
+    chỉ-thêm). Nếu phần cộng đã bán mất thì không trừ lại được → 409 nói rõ. Phiếu đã
+    có dòng `kiem_ke_sua_so` (lịch sử trước 09/12) thì không hoàn tác — 409."""
     pid = _doc_uuid(phieu_id, "Mã phiếu")
     async with pool.acquire() as conn, conn.transaction():
         p = await conn.fetchrow(
@@ -1441,7 +1441,7 @@ async def hoan_tac_dieu_chinh(
             pid,
         ):
             raise ConflictError(
-                "Quản lý đã sửa số sau cùng của phiếu này — sửa tiếp ở Báo cáo kho."
+                "Phiếu này đã được quản lý sửa số sau cùng — không hoàn tác được."
             )
         if await bi_kiem_sau_chan(conn, identity, pid):
             raise ConflictError(KIEM_SAU)
