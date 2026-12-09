@@ -1441,8 +1441,7 @@ async def hoan_tac_dieu_chinh(
             pid,
         ):
             raise ConflictError(
-                "Phiếu này đã được quản lý sửa số sau cùng — không hoàn tác được. "
-                "Lệch thì làm lần kiểm kê mới."
+                "Phiếu này đã được quản lý sửa số sau cùng — không hoàn tác được."
             )
         if await bi_kiem_sau_chan(conn, identity, pid):
             raise ConflictError(KIEM_SAU)
