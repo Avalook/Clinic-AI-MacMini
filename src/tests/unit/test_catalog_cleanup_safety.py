@@ -43,7 +43,12 @@ async def test_connection_database_must_match_validated_dsn() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "port,database",
-    [(55600, "tam_123_work"), (55530, "ci_gw0"), (55433, "postgres")],
+    [
+        (55600, "tam_123_work"),
+        (55530, "ci_gw0"),
+        (55540, "postgres"),
+        (55433, "postgres"),
+    ],
 )
 async def test_disposable_database_allows_cleanup(port: int, database: str) -> None:
     pool = AsyncMock()

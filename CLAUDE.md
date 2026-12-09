@@ -29,7 +29,8 @@ Giao việc cho AI khác theo `docs/MAU-GIAO-VIEC.md`.
      `postgres` của container (bẩn dần), không tự dựng container DB, không reset DB chung.
    - bấm thật: stack local chung (`clinicai_thu_db`, khách `DEMO-*`, tài khoản
      `@dr4women.local`), API/web CỦA NHÁNH chạy ở cổng riêng trỏ vào đó.
-   - CI cuối: `./scripts/ci-may.sh --bao-github` (có khoá xếp hàng — chạy lần lượt).
+   - CI cuối: `./scripts/ci-may.sh --bao-github` (HAI làn song song trên cả máy;
+     hết làn thì script tự xếp hàng chờ — đừng viết vòng chờ bên ngoài; chạy nền).
 4. **Một PR được coi là xong khi:** CI xanh · đã bấm thật local ở 375 và 1280 ·
    có **kịch bản bấm thử cho người thật** trong thân PR · có bảng "nút/link đã đụng" · agent `soat-thiet-ke` kết luận SẴN SÀNG PR.
 5. **GOM ĐỢT LÊN STAGING** (https://staging.dr4women.io.vn, dữ liệu khách đã che,
