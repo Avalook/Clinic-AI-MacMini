@@ -35,10 +35,11 @@ export interface MauDonGoiY {
 
 /** Bấm một mẫu = đơn CHUYỂN HẲN thành mẫu đó (Tuyền 09/12/2026: "chọn đơn 1 rồi chọn
  *  đơn 2 thì là đơn 2 luôn", kể cả thuốc đã tự thêm từ kho). Thuốc không có trong mẫu
- *  bị bỏ khỏi đơn. Thuốc CÓ trong mẫu mà đơn đang có thì giữ nguyên dòng đang có (cùng
- *  id, chữ người kê đã sửa) — dòng ấy có thể đã thu tiền, viết lại nó là đính chính
- *  đơn vô cớ. Dòng mới: tên / giá / ĐVT theo ô chọn thuốc hôm nay (`dongTuMau`); số
- *  lượng, đường dùng, cách dùng, lưu ý theo đơn mẫu. */
+ *  bị bỏ khỏi đơn. Mọi dòng: tên / giá / ĐVT theo ô chọn thuốc hôm nay (`dongTuMau`);
+ *  số lượng, đường dùng, cách dùng, lưu ý theo ĐƠN MẪU — kể cả thuốc đơn đang có
+ *  (staging 09/12: Đơn gần nhất → Phổ biến 1 mà Femoston giữ 1 hộp thay vì 2). Thuốc
+ *  đơn đang có chỉ giữ `id` của dòng: cùng giá trị thì máy chủ coi là không đổi, khỏi
+ *  đính chính vô cớ một dòng có thể đã thu tiền. */
 export function donTheoMau(
   mau: MauDon,
   mauThuoc: readonly MauThuoc[],
@@ -50,16 +51,12 @@ export function donTheoMau(
     if (da.has(r.drug_catalog_id)) continue;
     da.add(r.drug_catalog_id);
     const giu = dangCo.find((d) => d.drug_catalog_id === r.drug_catalog_id);
-    if (giu) {
-      ra.push(giu);
-      continue;
-    }
     const cu = dongTuDon({ ...r, id: "" });
     const m = mauThuoc.find((x) => x.drug_catalog_id === r.drug_catalog_id);
     const goc = m ? dongTuMau(m) : cu;
     ra.push({
       ...goc,
-      id: null,
+      id: giu?.id ?? null,
       duong_dung: cu.duong_dung || goc.duong_dung,
       so_luong: cu.so_luong,
       don_vi: cu.don_vi || goc.don_vi,
