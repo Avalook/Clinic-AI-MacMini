@@ -216,12 +216,17 @@ def test_bo_trung_don_gan_nhat_thi_lay_bo_ke_tiep_toi_da_ba() -> None:
         bang={},
     )
     assert [(m["ma"], m["so_lan"]) for m in ra] == [
-        ("gan_nhat", None),
         ("pho_bien_1", 8),
         ("pho_bien_2", 7),
         ("pho_bien_3", 6),
+        ("gan_nhat", None),
     ]
-    assert ra[1]["tieu_de"] == "Đơn hay dùng #1"
+    assert [m["tieu_de"] for m in ra] == [
+        "Phổ biến 1",
+        "Phổ biến 2",
+        "Phổ biến 3",
+        "Đơn gần nhất",
+    ]
 
 
 def test_mau_khong_con_dong_ke_duoc_thi_an() -> None:
