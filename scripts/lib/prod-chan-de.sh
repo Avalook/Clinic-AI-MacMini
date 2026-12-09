@@ -41,7 +41,9 @@ chan_de_prod() {
   CHAN_DE_GHI=""
 
   # Chưa từng deploy thành công bằng script này: không có gì để mất.
+  # Nói ra, để mốc bị xoá / OPS_STATUS_DIR đổi chỗ không tắt chốt trong im lặng.
   if [ ! -f "$tep" ]; then
+    echo "==> chưa có mốc $tep — không kiểm được bản đang chạy, đi tiếp" >&2
     return 0
   fi
 
@@ -72,8 +74,16 @@ chan_de_prod() {
   # Không là tổ tiên nhưng mọi commit của bản đang chạy đã có trong bản mới dưới
   # SHA khác (cherry-pick/rebase, cùng nội dung — `git cherry` đánh dấu "-"):
   # không mất gì. 09/12 bản cứu b8b5dcd1 chứa d3c0c3aa theo đúng cách này.
-  local con_thieu
-  con_thieu="$(git cherry "$moi" "$dang_chay" | sed -n 's/^+ //p')"
+  # Hàm được gọi dạng `chan_de_prod … || exit 4` nên `set -e` tắt bên trong: lỗi
+  # của `git cherry` phải bắt tay, không thì kết quả rỗng = "không mất gì" (mở cửa).
+  local cherry con_thieu
+  if ! cherry="$(git cherry "$moi" "$dang_chay")"; then
+    echo "!! 'git cherry' lỗi — không kiểm được bản mới có đè mất gì của ${dang_chay:0:8}." >&2
+    _chan_de_cho_de "$dang_chay" && return 0
+    echo "!! DỪNG: chưa làm gì." >&2
+    return 1
+  fi
+  con_thieu="$(printf '%s\n' "$cherry" | sed -n 's/^+ //p')"
   if [ -z "$con_thieu" ]; then
     echo "==> bản mới chứa mọi thay đổi của bản đang chạy ${dang_chay:0:8} (dưới SHA khác) — đi tiếp" >&2
     return 0

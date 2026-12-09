@@ -985,6 +985,9 @@ DOCKER
   [ "$(dang_chay)" = "$b" ] || fail "chan-de: mốc bị đổi dù đã chặn"
   rc=0; dp DEPLOY_CHO_DE_LY_DO="x" || rc=$?
   [ "$rc" = "4" ] || fail "chan-de: lý do quá ngắn vẫn cho đè (thoát $rc)"
+  # Làm đúng lệnh gộp chốt in ra (C + merge B) → qua: đây là lối thoát thường gặp nhất.
+  gitc merge -q --no-ff -m "gop C + B" "$b"
+  dp || fail "chan-de: bản gộp theo lệnh in ra vẫn bị chặn: $(cat "$out")"
   # Bản chứa B dưới SHA KHÁC (cherry-pick, cùng nội dung) — không mất gì, cho qua.
   gitc checkout -q -B main "$c" && gitc cherry-pick "$b" >/dev/null
   dp || fail "chan-de: bản có B dạng cherry-pick bị chặn: $(cat "$out")"
@@ -996,13 +999,29 @@ DOCKER
   grep -q 'ĐÈ CÓ CHỦ Ý' "$status" || fail "chan-de: lý do đè không ghi vào mốc: $(cat "$status")"
   python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$status" || fail "chan-de: mốc hỏng JSON sau lý do đè"
 
-  # Mốc không đọc được / SHA đang chạy không có trong repo → chặn, không đoán.
+  # `git cherry` lỗi → chặn (hàm chạy dưới `|| exit 4`, set -e tắt: rỗng ≠ "không mất gì").
+  local git_gia="$tmp/git-gia"
+  mkdir -p "$git_gia"
+  printf '#!/bin/bash\n[ "$1" = cherry ] && exit 128\nexec /usr/bin/git "$@"\n' > "$git_gia/git"
+  chmod +x "$git_gia/git"
+  gitc checkout -q -B main "$a" && gitc commit -q --allow-empty -m "nhanh E"
+  rc=0; dp PATH="$git_gia:$FAKE_BIN:/usr/bin:/bin" || rc=$?
+  [ "$rc" = "4" ] && grep -q "git cherry' lỗi" "$out" || fail "chan-de: git cherry lỗi mà không chặn (thoát $rc): $(cat "$out")"
+
+  # Mốc không đọc được / SHA đang chạy không có trong repo → chặn, không đoán;
+  # có lý do viết ra thì đi tiếp.
   printf '{"sha": "hong"}\n' > "$status"
   rc=0; dp || rc=$?
   [ "$rc" = "4" ] && grep -q 'Không đọc được SHA' "$out" || fail "chan-de: mốc hỏng mà không chặn (thoát $rc)"
   printf '{"sha": "%s"}\n' "$(printf 'ab%.0s' $(seq 1 20))" > "$status"
   rc=0; dp || rc=$?
   [ "$rc" = "4" ] && grep -q 'KHÔNG có trong repo' "$out" || fail "chan-de: SHA lạ mà không chặn (thoát $rc)"
+  dp DEPLOY_CHO_DE_LY_DO="dựng lại mốc deploy bị mất" || fail "chan-de: SHA lạ có lý do vẫn bị chặn: $(cat "$out")"
+  printf '{"sha": "hong"}\n' > "$status"
+  dp DEPLOY_CHO_DE_LY_DO="dựng lại mốc deploy bị hỏng" || fail "chan-de: mốc hỏng có lý do vẫn bị chặn: $(cat "$out")"
+  # Không có mốc → cho qua nhưng NÓI ra.
+  rm -f "$status"
+  dp && grep -q 'chưa có mốc' "$out" || fail "chan-de: không có mốc mà không báo: $(cat "$out")"
 }
 
 test_compose_renders_every_profile_safely() {
