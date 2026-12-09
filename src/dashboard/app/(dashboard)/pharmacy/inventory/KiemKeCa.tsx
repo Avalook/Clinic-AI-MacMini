@@ -11,15 +11,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
+import ChipLoc from "@/components/ui/ChipLoc";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
 import { INPUT, TBL_HEAD, TBL_WRAP } from "../../form-ui";
 import ChanPhieuChot from "./ChanPhieuChot";
 import DanhSachLan, { gioVn, tenPhieu } from "./DanhSachLan";
-import DauCuoiNgay, { mauChep } from "./DauCuoiNgay";
+import DauCuoiNgay, { mauChep, ngayVn, tenNguon } from "./DauCuoiNgay";
 import DongLechChot from "./DongLechChot";
 import HoiLyDoLan from "./HoiLyDoLan";
 import type { InvBatch } from "./InventoryBoard";
-import { dongCuaPhieu, hanNgan, khoaDong, soCuaDong, soDaNhap } from "./dong-kiem-ca";
+import { dongCuaPhieu, hanNgan, khoaDong, locDong, soCuaDong, soDaNhap, trangDem } from "./dong-kiem-ca";
 import { soKho } from "./gui-kho";
 import { DAU_NHOM, O_TEN } from "./nhom-thuoc";
 import { dongCanGui, type ManDem } from "./gui-dem";
@@ -68,6 +69,7 @@ export default function KiemKeCa({
   const [lechCho, setLechCho] = useState<DongLech[] | null>(null);
   const [lyDoDong, setLyDoDong] = useState<Record<string, string>>({});
   const [timThuoc, setTimThuoc] = useState("");
+  const [loc, setLoc] = useState<"tat" | "chua" | "khac">("tat");
   const [dang, setDang] = useState(false);
   const [loi, setLoi] = useState<string | null>(null);
   // Mã phiếu đang hỏi "Chốt kiểm kê?" (xác nhận TẠI CHỖ, không dùng hộp của trình
@@ -186,24 +188,27 @@ export default function KiemKeCa({
   }, [ds, ngay]);
 
   /** "Kiểm kê" / "Kiểm kê lại" (có `lyDo`) / "Tiếp tục lần đang đếm": máy chủ mở lần mới
-   *  hoặc trả nháp của cơ sở (mỗi cơ sở một nháp). Nháp bỏ quên ngày cũ còn số thì nhảy
-   *  sang ngày đó. `nguon`: "★ Dùng lại số lần này" — chép nguyên lần ấy vào lần trống. */
-  const moLan = (nguon?: string, lyDo?: string) =>
+   *  hoặc trả nháp của cơ sở (mỗi cơ sở một nháp). Lần đếm dở của ngày trước máy chủ bỏ
+   *  (`bo_do_ngay`, Tuyền 09/12) — không bao giờ đưa về ngày cũ. `nguon`: "★ Dùng lại số lần này" — chép nguyên lần ấy vào lần trống;
+   *  `chep`: "Kiểm kê, chép sẵn số …" — chép lần chốt gần nhất ngay khi mở (09/12). */
+  const moLan = (nguon?: string, lyDo?: string, chep = false) =>
     chay(async () => {
       setThongBao(null);
       setHoiLyDo(false);
       await doi(async () => {
-        const r = await goi<Phieu & { nhap_ngay_cu?: boolean }>("POST", URL_GOC, { ghi_chu: lyDo || null });
+        const r = await goi<Phieu & { bo_do_ngay?: string | null }>("POST", URL_GOC, { ghi_chu: lyDo || null });
         if (!r.ok) {
           setLoi(r.loi);
           return;
         }
         let p: Phieu = r.data;
-        if (nguon) {
-          const c = await goi<Phieu>("POST", `${URL_GOC}/${p.id}/chep-lan-gan-nhat?nguon_id=${nguon}`, {});
+        if (nguon || chep) {
+          const c = await goi<Phieu>("POST", nguon ? `${URL_GOC}/${p.id}/chep-lan-gan-nhat?nguon_id=${nguon}`
+            : `${URL_GOC}/${p.id}/chep-lan-gan-nhat`, {});
           if (!c.ok) setLoi(c.loi);
           else p = c.data;
-          setThongBao(c.ok ? "Đã chép số của lần đó — bấm ★ Chốt lần này để lấy làm cuối ngày." : null);
+          setThongBao(!c.ok ? null : nguon ? "Đã chép số của lần đó — bấm ★ Chốt lần này để lấy làm cuối ngày."
+            : "Đã chép sẵn số — đếm lại từng lô; ô ghi \"chưa đếm lại\" là số chép chưa ai đếm.");
         }
         nap(p);
         if (r.data.ngay !== ngay) {
@@ -212,12 +217,8 @@ export default function KiemKeCa({
           setNgayO(r.data.ngay);
           setDs(null);
         } else void taiDs(ngay);
-        if (r.data.nhap_ngay_cu) {
-          setThongBao(
-            `Lần kiểm ngày ${r.data.ngay.split("-").reverse().join("/")} chưa chốt — chốt lần này` +
-              " (hoặc xoá hết số đã nhập) rồi mới mở được lần mới.",
-          );
-        }
+        const boDo = r.data.bo_do_ngay;
+        if (boDo) setThongBao((t) => `Lần đếm dở ngày ${ngayVn(boDo)} không chốt nên đã bỏ. ${t ?? "Hôm nay đếm lại."}`);
       });
     });
 
@@ -285,7 +286,7 @@ export default function KiemKeCa({
         const luc = `${gioVn(c.nguon_chot_luc)} ${new Date(c.nguon_chot_luc).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`;
         const giu = c.giu_tay ? `; giữ nguyên ${c.giu_tay} dòng đã gõ tay.` : ".";
         setThongBao(
-          `Đã chép ${c.da_chep} dòng từ lần chốt lúc ${luc}${giu} Ô xanh = số chép chưa đếm lại.`,
+          `Đã chép ${c.da_chep} dòng từ lần chốt lúc ${luc}${giu} Ô ghi "chưa đếm lại" là số chép chưa ai đếm.`,
         );
       });
     });
@@ -294,60 +295,57 @@ export default function KiemKeCa({
   const tt = ds?.find((p) => p.id === phieu?.id) ?? null; // cờ máy chủ (sua_duoc: lần chốt chỉ người trực đúng ca / Thủ kho)
   const coNhap = ds?.some((p) => p.loai === "KIEM_KE" && p.trang_thai === "NHAP" && !p.phieu_truoc_id);
   const daKiem = nhac?.ngay === homNayVn() && !nhac.chua_kiem; // nút "Kiểm kê lại" + hỏi lý do
+  const homNay = ngay === homNayVn(); // ngày đã qua: chỉ xem (máy chủ chỉ mở lần cho hôm nay)
+  const nguonChep = tenNguon(nhac, ngay);
   const soVoi = tt?.lech_so_voi && tt.lech_so_voi !== "sổ" ? tt.lech_so_voi : null;
   const hang = dong; // cùng dòng `luu()` gửi — `dongCuaPhieu`
   const tuKhoa = boDauThuoc(timThuoc.trim());
+  const trang = (d: (typeof hang)[number]) => trangDem(phieu?.dong ?? [], d, nhap[d.khoa]);
   // Chỉ lọc những gì đang nhìn thấy; `luu()` vẫn gửi mọi số đã nhập trong nháp.
-  const hangHien = hang.filter((d) => !tuKhoa || boDauThuoc(d.ten).includes(tuKhoa));
-  const soDaDem = hang.filter((d) => (nhap[d.khoa] ?? "").trim() !== "").length;
+  const hangHien = locDong(hang, (d) =>
+    (!tuKhoa || boDauThuoc(d.ten).includes(tuKhoa)) && (loc === "tat" || daChot || trang(d) === loc));
+  const soChua = hang.filter((d) => trang(d) === "chua").length;
+  const soKhac = hang.filter((d) => trang(d) === "khac").length;
+  /** Đổi ngày (ô lịch, "Về hôm nay"): ô hiện ngay ngày vừa chọn, phiếu chỉ đổi sau khi
+   *  xả tự lưu; xả hỏng thì ô về lại ngày đang mở. */
+  const doiNgay = (v: string) => {
+    setNgayO(v);
+    const cu = ngay;
+    void doi(() => {
+      daTuMo.current = null;
+      [setPhieu, setDs, setLoi, setThongBao].forEach((f) => f(null));
+      setNgay(v);
+    }).then((ok) => !ok && setNgayO((o) => (o === v ? cu : o)));
+  };
 
   return (
     <div className="flex flex-col gap-4">
-      {loi ? (
-        <p role="alert" className="text-meta text-danger">
-          {loi}
-        </p>
-      ) : null}
+      {loi ? <p role="alert" className="text-meta text-danger">{loi}</p> : null}
 
-      <section aria-label="Kiểm kê trong ngày" className="flex flex-wrap items-end gap-2">
-        <label className="block">
-          <span className="mb-1 block text-meta text-ink-soft">Ngày</span>
-          <input
-            type="date"
-            value={ngayO}
-            onChange={(e) => {
-              const v = e.target.value || homNayVn();
-              // Ô hiện ngay ngày vừa chọn (gõ từng phần không bị nhảy về), phiếu
-              // chỉ đổi sau khi xả tự lưu; xả hỏng thì ô về lại ngày đang mở.
-              setNgayO(v);
-              const cu = ngay;
-              void doi(() => {
-                daTuMo.current = null;
-                setNgay(v);
-                setPhieu(null);
-                setDs(null);
-                setLoi(null);
-                setThongBao(null);
-              }).then((ok) => {
-                if (!ok) setNgayO((o) => (o === v ? cu : o));
-              });
-            }}
-            className={INPUT}
-          />
-        </label>
+      <section aria-label="Kiểm kê trong ngày" className="space-y-2">
+        <DauCuoiNgay nhac={nhac} ngayO={ngayO} homNay={homNay} onDoi={doiNgay} />
         {ds === null ? null : (
-          <DanhSachLan ds={ds} dangMo={phieu?.id ?? null} onMo={(id) => void moCu(id)} />
+          <DanhSachLan ds={ds} dangMo={phieu?.id ?? null} onMo={(id) => void moCu(id)}
+            nhan={homNay ? "Lần kiểm hôm nay" : `Lần kiểm ngày ${ngayVn(ngay)}`} />
         )}
-        <DauCuoiNgay nhac={nhac} ds={ds} />
-        {ghiDuoc ? (
-          <Button type="button" variant="primary" disabled={dang || hoiLyDo}
-            onClick={() => (!coNhap && daKiem ? setHoiLyDo(true) : void moLan())}>
-            {coNhap ? "Tiếp tục lần đang đếm" : daKiem ? "Kiểm kê lại" : "Kiểm kê"}
-          </Button>
+        {/* Lần đang đếm đã mở bên dưới thì không hiện "Tiếp tục lần đang đếm" (staging 09/12). */}
+        {ghiDuoc && homNay && !(coNhap && phieu?.trang_thai === "NHAP") ? (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="primary" disabled={dang || hoiLyDo}
+              onClick={() => (!coNhap && daKiem ? setHoiLyDo(true) : void moLan())}>
+              {coNhap ? "Tiếp tục lần đang đếm" : daKiem ? "Kiểm kê lại" : "Kiểm kê"}
+            </Button>
+            {!coNhap && !daKiem && nguonChep ? (
+              <Button type="button" variant="secondary" disabled={dang}
+                onClick={() => void moLan(undefined, undefined, true)}>
+                Kiểm kê, chép sẵn số {nguonChep}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
-        {nhac?.chua_kiem && nhac.ngay === homNayVn() ? (
-          <Chip tone="warning">Hôm nay chưa kiểm kê lần nào</Chip>
-        ) : null}
+        {homNay ? null : (
+          <p className="text-meta text-ink-muted">Ngày đã qua — chỉ xem số đếm và lệch, không kiểm thêm.</p>
+        )}
       </section>
       {hoiLyDo ? (
         <HoiLyDoLan dang={dang} onMo={(l) => void moLan(undefined, l)} onThoi={() => setHoiLyDo(false)} />
@@ -369,9 +367,7 @@ export default function KiemKeCa({
             </h3>
             <Chip tone={daChot ? "success" : "warning"}>{daChot ? "Đã chốt" : "Đang đếm"}</Chip>
             {daChot && phieu.mot_phan ? <Chip tone="neutral">Kiểm một phần</Chip> : null}
-            {phieu.dung_so_ca_truoc ? <Chip tone="neutral">Đã chép số lần kiểm trước</Chip> : null}
             {phieu.chi_ghi_so ? <Chip tone="neutral">Chỉ ghi số — tồn theo lần kiểm sau</Chip> : null}
-            {phieu.ghi_chu ? <span className="text-meta text-ink-muted">Lý do: {phieu.ghi_chu}</span> : null}
             {phieu.dong.some((d) => d.chua_ap) ? <Chip tone="danger">Còn dòng chưa khớp</Chip> : null}
             {phieu.dieu_chinh_luc ? (
               <Chip tone={phieu.hoan_tac_luc ? "neutral" : "success"}>
@@ -379,38 +375,25 @@ export default function KiemKeCa({
               </Chip>
             ) : null}
           </div>
+          {phieu.ghi_chu || phieu.dung_so_ca_truoc ? (
+            <p className="text-meta text-ink-muted">
+              {[phieu.ghi_chu ? `Lý do: ${phieu.ghi_chu}` : "",
+                phieu.dung_so_ca_truoc ? "số khởi đầu chép từ lần chốt trước" : ""].filter(Boolean).join(" · ")}
+            </p>
+          ) : null}
 
           {!daChot && ghiDuoc ? (
-            <div className="flex flex-wrap gap-2">
-              {phieu.loai === "KIEM_KE" && !phieu.phieu_truoc_id ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={dang}
-                  onClick={() => void chepLanTruoc()}
-                >
-                  Chép số bản chốt gần nhất
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={dang}
-                onClick={() => void chay(async () => void (await luu()))}
-              >
-                Lưu số đếm
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="primary"
-                disabled={dang || hoiChot === phieu.id}
-                onClick={() => void batDauChot()}
-              >
+            // 09/12: bỏ nút "Lưu số đếm" — màn tự lưu khi gõ; Chốt vẫn xả tự lưu trước (`luu`).
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="primary" disabled={dang || hoiChot === phieu.id}
+                onClick={() => void batDauChot()}>
                 ★ Chốt lần này
               </Button>
+              {phieu.loai === "KIEM_KE" && !phieu.phieu_truoc_id ? (
+                <Button type="button" size="sm" variant="secondary" disabled={dang} onClick={() => void chepLanTruoc()}>
+                  {nguonChep ? `Chép số lần chốt ${nguonChep}` : "Chép số bản chốt gần nhất"}
+                </Button>
+              ) : null}
               <ChuTuLuu tt={tuLuu.trangThai} />
             </div>
           ) : null}
@@ -458,17 +441,26 @@ export default function KiemKeCa({
                   className={INPUT}
                 />
               </label>
-              <span className="text-meta text-ink-muted">
-                Đã đếm {soDaDem} / {hang.length} {hang.some((d) => d.lo) ? "lô" : "mặt hàng"}
-              </span>
+              {daChot ? null : (
+                <>
+                  <span className="text-meta text-ink-muted">
+                    Đã đếm {hang.length - soChua} / {hang.length} {hang.some((d) => d.lo) ? "lô" : "mặt hàng"}
+                  </span>
+                  <ChipLoc nhan="Lọc dòng đếm" chon={loc} onChon={setLoc} muc={[
+                    { ma: "tat", nhan: `Tất cả ${hang.length}` },
+                    { ma: "chua", nhan: `Chưa đếm ${soChua}`, title: "Ô trống, hoặc số chép chưa ai đếm lại" },
+                    ...(phieu.chep_tu_id ? [{ ma: "khac" as const, nhan: `Khác số chép ${soKhac}` }] : []),
+                  ]} />
+                </>
+              )}
             </div>
             <table data-excel-ten={tt?.lan_thu ? `Kiểm kê lần ${tt.lan_thu}` : "Kiểm kê quầy"} className="w-full min-w-xl text-left text-body">
               <thead className={TBL_HEAD}>
                 <tr>
                   <th className="px-3 py-2">Thuốc</th>
-                  <th className="py-2 pl-6 pr-3">Lô</th>
-                  <th className="px-3 py-2">Hạn</th>
+                  <th className="px-3 py-2">Lô · hạn</th>
                   <th className="px-3 py-2 text-right">Số lượng</th>
+                  {daChot ? null : <th className="px-3 py-2">Ghi chú</th>}
                   {daChot ? (
                     <>
                       <th className="px-3 py-2 text-right">Sổ lúc đếm</th>
@@ -482,8 +474,8 @@ export default function KiemKeCa({
               <tbody>
                 {hangHien.length === 0 ? (
                   <tr>
-                    <td colSpan={daChot ? 8 : 4} className="px-3 py-6 text-center text-ink-muted">
-                      Không tìm thấy thuốc phù hợp.
+                    <td colSpan={daChot ? 7 : 4} className="px-3 py-6 text-center text-ink-muted">
+                      {loc === "tat" || daChot ? "Không tìm thấy thuốc phù hợp." : "Không còn dòng nào ở mục này."}
                     </td>
                   </tr>
                 ) : hangHien.map((d) => {
@@ -498,8 +490,9 @@ export default function KiemKeCa({
                           {d.ten} <span className="text-body font-normal text-ink-muted">{d.dv}</span>
                         </td>
                       ) : null}
-                      <td className="py-2 pl-6 pr-3 text-ink-muted">{d.maLo ?? "—"}</td>
-                      <td className="px-3 py-2 text-meta text-ink-muted">{d.lo ? hanNgan(d.han) : "—"}</td>
+                      <td className="px-3 py-2 text-meta text-ink-muted">
+                        {d.lo ? `${d.maLo ?? "—"} · HSD ${hanNgan(d.han)}` : "—"}
+                      </td>
                       <td className="px-3 py-2 text-right">
                         {daChot ? (
                           <span className={`tabular-nums ${mau.lop}`}>{soKho(s?.dem)}</span>
@@ -519,8 +512,8 @@ export default function KiemKeCa({
                             className={`${INPUT} w-24 text-right ${mau.lop}`}
                           />
                         )}
-                        {mau.ghi ? <span className={`block text-meta ${mau.lop}`}>{mau.ghi}</span> : null}
                       </td>
+                      {daChot ? null : <td className={`whitespace-nowrap px-3 py-2 text-meta ${mau.lop || "text-ink-muted"}`}>{mau.ghi ?? ""}</td>}
                       {daChot ? (
                         <>
                           <td className="px-3 py-2 text-right tabular-nums text-ink-muted">

@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-09 11:47. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-09 15:52. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -258,7 +258,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - gọi API Next: `/api/ops/theo-doi`, `/api/ops/bao-loi/tep`, `/api/ops/bao-loi`, `/api/ops/summary`, `/api/ops/traffic`, `/api/cashier`
 - gọi thẳng backend (server): `/api/v1/reports/toan-canh`, `/api/v1/catalog/locations`, `/api/v1/catalog/service-types`, `/api/v1/ops/telemetry`
 - service: day_tep.so_lieu · canh_gac.danh_sach · nhat_ky_van_hanh.doc_nhat_ky · nhat_ky_xem_ho_so.doc_nhat_ky_xem · chay_bong_doc.tong_hop · kho_loi.doi_trang_thai (+13 service)
-- test: test_cashier_scope_db.py, test_bao_loi_db.py, test_payment_access.py, test_theo_doi_pha_1_db.py, test_traffic_service.py (+26)
+- test: test_cashier_scope_db.py, test_bao_loi_db.py, test_payment_access.py, test_theo_doi_pha_1_db.py, test_traffic_service.py (+27)
 
 ### `/ops/telemetry`
 - page: `src/dashboard/app/(dashboard)/ops/telemetry/page.tsx` · quyền: lego `van_hanh` (Vận hành hệ thống · mặc định: Quản lý)
@@ -717,7 +717,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 
 #### `/api/bao-loi` · `src/dashboard/app/api/bao-loi/route.ts`
 - POST `/api/v1/bao-loi` → `src/clinicai/api/v1/routers/bao_loi.py:gui_phieu` → BaoLoiService.gui
-- test: src/tests/services/test_bao_loi_db.py
+- test: src/tests/services/test_bao_loi_day_ra_db.py, src/tests/services/test_bao_loi_db.py
 - màn dùng: (không màn nào gọi thấy được ?)
 
 #### `/api/bao-loi/tep` · `src/dashboard/app/api/bao-loi/tep/route.ts`
@@ -1250,7 +1250,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 #### `/api/ops/bao-loi` · `src/dashboard/app/api/ops/bao-loi/route.ts`
 - GET `/api/v1/ops/bao-loi` → `src/clinicai/api/v1/routers/bao_loi.py:ds_phieu_bao_loi` → BaoLoiService.phieu_theo_trang_thai
 - POST `/api/v1/ops/bao-loi/{phieu_id}/trang-thai` → `src/clinicai/api/v1/routers/bao_loi.py:xu_ly_phieu_bao_loi` → BaoLoiService.ghi_xu_ly
-- test: src/tests/services/test_bao_loi_db.py
+- test: src/tests/services/test_bao_loi_db.py, src/tests/services/test_bao_loi_day_ra_db.py
 - màn dùng: /ops
 
 #### `/api/ops/bao-loi/tep` · `src/dashboard/app/api/ops/bao-loi/tep/route.ts`
@@ -1418,7 +1418,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - GET `/api/v1/pharmacy/kiem-ke-ca/nhac` → `src/clinicai/api/v1/routers/pharmacy.py:nhac_kiem_ke_ca` → lan.nhac_kiem_ke
 - GET `/api/v1/pharmacy/kiem-ke-ca` → `src/clinicai/api/v1/routers/pharmacy.py:ds_kiem_ke_ca` → danh_sach.danh_sach_lan
 - POST `/api/v1/pharmacy/kiem-ke-ca` → `src/clinicai/api/v1/routers/pharmacy.py:mo_kiem_ke_ca` → lan.mo_lan
-- test: src/tests/services/test_kiem_ke_gop_db.py, src/tests/services/test_kiem_ca_theo_lo_db.py, src/tests/services/test_quyen_kho_quay_db.py
+- test: src/tests/services/test_kiem_ke_gop_db.py, src/tests/services/test_kiem_ke_trinh_bay_db.py
 - màn dùng: /pharmacy/inventory
 
 #### `/api/pharmacy/kiem-ke-ca/[id]` · `src/dashboard/app/api/pharmacy/kiem-ke-ca/[id]/route.ts`
@@ -1433,7 +1433,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - POST `/api/v1/pharmacy/kiem-ke-ca/{phieu_id}/dem` → `src/clinicai/api/v1/routers/pharmacy.py:luu_dem_kiem_ke_ca` → kiem_ke_ca_service.luu_dem
 - POST `/api/v1/pharmacy/kiem-ke-ca/{phieu_id}/dieu-chinh` → `src/clinicai/api/v1/routers/pharmacy.py:dieu_chinh_kiem_ke_ca` → kiem_ke_ca_service.dieu_chinh_theo_kiem_ke
 - POST `/api/v1/pharmacy/kiem-ke-ca/{phieu_id}/hoan-tac-dieu-chinh` → `src/clinicai/api/v1/routers/pharmacy.py:hoan_tac_dieu_chinh_kiem_ke_ca` → kiem_ke_ca_service.hoan_tac_dieu_chinh
-- test: src/tests/services/test_kiem_ca_theo_lo_db.py, src/tests/services/test_kiem_ke_ca_db.py, src/tests/services/test_kiem_ke_gop_db.py (+2)
+- test: src/tests/services/test_kiem_ke_ca_db.py, src/tests/services/test_kiem_ca_theo_lo_db.py, src/tests/services/test_kiem_ke_gop_db.py (+3)
 - màn dùng: (không màn nào gọi thấy được ?)
 
 #### `/api/phieu` · `src/dashboard/app/api/phieu/route.ts`
@@ -2114,6 +2114,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `payment_refund_line` | `20260919000004_tien_thuoc_cp5_hoan_tra.sql` | 0 |
 | `phan_hoi_khach` | `20260809000007_hanh_trinh_cskh_bam_duoc_het.sql` | 0 |
 | `phieu_bao_loi` | `20261203400000_phieu_bao_loi.sql` | 0 |
+| `phieu_bao_loi_day_ra` | `20261209300000_phieu_bao_loi_day_ra.sql` | 0 |
 | `phieu_bao_loi_tep` | `20261203400000_phieu_bao_loi.sql` | 0 |
 | `phieu_bao_loi_xu_ly` | `20261203400000_phieu_bao_loi.sql` | 1 |
 | `phieu_kham_lich_su` | `20260925000018_phieu_kham_lich_su.sql` | 0 |

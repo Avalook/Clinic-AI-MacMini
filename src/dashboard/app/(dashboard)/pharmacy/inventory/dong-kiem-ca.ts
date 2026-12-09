@@ -30,6 +30,8 @@ export type LoPhieu = {
   /** Máy chủ tính (`kiem_ke/chep.py`): số chép từ lần nguồn, và còn nguyên chưa đếm lại. */
   chep_goc?: number | string | null;
   chep_chua_dem?: boolean;
+  /** Đã đếm lại, số khác số chép (09/12) — màn chỉ tô theo cờ này, không tự so số. */
+  chep_khac?: boolean;
 };
 
 export type DongPhieuKiem = { drug_catalog_id: string; don_vi: string; ten: string; lo?: LoPhieu[] };
@@ -101,12 +103,34 @@ export function dongCanDem(batches: LoKiem[], dongPhieu: DongPhieuKiem[]): DongC
       them({ khoa: khoaDong(d.drug_catalog_id, d.don_vi), thuoc: d.drug_catalog_id, ten: d.ten, dv: d.don_vi });
     }
   }
-  return nhomThuoc(
-    [...m.values()],
+  return nhomLai([...m.values()]);
+}
+
+const nhomLai = (rows: DongCanDem[]): DongCanDem[] =>
+  nhomThuoc(
+    rows,
     (d) => d.ten,
     (d) => khoaDong(d.thuoc, d.dv),
     (a, b) => theoHan({ expiry_date: a.han, batch_code: a.maLo }, { expiry_date: b.han, batch_code: b.maLo }),
   ).map(({ r, span }) => ({ ...r, dauNhom: span > 0, span }));
+
+/** Lọc dòng đang hiện (tìm thuốc, chip lọc) rồi tính lại nhóm — lọc theo LÔ làm rơi dòng
+ *  đầu nhóm (ô tên thuốc) và sai rowSpan nếu giữ nhóm cũ. Chỉ lọc hiển thị; lưu vẫn gửi
+ *  mọi dòng của `dongCuaPhieu`. */
+export const locDong = (hang: DongCanDem[], giu: (d: DongCanDem) => boolean): DongCanDem[] =>
+  nhomLai(hang.filter(giu));
+
+/** Một dòng đếm theo cờ máy chủ: "chua" = ô trống hoặc số chép chưa đếm lại; "khac" =
+ *  đếm lại ra số khác số chép (`chep_khac`); "xong" = còn lại. */
+export function trangDem(
+  dongPhieu: (DongPhieuKiem & { chep_chua_dem?: boolean; chep_khac?: boolean })[],
+  d: DongCanDem,
+  nhap: string | undefined,
+): "chua" | "khac" | "xong" {
+  const { dong, lo } = soCuaDong(dongPhieu, d);
+  const s = d.lo ? lo : dong;
+  if ((nhap ?? "").trim() === "" || s?.chep_chua_dem) return "chua";
+  return s?.chep_khac ? "khac" : "xong";
 }
 
 /** Dòng màn HIỆN — và cũng là dòng GỬI khi lưu / chốt (một nguồn). Đã chốt / bản sửa:

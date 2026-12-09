@@ -1,10 +1,11 @@
-// Các lần kiểm kê trong một ngày (Tuyền 08/12/2026): MỘT ô chọn "Lần 1 · Lần 2 · …" nằm
-// cùng hàng với ĐẦU NGÀY / CUỐI NGÀY — chọn lần nào thì hiện lần đó. Kiểm bao nhiêu lần
-// cũng được, mỗi lần một lần kiểm có lý do; lần chốt sau cùng là ★ (số báo cáo). Lần thứ
-// mấy, lần nào là ★ do máy chủ xếp sẵn (`kiem_ke/danh_sach.xep_lan`); màn chỉ gom theo
-// `goc_id` để vẽ, chọn là mở bản mới nhất của lần đó. Không chữ "nháp": "Đang đếm".
+// Các lần kiểm kê trong một ngày (Tuyền 08/12, 09/12/2026): "Lần kiểm hôm nay: 2 lần kiểm"
+// + một hàng chip "Lần 1 · 09:10 · ★ báo cáo" · "Lần 2 · đang đếm" — bấm chip nào mở lần
+// đó (thay ô thả xuống "Xem lần"). Kiểm bao nhiêu lần cũng được, từ lần 2 có lý do; lần
+// chốt sau cùng là ★ (số báo cáo). Lần thứ mấy, lần nào là ★ do máy chủ xếp sẵn
+// (`kiem_ke/danh_sach.xep_lan`); màn chỉ gom theo `goc_id` để vẽ, chọn là mở bản mới nhất
+// của lần đó. Không chữ "nháp": "đang đếm".
 
-import OChon from "@/components/ui/OChon";
+import ChipLoc from "@/components/ui/ChipLoc";
 import type { Ca, Loai, Phieu, TomTat } from "./kiem-ca-kieu";
 
 const NHAN_CA: Record<Ca, string> = { SANG: "Ca sáng", CHIEU: "Ca chiều", TOI: "Ca tối" };
@@ -38,14 +39,30 @@ export function tenPhieu(ds: TomTat[] | null, p: Phieu): string {
   return p.phien_ban > 1 ? `${ten} · bản sửa ${p.phien_ban}` : ten;
 }
 
+/** Chữ trên chip: "Lần 1 · 09:10 · ★ báo cáo" · "Lần 2 · đang đếm" · phiếu cũ "Ca sáng · Kiểm đầu ca · 07:05". */
+function tenChip(ps: TomTat[]): string {
+  const g = ps[0];
+  const moi = ps[ps.length - 1];
+  const dau = g.loai !== "KIEM_KE" ? tenGoc(g) : g.lan_thu === null ? "Lần kiểm kê" : `Lần ${g.lan_thu}`;
+  // Lần đếm dở qua đêm, chốt sang hôm sau: ghi cả ngày chốt (staging 09/12: "Lần 2 · 11:56"
+  // ở ngày 8/12 mà 11:56 là giờ chốt ngày 9/12).
+  const ngayChot = g.chot_luc ? new Date(g.chot_luc).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }) : g.ngay;
+  const gio = ngayChot === g.ngay ? gioVn(g.chot_luc) : `chốt ${gioVn(g.chot_luc)} ngày ${ngayChot.slice(8, 10)}/${ngayChot.slice(5, 7)}`;
+  const luc = moi.trang_thai === "CHOT" ? gio : "đang đếm";
+  return [dau, luc, ps.some((p) => p.la_cuoi_ngay) ? "★ báo cáo" : ""].filter(Boolean).join(" · ");
+}
+
 export default function DanhSachLan({
   ds,
   dangMo,
   onMo,
+  nhan,
 }: {
   ds: TomTat[];
   dangMo: string | null;
   onMo: (id: string) => void;
+  /** "Lần kiểm hôm nay" / "Lần kiểm ngày 7/12/2026". */
+  nhan: string;
 }) {
   const nhom = new Map<string, TomTat[]>();
   for (const p of ds) nhom.set(p.goc_id, [...(nhom.get(p.goc_id) ?? []), p]);
@@ -54,33 +71,29 @@ export default function DanhSachLan({
   const lan = [...nhom.values()]
     .map((ps) => ps.sort((a, b) => a.phien_ban - b.phien_ban))
     .sort((a, b) => thu(a[0]) - thu(b[0]) || a[0].tao_luc.localeCompare(b[0].tao_luc));
-  if (lan.length === 0) return null;
   const dangChon = lan.find((ps) => ps.some((p) => p.id === dangMo));
   return (
-    <label className="block">
-      <span className="mb-1 block text-meta text-ink-soft">Xem lần</span>
-      <OChon
-        aria-label="Các lần kiểm kê trong ngày"
-        value={dangChon ? dangChon[dangChon.length - 1].id : ""}
-        onChange={(e) => e.target.value && onMo(e.target.value)}
-      >
-        {dangChon ? null : <option value="">Chọn lần…</option>}
-        {lan.map((ps) => {
-          const moi = ps[ps.length - 1];
-          const nguon = ds.find((x) => x.id === ps[0].chep_tu_id)?.lan_thu;
-          const chi = [
-            tenGoc(ps[0]),
-            moi.trang_thai === "CHOT" ? `${gioVn(ps[0].chot_luc)} · ${moi.so_lech} lệch` : "",
-            nguon ? `chép số Lần ${nguon}` : "",
-            ps.length > 1 ? `đã sửa ${ps.length - 1} lần` : "",
-          ];
-          return (
-            <option key={ps[0].goc_id} value={moi.id}>
-              {chi.filter(Boolean).join(" · ")}
-            </option>
-          );
-        })}
-      </OChon>
-    </label>
+    <div className="flex flex-wrap items-center gap-2 text-body">
+      <span className="text-ink-muted">{nhan}:</span>
+      <span className="text-ink">{lan.length === 0 ? "Chưa có lần kiểm nào" : `${lan.length} lần kiểm`}</span>
+      {lan.length === 0 ? null : (
+        <ChipLoc
+          nhan="Các lần kiểm kê trong ngày"
+          chon={dangChon ? dangChon[dangChon.length - 1].id : ""}
+          onChon={onMo}
+          muc={lan.map((ps) => {
+            const moi = ps[ps.length - 1];
+            const nguon = ds.find((x) => x.id === ps[0].chep_tu_id)?.lan_thu;
+            const chi = [
+              moi.trang_thai === "CHOT" ? `${moi.so_lech} dòng lệch` : "",
+              nguon ? `chép số Lần ${nguon}` : "",
+              ps.length > 1 ? `đã sửa ${ps.length - 1} lần` : "",
+              ps[0].ghi_chu ? `lý do: ${ps[0].ghi_chu}` : "",
+            ];
+            return { ma: moi.id, nhan: tenChip(ps), title: chi.filter(Boolean).join(" · ") || undefined };
+          })}
+        />
+      )}
+    </div>
   );
 }

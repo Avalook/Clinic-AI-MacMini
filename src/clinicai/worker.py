@@ -257,11 +257,11 @@ async def _run_su_kien() -> None:
 
     ten_worker = f"{os.environ.get('HOSTNAME', 'worker')}:{os.getpid()}"
     logger.info("su_kien_worker_started", consumers=consumers, ten=ten_worker)
-    # BỘ CANH GÁC (27/09/2026) ghép vào vòng này, mỗi phút một lượt — xem
-    # services/canh_gac.py. Chỉ tiến trình giao MỌI bên nhận mới canh (chạy tay
-    # một bên nhận để gỡ lỗi thì không mở cảnh báo trùng).
+    # Mỗi phút: BỘ CANH GÁC (services/canh_gac.py) + đẩy phiếu báo lỗi ra Notion/
+    # Telegram (bao_loi_day_ra.py). Chỉ tiến trình giao MỌI bên nhận mới chạy.
     from clinicai.permissions import chay_bong
     from clinicai.services import agent_giam_sat, agent_tom_tat, canh_gac, so_no_service
+    from clinicai.services import bao_loi_day_ra as day_bao_loi
 
     canh = not chi_dinh
     lan_canh = 0.0
@@ -288,9 +288,8 @@ async def _run_su_kien() -> None:
                     while await lam_mot_dong(pool, consumer, ten_worker=ten_worker):
                         if stop.is_set():
                             break
-                # Cùng tiến trình, cùng nhịp: những cái HẸN đã tới giờ. Tách
-                # thành một tiến trình nữa chỉ để chạy một vòng lặp là thêm một
-                # thứ phải trông mà không được gì.
+                # Cùng tiến trình, cùng nhịp: những cái HẸN đã tới giờ (tách
+                # tiến trình riêng chỉ thêm một thứ phải trông).
                 await thu_hoi_hen_treo(pool)
                 while await lam_mot_hen(pool):
                     if stop.is_set():
@@ -298,6 +297,7 @@ async def _run_su_kien() -> None:
                 if canh and time.monotonic() - lan_canh >= canh_gac.NHIP_GIAY:
                     lan_canh = time.monotonic()
                     await canh_gac.mot_vong(pool)
+                    await day_bao_loi.day_ra_mot_vong(pool)  # không ném
                 if (
                     canh
                     and dau_ky_con

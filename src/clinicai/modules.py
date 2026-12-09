@@ -29,6 +29,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from clinicai.modules_don_thuoc_quoc_gia import khai_module_don_thuoc_quoc_gia
+from clinicai.modules_van_hanh import khai_module_van_hanh
 
 
 @dataclass(frozen=True)
@@ -985,12 +986,7 @@ MODULE: dict[str, Module] = {
             ],
         ),
         khai_module_don_thuoc_quoc_gia(),
-        Module(
-            ma="van_hanh",
-            ten="Vận hành, báo cáo, lịch sử thao tác",
-            quyen=["report.view", "ops.view", "audit.view", "giamsat.view"],
-            bang=["phieu_bao_loi", "phieu_bao_loi_xu_ly", "phieu_bao_loi_tep"],
-        ),
+        khai_module_van_hanh(),
         Module(
             ma="ke_toan",
             ten="Kế toán — xem tài chính đầy đủ, hoá đơn, theo hàng hoá",
