@@ -228,6 +228,8 @@ async def ghi_notion(
     than = await _goi_api_ngoai(
         c, ch, "notion", method, url, headers=_dau_notion(ch), json=body
     )
+    if not than.get("id"):
+        raise GuiRaError("notion", 502, "trả 200 mà không có id trang")
     return str(than["id"])
 
 
