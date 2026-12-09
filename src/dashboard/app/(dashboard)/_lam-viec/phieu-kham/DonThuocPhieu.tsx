@@ -32,7 +32,7 @@ import Chip from "@/components/ui/Chip";
 import { INPUT } from "../../form-ui";
 import ODonVi from "../../ODonVi";
 import ChipHetKhoQuay from "./ChipHetKhoQuay";
-import MauDonGoiY, { ChuNut } from "./MauDonGoiY";
+import MauDonGoiY, { ChuNut, NUT_HANG } from "./MauDonGoiY";
 import {
   dongTuMau,
   locMauThuoc,
@@ -133,13 +133,14 @@ export default function DonThuocPhieu({
   const nutKho = (
     <Button
       type="button"
-      size={visitId ? "lg" : "sm"}
+      size={visitId ? "md" : "sm"}
+      className={visitId ? NUT_HANG : ""}
       variant={moDanhMuc ? "soft" : "secondary"}
       aria-expanded={moDanhMuc}
       onClick={() => setMoDanhMuc(!moDanhMuc)}
     >
       {visitId ? (
-        <ChuNut ten="Thuốc có ở kho / quầy" phu={`${chon.length} thuốc · thêm tuỳ ý`} />
+        <ChuNut ten="Thuốc có ở kho / quầy" phu={`${chon.length} thuốc · thêm tuỳ ý`} xuongDong />
       ) : (
         `Thuốc có ở kho / quầy (${chon.length})`
       )}
