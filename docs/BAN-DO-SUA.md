@@ -344,8 +344,9 @@ Test: `T/services/test_don_thuoc_ban_tu_van_1310_db.py`, `T/services/test_hanh_t
 
 **Mẫu đơn gợi ý ở khối Đơn thuốc (09/12/2026)** — nút "Mẫu đơn (N)" đầu khối Đơn thuốc
 (bàn khám, bàn tư vấn, điền đơn; quầy thu KHÔNG có): tối đa 4 mẫu = đơn gần nhất của khách
-+ 3 bộ thuốc hay kê nhất phòng khám trong 90 ngày (bộ trùng đơn gần nhất bị bỏ, thuốc chưa
-có lô ở cơ sở lượt bị bỏ). "Dùng mẫu này" THÊM thuốc vào đơn (thuốc đã có giữ nguyên), lưu
++ 3 bộ thuốc hay kê nhất phòng khám trong 90 ngày theo ngày lượt (bộ trùng bị bỏ; thuốc
+không kê được bị bỏ — CÙNG hàm lúc lưu `thuoc/ke_con_hang.py` `thuoc_da_co_lo`; mẫu "hay
+dùng" không mang ô Lưu ý của khách khác). "Dùng mẫu này" THÊM thuốc vào đơn (thuốc đã có giữ nguyên), lưu
 qua đường lưu đơn sẵn có. UI `D/_lam-viec/phieu-kham/MauDonGoiY.tsx` (gắn trong
 `DonThuocPhieu.tsx`), ghép dòng `lib/mau-don.ts` `dongThemTuMau` → `/api/phieu-kham?xem=mau-don`
 → `GET /phieu-kham/luot/{visit}/mau-don-goi-y` → `S/thuoc/mau_don_goi_y.py` (`mau_don_goi_y`,

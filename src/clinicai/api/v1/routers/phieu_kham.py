@@ -17,7 +17,7 @@ nên không hỏi quyền phiếu.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import asyncpg
@@ -239,7 +239,7 @@ class DongMauDon(BaseModel):
 
 class MauDon(BaseModel):
     ma: str
-    loai: str
+    loai: Literal["gan_nhat", "pho_bien"]
     tieu_de: str
     ngay: str | None
     so_lan: int | None
