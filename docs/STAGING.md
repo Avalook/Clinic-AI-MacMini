@@ -93,6 +93,13 @@ Caddy — không database, không api nào của hai bên.
   không phụ thuộc múi giờ của VPS. Chỉ áp kiểu `chung` (staging VPS riêng không xét).
   `nice -n 19` + `ionice -c3` (client) và builder buildx `cpu-shares 128` đã có từ
   trước; chúng chỉ nhường lúc tranh chấp, không thay được việc né giờ khám.
+- **Không đè bản đang chạy — `deploy-staging.sh` dừng (08/12, sau lần đè thứ 3):**
+  ref mới phải chứa SHA ở dòng thật cuối của `~/.local/state/clinicai-staging-deploy.log`
+  (`git merge-base --is-ancestor`), không thì dừng trước khi checkout, in nhánh/SHA/lúc
+  đang chạy và lệnh gộp `git checkout -b gop-staging-… <SHA đang chạy>` + `git merge`.
+  Cố ý bỏ bản đang chạy: `ssh clinic-vps-moi "cd ~/clinicai-staging && STAGING_CHO_DE=1 ./scripts/deploy-staging.sh main"`
+  — in cảnh báo, ghi dòng `# … ĐÈ CÓ CHỦ Ý` vào nhật ký. Chưa có nhật ký → cho qua.
+  Mã: `scripts/lib/staging-chan-de.sh`; test: `scripts/tests/test-deploy-staging-chan-de.sh` (trong `ci-may`).
 - **Bộ nhớ đệm tài nguyên tĩnh (14/10):** Caddy (prod + staging) đặt
   `Cache-Control: public, max-age=86400, stale-while-revalidate=604800` cho
   `/manifest.webmanifest`, `/favicon.ico`, `/icon.png`, `/apple-icon.png`, `/pwa/*`,

@@ -20,6 +20,9 @@
 #   • GIỜ KHÁM (thứ 2–6 16h–23h, thứ 7–CN 7h–23h giờ VN): dựng ảnh làm prod chậm
 #     → dừng, in cách đi tiếp; cố ý dựng thì `CHO_PHEP_GIO_KHAM=1 ./scripts/deploy-staging.sh …`.
 #     Ngoài giờ khám không đổi gì (kiem_gio_kham, khung ở scripts/lib/gio-kham.sh).
+#   • KHÔNG ĐÈ bản đang chạy: ref mới phải chứa SHA ở dòng cuối nhật ký deploy
+#     (lib/staging-chan-de.sh) — không thì dừng, in lệnh gộp; cố ý bỏ bản đang
+#     chạy thì `STAGING_CHO_DE=1 ./scripts/deploy-staging.sh …` (ghi vào nhật ký).
 #   • Sau deploy: dọn ảnh staging cũ (chỉ ảnh mang nhãn project staging) và bộ
 #     nhớ tạm của builder staging.
 #
@@ -33,6 +36,10 @@ STAGING_DIR="${STAGING_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 STAGING_ENV_FILE="${STAGING_ENV_FILE:-$STAGING_DIR/.env.staging}"
 # shellcheck source=lib/staging-chung.sh
 . "$STAGING_DIR/scripts/lib/staging-chung.sh"
+# shellcheck source=lib/staging-chan-de.sh
+. "$STAGING_DIR/scripts/lib/staging-chan-de.sh"
+# Mỗi lần deploy XONG một dòng; dòng thật cuối = bản staging đang chạy.
+NHAT_KY="${STAGING_STATE_DIR:-$HOME/.local/state}/clinicai-staging-deploy.log"
 
 # TRẦN RAM CỦA BUILDER — đo 01/10/2026: `next build` (Turbopack) đỉnh 2,6GiB
 # (tổng cây tiến trình, máy 10 nhân); trong builder trần 1,4G trên 4 nhân thì
@@ -80,6 +87,8 @@ else
         *)           git fetch -q origin "pull/$REF/head"; NGUON="PR #$REF" ;;
     esac
     SHA="$(git rev-parse FETCH_HEAD)"
+    # Ref mới phải chứa bản đang chạy — không thì dừng, in cách gộp (lib/staging-chan-de.sh).
+    kiem_khong_de_staging "$NHAT_KY" "$SHA" "$REF"
     # Tách rời ở đúng commit; tệp không theo git (.env.staging) giữ nguyên.
     git checkout -q --detach -f "$SHA"
 fi
@@ -179,8 +188,8 @@ docker image prune -f --filter "label=com.docker.compose.project=$STG_APP_PROJEC
 if [ ${#BUILDER_ARGS[@]} -gt 0 ]; then
     docker buildx prune --builder "$STG_BUILDER" -f --filter 'until=168h' >/dev/null 2>&1 || true
 fi
-NHAT_KY="${STAGING_STATE_DIR:-$HOME/.local/state}/clinicai-staging-deploy.log"
 mkdir -p "$(dirname "$NHAT_KY")" 2>/dev/null || true
-printf '%s\t%s\t%s\n' "$(date '+%F %T')" "$NGUON" "$(git log --oneline -1 "$SHA")" >> "$NHAT_KY" 2>/dev/null || true
+# Cột 4 = SHA đủ: chốt không đè ở lần deploy sau đọc dòng này.
+printf '%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$NGUON" "$(git log --oneline -1 "$SHA")" "$SHA" >> "$NHAT_KY" 2>/dev/null || true
 xong "đĩa còn $(df -h "$STAGING_DIR" | awk 'NR==2{print $4}')"
 echo "XONG — https://$STAGING_TEN_MIEN đang chạy $NGUON @ ${SHA:0:8}"
