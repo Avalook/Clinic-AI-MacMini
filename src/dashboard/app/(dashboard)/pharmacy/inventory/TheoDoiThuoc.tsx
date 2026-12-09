@@ -483,7 +483,7 @@ export default function TheoDoiThuoc({
         <ChiTietThuoc key={`${chon.id}|${chon.lo ?? ""}`} id={chon.id} loDau={chon.lo} />
       ) : (
         <p className="text-body text-ink-muted">
-          Tìm một thuốc, hoặc bấm tên thuốc ở Thuốc trong kho, Danh mục, Báo cáo kho, để xem thuốc đang ở
+          Tìm một thuốc, hoặc bấm tên thuốc ở Thuốc trong kho, Danh mục, Báo cáo tổng hợp, để xem thuốc đang ở
           đâu và mọi lần nhập, chuyển, giao, trả, huỷ, kiểm kê: ai làm, lúc nào.
         </p>
       )}

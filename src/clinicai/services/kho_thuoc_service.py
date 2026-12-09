@@ -275,7 +275,11 @@ async def the_kho(
 async def xuat_nhap_ton(
     pool: asyncpg.Pool, *, identity: StaffIdentity, tu: Any, den: Any
 ) -> dict[str, Any]:
-    """Xuất – nhập – tồn mỗi thuốc trong [tu, den] (ngày VN, gồm cả hai đầu)."""
+    """Xuất – nhập – tồn mỗi thuốc trong [tu, den] (ngày VN, gồm cả hai đầu).
+
+    Đường cũ: tab "Báo cáo kho" đã xoá 09/12 — KHÔNG còn cửa API nào gọi. Hàm chỉ còn
+    làm đối chứng trong test của Báo cáo tổng hợp (cùng CTE `SO_THEO_LO`). Đừng gắn
+    lại cửa: báo cáo kho dùng `thuoc/bao_cao_tong_hop.py`."""
     a, b = khoang_xnt(tu, den, hom_nay_vn())
     moc_dau = dau_ngay_vn(a)
     moc_cuoi = dau_ngay_vn(b + timedelta(days=1))
@@ -925,7 +929,8 @@ async def hoan_tac_kiem_kho(
                 phieu_id,
             ):
                 raise ConflictError(
-                    "Quản lý đã sửa số sau cùng của phiếu này — sửa tiếp ở Báo cáo kho."
+                    "Phiếu này đã được quản lý sửa số sau cùng — không hoàn tác được. "
+                    "Lệch thì làm phiếu kiểm đếm mới."
                 )
             dong = await conn.fetch(
                 "SELECT drug_catalog_id::text AS thuoc, drug_batch_id::text AS lo,"

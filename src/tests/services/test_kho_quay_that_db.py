@@ -1177,6 +1177,38 @@ async def test_quay_het_kho_con_van_giao_gan_lo_tu_quay_sau_khi_chuyen(co: Co) -
     assert await _so(co, drug) == {"KHO": D(4), "QUAY": D(2)}
 
 
+# ── 4b. Sổ sửa số sau cùng (lịch sử trước 09/12) ──────────────────────────
+# Màn / cửa sửa số đã xoá cùng tab Báo cáo kho, nhưng dòng cũ trong `kiem_ke_sua_so`
+# vẫn còn: phiếu có dòng ấy không hoàn tác được (409, không 500), và sổ chỉ thêm
+# (trigger `kiem_ke_sua_so_chi_them` — luật 4).
+
+
+async def test_so_sua_so_cu_chan_hoan_tac_va_chi_them(co: Co) -> None:
+    drug, lo = await _thuoc_ton(co, 10)
+    pid = await _mo(co, "CUOI", "SANG")
+    await _dem(co, pid, drug, 8)
+    await _chot(co, pid)
+    dong_id = await co.q.pool.fetchval(
+        "SELECT id::text FROM kiem_ke_ca_dong WHERE kiem_ke_ca_id = $1::uuid", pid
+    )
+    await co.q.pool.execute(
+        "INSERT INTO kiem_ke_sua_so (clinic_id, location_id, nguon, dong_id, so_cu,"
+        " so_moi, ly_do, sua_boi) VALUES ($1::uuid, $2::uuid, 'CA', $3::uuid, 8, 9,"
+        " 'Dữ liệu cũ', $4::uuid)",
+        co.ds.clinic_id,
+        co.loc,
+        dong_id,
+        co.ds.staff_id,
+    )
+    with pytest.raises(ConflictError, match="không hoàn tác được"):
+        await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=pid)
+    with pytest.raises(asyncpg.PostgresError, match="chỉ thêm"):
+        await co.q.pool.execute(
+            "UPDATE kiem_ke_sua_so SET so_moi = 1 WHERE dong_id = $1::uuid", dong_id
+        )
+    assert (await _hang(co, lo))["quantity_on_hand"] == 8
+
+
 # ── 10. Quyền ─────────────────────────────────────────────────────────────
 
 
