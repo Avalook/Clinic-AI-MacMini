@@ -12,7 +12,9 @@ test("đầu màn (09/12): Ngày + lần gần nhất · Lần kiểm hôm nay +
   const hang = /aria-label="Kiểm kê trong ngày"[\s\S]*?<\/section>/.exec(kiem)?.[0] ?? "";
   assert.match(hang, /<DauCuoiNgay [\s\S]*<DanhSachLan [\s\S]*Kiểm kê lại/);
   // Ngày đã qua: chỉ xem — không nút kiểm (máy chủ chỉ mở lần cho hôm nay), có "Về hôm nay".
-  assert.match(hang, /ghiDuoc && \(homNay \|\| coNhap\)/);
+  // Tuyền 09/12: lần đếm dở của ngày cũ bị bỏ — ngày cũ không bao giờ có nút kiểm.
+  assert.match(hang, /ghiDuoc && homNay && /);
+  assert.doesNotMatch(hang, /homNay \|\| coNhap|nhap_ngay_cu/);
   assert.match(doc(`${INV}/DauCuoiNgay.tsx`), /Về hôm nay/);
   assert.match(doc(`${INV}/DauCuoiNgay.tsx`), /"Lần kiểm kê gần nhất"/);
   // Hai ô ĐẦU NGÀY / CUỐI NGÀY dễ hiểu lầm là ô phải điền → đã bỏ.

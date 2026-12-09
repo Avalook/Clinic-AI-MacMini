@@ -97,26 +97,7 @@ async def test_tab_cu_mo_dau_cuoi_ca_bi_tu_choi_khong_ghi(co: Co) -> None:
     )
 
 
-async def test_nhap_qua_dem_trong_thi_doi_sang_hom_nay_co_so_thi_giu(co: Co) -> None:
-    hom_qua = hom_nay_vn() - timedelta(days=1)
-    p = await lan.mo_lan(co.q.pool, identity=co.ds)
-    await co.q.pool.execute(
-        "UPDATE kiem_ke_ca SET ngay = $2, tao_luc = now() - interval '1 day'"
-        " WHERE id = $1::uuid",
-        p["id"],
-        hom_qua,
-    )
-    lai = await lan.mo_lan(co.q.pool, identity=co.ds)
-    assert lai["id"] == p["id"] and lai["ngay"] == hom_nay_vn()
-    assert lai["nhap_ngay_cu"] is False
-    drug, _ = await _thuoc_co_ton(co)
-    await _dem(co, p["id"], **{drug: 9})
-    await co.q.pool.execute(
-        "UPDATE kiem_ke_ca SET ngay = $2 WHERE id = $1::uuid", p["id"], hom_qua
-    )
-    giu = await lan.mo_lan(co.q.pool, identity=co.ds)
-    assert giu["id"] == p["id"] and giu["ngay"] == hom_qua  # không xoá số đã gõ
-    assert giu["nhap_ngay_cu"] is True and len(giu["dong"]) == 1
+# Lần đếm dở qua đêm bị bỏ (Tuyền 09/12): test ở `test_kiem_ke_trinh_bay_db.py`.
 
 
 # ── Chép số lần gần nhất ─────────────────────────────────────────────────

@@ -40,6 +40,10 @@ def xep_lan(
     (N ≥ 2) là so với sổ ĐÃ chỉnh theo Lần N-1, không phải so với sổ gốc. Không còn
     nhãn "Đầu ngày" tự gắn (Tuyền 08/12: lần 2 thường là kiểm lại vì lần 1 sai)."""
     rows = [r for r in rows if r["loai"] == "KIEM_KE" or r["trang_thai"] == "CHOT"]
+    # Lần đếm dở của ngày đã qua = ngày đó chưa kiểm (Tuyền 09/12); bấm Kiểm kê hôm nay
+    # sẽ bỏ nó (`lan._bo_lan_do_ngay_truoc`) — không hiện để màn không mở / bắt chốt.
+    if hom_nay is not None:
+        rows = [r for r in rows if r["trang_thai"] == "CHOT" or r["ngay"] >= hom_nay]
     theo_id = {r["id"]: r for r in rows}
     for r in rows:
         g = r

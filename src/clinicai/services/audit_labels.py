@@ -151,6 +151,7 @@ EVENT_LABELS: dict[str, str] = {
     "pharmacy.drug_usage_set": "Đổi cách dùng / đơn vị con / số con mỗi mẹ / giá con",
     "pharmacy.kiem_ke_ca_sua_so_dem": "Sửa số đếm kiểm kê ca (giữ bản đã chốt)",
     "pharmacy.kiem_ke_ca_mo": "Mở phiếu kiểm kê ca ở quầy thuốc",
+    "pharmacy.kiem_ke_ca_bo_do": "Bỏ lần kiểm kê đếm dở của ngày trước (không chốt)",
     "pharmacy.kiem_ke_ca_chot": "Chốt phiếu kiểm kê ca ở quầy thuốc",
     "pharmacy.kiem_ke_ca_dieu_chinh": "Điều chỉnh tồn quầy theo kiểm kê",
     "pharmacy.kiem_ke_ca_hoan_tac": "Hoàn tác điều chỉnh theo kiểm kê",
@@ -353,15 +354,9 @@ EVENT_LABELS: dict[str, str] = {
 #: nhật ký với tiền tố `work_item.`.
 #:
 #: DANH SÁCH NÀY PHẢI ĐÚNG BẰNG ràng buộc `work_item_event_command_check`
-#: (20260730000005_workflow_kernel.sql) — không hơn không kém. Bản trước sai cả
-#: hai chiều, đúng kiểu "viết theo hình dung" mà chính file này lên án:
-#:
-#:     thiếu `create`   — lệnh DUY NHẤT đang có dữ liệu thật. Người vận hành mở
-#:                        Lịch sử thao tác thấy nguyên chuỗi `work_item.create`.
-#:     thừa  4 lệnh     — claim/release/block/unblock: ràng buộc CHECK không cho
-#:                        ghi, nên chúng chưa từng và không thể xảy ra.
-#:
-#: Bài kiểm chống lệch nay ĐỌC THẲNG ràng buộc ấy ra từ file migration và soi cả
+#: (20260730000005_workflow_kernel.sql) — không hơn không kém (viết theo hình dung
+#: từng thiếu `create`, thừa claim/release/block/unblock mà CHECK không cho ghi).
+#: Bài kiểm chống lệch ĐỌC THẲNG ràng buộc ấy ra từ file migration và soi cả
 #: hai chiều, nên bảng này không tự trôi khỏi hệ thống được nữa.
 WORK_ITEM_LABELS: dict[str, str] = {
     "work_item.create": "Mở bước trong quy trình",

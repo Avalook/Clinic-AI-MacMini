@@ -39,6 +39,19 @@ test("chip lọc Chưa đếm / Khác số chép theo cờ máy chủ; lọc tí
   assert.doesNotMatch(kiem, />\s*Lưu số đếm\s*</);
 });
 
+test("bấm staging 09/12: lần đếm dở chốt sang hôm sau ghi rõ ngày chốt; bỏ chữ cũ / nút thừa", () => {
+  const kiem = doc(`${INV}/KiemKeCa.tsx`);
+  const dc = doc(`${INV}/DauCuoiNgay.tsx`);
+  // "11:56 ngày 8/12" (giờ chốt 9/12 ghép ngày của lần) → "ngày 8/12 (chốt 11:56 ngày 9/12)".
+  assert.match(dc, /\(chốt \$\{gioVn\(luc\)\} ngày \$\{ngayVn\(ngayChot\)\}\)/);
+  assert.match(dc, /tenGanNhat\(nhac\.dau_ngay, nhac\.dau_ngay_luc\)/);
+  assert.match(doc(`${INV}/DanhSachLan.tsx`), /ngayChot === g\.ngay \?/);
+  // Không còn tô xanh → câu báo chép không nói "Ô xanh".
+  assert.doesNotMatch(kiem, /Ô xanh/);
+  // Lần đang đếm đã mở bên dưới thì không hiện nút "Tiếp tục lần đang đếm".
+  assert.match(kiem, /!\(coNhap && phieu\?\.trang_thai === "NHAP"\)/);
+});
+
 test("nút chép nói rõ chép từ lần nào (máy chủ `nhac.nguon_chep_*`)", () => {
   const kiem = doc(`${INV}/KiemKeCa.tsx`);
   assert.match(doc(`${INV}/DauCuoiNgay.tsx`), /nhac\?\.nguon_chep_luc/);
