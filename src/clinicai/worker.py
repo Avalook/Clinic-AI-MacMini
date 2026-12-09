@@ -335,14 +335,12 @@ async def _run_su_kien() -> None:
 
 
 async def _run_day_tep() -> None:
-    """Chế độ 5 (--day-tep): đẩy tệp kết quả ổ VPS → Viettel CFS.
-
-    Mỗi ``day_tep.NHIP_GIAY`` (30s) một vòng; vòng không bao giờ ném, mọi thao
-    tác ổ có hạn giờ — ổ treo thì bỏ lượt, nhịp tim vẫn đập. Chỉ MỘT tiến trình
-    được đẩy: khoá tư vấn cấp phiên trên một kết nối giữ riêng; không lấy được
-    thì chờ (container thứ hai đứng im, không tranh tệp).
-    """
+    """Chế độ 5 (--day-tep): đẩy tệp ổ VPS → CFS + ảnh báo lỗi lên Notion (cần ổ).
+    Mỗi ``NHIP_GIAY`` (30s) một vòng, không bao giờ ném; ổ treo thì bỏ lượt, nhịp
+    tim vẫn đập. Chỉ MỘT tiến trình đẩy: khoá tư vấn trên một kết nối giữ riêng;
+    không lấy được thì chờ (container thứ hai đứng im, không tranh tệp)."""
     from clinicai.core.database import close_pool, create_pool
+    from clinicai.services import bao_loi_tep_notion as tep_notion
     from clinicai.services import day_tep, don_tep_ket_qua, media_service
 
     pool = await create_pool()
@@ -382,6 +380,7 @@ async def _run_day_tep() -> None:
                     day = ket.get("day") or {}
                     if day.get("da_day") or day.get("loi"):
                         logger.info("day_tep_vong", **day)
+                    await tep_notion.vong_tep_notion(pool)  # không ném
                 _beat()
             except Exception:
                 # Mất kết nối DB… — không được làm chết tiến trình.

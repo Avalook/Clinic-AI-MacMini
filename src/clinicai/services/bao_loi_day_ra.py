@@ -10,8 +10,9 @@ Chạy mỗi phút trong worker su-kien, KHÔNG ở lượt nhân viên bấm G�
 chậm hay sập thì nhân viên không phải chờ. Sổ ``phieu_bao_loi_day_ra`` giữ đã
 đẩy tới đâu; lỗi thì vòng sau thử lại. Một chiều: sửa trên Notion không về hệ.
 
-Ảnh/video KHÔNG gửi đi — ảnh màn hình có thể có tên/SĐT khách; chỉ gửi số tệp
-và link mở phiếu trên hệ thống.
+Ảnh/video lên ô Tệp của trang Notion (Tuyền 09/12 tối) — do
+``bao_loi_tep_notion`` chạy trong worker day-tep (container gắn ổ tệp); vòng
+này không gửi ô đó. Telegram chỉ báo số tệp + link.
 
 Bật bằng biến môi trường, chỉ đặt ở ``.env.prod`` (staging không đặt ⇒ không
 đẩy gì — staging nạp lại bản sao prod mỗi đêm, không được dội lên Notion thật):
@@ -150,6 +151,7 @@ _MA_CA_KENH = {0, 401, 403, 404, 409, 429}
 class GuiRaError(Exception):
     def __init__(self, kenh: str, ma: int, chu: str) -> None:
         super().__init__(f"{kenh} {ma}: {chu}"[:500])
+        self.ma = ma
         self.ca_kenh = ma in _MA_CA_KENH or ma >= 500
 
 
@@ -239,6 +241,39 @@ async def ghi_notion(
     return str(than["id"])
 
 
+async def trang_notion_da_xoa(c: httpx.AsyncClient, ch: CauHinh, page_id: str) -> bool:
+    """Người dùng đã xoá trang này trên Notion chưa? Hỏi sau khi sửa trang bị từ
+    chối: thùng rác ⇒ 400, xoá hẳn ⇒ 404 (docs Notion: status-codes, trash-page).
+    404 cũng là mã của "mất quyền vào cả bảng" ⇒ chỉ kết luận xoá khi bảng VẪN
+    vào được; bảng cũng 404 thì ném — đó là lỗi CẢ KÊNH, không phải của phiếu."""
+    try:
+        than = await _goi_api_ngoai(
+            c,
+            ch,
+            "notion",
+            "GET",
+            f"{NOTION_API}/pages/{page_id}",
+            headers=_dau_notion(ch),
+        )
+    except GuiRaError as e:
+        if e.ma != 404:
+            raise
+        await _goi_api_ngoai(
+            c,
+            ch,
+            "notion",
+            "GET",
+            f"{NOTION_API}/data_sources/{ch.notion_nguon}",
+            headers=_dau_notion(ch),
+        )
+        return True
+    return bool(than.get("in_trash") or than.get("archived"))
+
+
+#: Ghi vào sổ khi trang đã bị xoá — hiện ở cột lỗi Notion, không thử lại nữa.
+TRANG_DA_XOA = "Trang Notion đã bị xoá trên Notion — không đẩy phiếu này nữa"
+
+
 # ── Một vòng ───────────────────────────────────────────────────────────────
 
 
@@ -305,7 +340,7 @@ async def _mot_kenh(
         await _ghi_so_day(pool, p, **{f"{kenh}_loi": str(e)})
         logger.warning("bao_loi_day_ra_kenh_loi", kenh=kenh, loi=str(e)[:200])
         return
-    await _ghi_so_day(pool, p, **cot, **{f"{kenh}_loi": None})
+    await _ghi_so_day(pool, p, **{f"{kenh}_loi": None, **cot})
     dem[kenh] += 1
 
 
@@ -320,12 +355,18 @@ async def _day_notion(
     c: httpx.AsyncClient, ch: CauHinh, p: dict[str, Any]
 ) -> dict[str, Any]:
     trang = p["notion_page_id"] or await tim_trang_notion(c, ch, p["id"])
-    trang = await ghi_notion(c, ch, trang, thuoc_tinh_notion(p, ch.link_goc))
-    return {
-        "notion_page_id": trang,
-        "notion_dau": p["dau"],
-        "notion_luc": datetime.now(CLINIC_TZ),
-    }
+    da_day = {"notion_dau": p["dau"], "notion_luc": datetime.now(CLINIC_TZ)}
+    try:
+        trang = await ghi_notion(c, ch, trang, thuoc_tinh_notion(p, ch.link_goc))
+    except GuiRaError as e:
+        # Người dùng xoá trang trên Notion ⇒ tôn trọng: giữ id cũ (không tạo
+        # lại), ghi dấu hiện tại (không thử mãi), báo ở cột lỗi. 404 mà không
+        # kiểm thì bị coi là lỗi cả kênh ⇒ phiếu cũ đứng đầu chặn mọi phiếu sau.
+        co_the_xoa = bool(trang) and e.ma in (400, 404)
+        if not (co_the_xoa and await trang_notion_da_xoa(c, ch, str(trang))):
+            raise
+        return {**da_day, "notion_loi": TRANG_DA_XOA}
+    return {"notion_page_id": trang, **da_day}
 
 
 __all__ = [
@@ -338,4 +379,5 @@ __all__ = [
     "ghi_notion",
     "gui_telegram",
     "tim_trang_notion",
+    "trang_notion_da_xoa",
 ]
