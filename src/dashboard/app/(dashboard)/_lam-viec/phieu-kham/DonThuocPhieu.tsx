@@ -29,7 +29,7 @@ import ODonVi from "../../ODonVi";
 import ChipHetKhoQuay from "./ChipHetKhoQuay";
 import { useTinhCachDung } from "./useTinhCachDung";
 import KyKinh, { type Kinh, type Moc } from "./KyKinh";
-import MauDonGoiY, { ChuNut } from "./MauDonGoiY";
+import MauDonGoiY, { ChuNut, NUT_HANG } from "./MauDonGoiY";
 import { dongKetQua, type CachDungCT } from "@/lib/cach-dung";
 import {
   dongTuMau,
@@ -135,13 +135,14 @@ export default function DonThuocPhieu({
   const nutKho = (
     <Button
       type="button"
-      size={visitId ? "lg" : "sm"}
+      size={visitId ? "md" : "sm"}
+      className={visitId ? NUT_HANG : ""}
       variant={moDanhMuc ? "soft" : "secondary"}
       aria-expanded={moDanhMuc}
       onClick={() => setMoDanhMuc(!moDanhMuc)}
     >
       {visitId ? (
-        <ChuNut ten="Thuốc có ở kho / quầy" phu={`${chon.length} thuốc · thêm tuỳ ý`} />
+        <ChuNut ten="Thuốc có ở kho / quầy" phu={`${chon.length} thuốc · thêm tuỳ ý`} xuongDong />
       ) : (
         `Thuốc có ở kho / quầy (${chon.length})`
       )}

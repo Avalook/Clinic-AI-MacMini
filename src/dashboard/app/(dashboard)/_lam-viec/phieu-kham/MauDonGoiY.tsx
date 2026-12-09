@@ -20,12 +20,20 @@ import {
 } from "@/lib/mau-don";
 import type { DongThuoc, MauThuoc } from "@/lib/phieu-kham";
 
-/** Chữ trong nút: tên + một dòng phụ nhỏ. */
-export function ChuNut({ ten, phu }: { ten: string; phu: string | null }) {
-  if (!phu) return <span>{ten}</span>;
+/** Cỡ chung cho mọi nút trong hàng (cả nút kho; dùng với size="md"): kín ô lưới,
+ * chữ canh trái. `!` vì `buttonClass` đã có h-8/justify-center/nowrap — Tailwind
+ * không chọn theo thứ tự lớp. Khối ở bàn khám chỉ ~560px: 5 nút cỡ "lg" không vừa. */
+export const NUT_HANG =
+  "h-auto! min-h-10 w-full justify-start! whitespace-normal! py-1.5 text-left";
+
+/** Chữ trong nút: tên + một dòng phụ nhỏ. Tên giữ một dòng ("Phổ biến / 1" gãy
+ * trông như lỗi), trừ khi `xuongDong` — chỉ nút kho, tên dài nhất hàng. */
+export function ChuNut({ ten, phu, xuongDong = false }: { ten: string; phu: string | null; xuongDong?: boolean }) {
+  const lopTen = xuongDong ? "" : "whitespace-nowrap";
+  if (!phu) return <span className={lopTen}>{ten}</span>;
   return (
     <span className="flex flex-col items-start leading-tight">
-      <span>{ten}</span>
+      <span className={lopTen}>{ten}</span>
       <span className="text-label font-normal text-ink-muted">{phu}</span>
     </span>
   );
@@ -83,13 +91,16 @@ export default function MauDonGoiY({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Màn rộng: mọi nút MỘT hàng (Tuyền 09/12), ô rộng theo chữ, thừa chỗ thì giãn
+          đều; khối ở bàn khám chỉ ~560px nên chữ dài được xuống dòng. Màn hẹp: lưới 2 cột. */}
+      <div className="grid grid-cols-2 items-stretch gap-2 lg:grid-flow-col lg:grid-cols-none lg:auto-cols-auto">
         {nutKho}
         {ds.map((m) => (
           <Button
             key={m.ma}
             type="button"
-            size="lg"
+            size="md"
+            className={NUT_HANG}
             variant={dang === m.ma ? "soft" : "secondary"}
             aria-pressed={dang === m.ma}
             title={chuThuocMau(m)}
