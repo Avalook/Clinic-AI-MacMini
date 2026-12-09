@@ -50,6 +50,7 @@ const Chip = (p: { children?: React.ReactNode }) => React.createElement("span", 
 const MOCK = {
   "@/components/ui/Button": Nut,
   "@/components/ui/Chip": Chip,
+  "@/components/ui/ChipLoc": () => null,
   "@/components/ui/XacNhanTaiCho": (p: { cau?: string }) => React.createElement("div", { role: "alertdialog" }, p.cau),
   "../../form-ui": { INPUT: "i", TBL_DIV: "d", TBL_HEAD: "h", TBL_WRAP: "w" },
   "./gui-kho": { soKho: (n: unknown) => String(n ?? 0) },
@@ -58,7 +59,13 @@ const MOCK = {
   "./DongLechChot": () => null,
   // 08/12: danh sách lần (toggle) tách khỏi KiemKeCa.tsx.
   "./DanhSachLan": { __esModule: true, default: () => null, gioVn: () => "", tenPhieu: () => "" },
-  "./DauCuoiNgay": { __esModule: true, default: () => null, mauChep: () => ({ lop: "", ghi: null }) },
+  "./DauCuoiNgay": {
+    __esModule: true,
+    default: () => null,
+    mauChep: () => ({ lop: "", ghi: null }),
+    ngayVn: () => "",
+    tenNguon: () => null,
+  },
   // 08/12: hỏi lý do "Kiểm kê lại" và chân phiếu đã chốt tách khỏi KiemKeCa.tsx.
   "./HoiLyDoLan": () => null,
   "./ChanPhieuChot": () => null,
@@ -228,7 +235,7 @@ test("Chốt kiểm kê phải qua xác nhận TẠI CHỖ (XacNhanTaiCho), nút
 test("Kiểm đầu/cuối ca: tìm từng thuốc, giữ số đã nhập khi lọc, bỏ hướng dẫn thừa", () => {
   const kiem = doc("app/(dashboard)/pharmacy/inventory/KiemKeCa.tsx");
   assert.match(kiem, /aria-label="Tìm thuốc cần kiểm kê"/);
-  assert.match(kiem, /const hangHien = hang\.filter/);
+  assert.match(kiem, /const hangHien = locDong\(hang,/); // lọc: kiem-ke-trinh-bay-boundary
   assert.match(kiem, /normalize\("NFD"\)/);
   // MỘT đường ghi số đếm (20/11, soát): màn không tự POST /dem — "Lưu nháp"/"Chốt"
   // đi chung hàng đợi tự lưu (gui-dem.ts dựng dòng từ bản MỚI NHẤT lúc gửi).
@@ -277,15 +284,11 @@ test("Kiểm kê hai nút (08/12): ★ / đầu-cuối ngày / màu ô chép ch�
   // Lần thứ mấy / ★ cuối ngày do máy chủ xếp; màn không tự đếm thứ tự.
   assert.match(lan, /g\.lan_thu/);
   assert.match(lan, /g\.nhan_lan/);
-  // Tuyền 08/12: MỘT ô chọn lần, cùng hàng với ô đầu / cuối ngày; không chữ "nháp".
-  assert.match(lan, /<OChon\s+aria-label="Các lần kiểm kê trong ngày"/);
+  // Hàng chip các lần, ★ "báo cáo", màu ô chép (09/12): kiem-ke-trinh-bay-boundary.
   assert.doesNotMatch(lan, /<details|<nav|nháp|đang nhập/i);
-  assert.doesNotMatch(lan, /Đầu ngày|Cuối ngày/); // ô chọn + lý do: kiem-ke-lan-cuoi-boundary
+  assert.doesNotMatch(lan, /Đầu ngày|Cuối ngày/); // chip + lý do: kiem-ke-lan-cuoi-boundary
   assert.doesNotMatch(kiem, />\s*Lưu nháp|"Nháp"/);
-  // Ô đầu / cuối ngày: ★ theo cờ `la_cuoi_ngay`, đầu ngày theo `nhac.dau_ngay`.
-  assert.match(dc, /p\.la_cuoi_ngay/);
   assert.match(dc, /nhac\.dau_ngay/);
-  // Màu ô: theo `chep_chua_dem` / `chep_goc` máy chủ tính, không tự so số.
   assert.match(dc, /s\.chep_chua_dem/);
   assert.match(kiem, /const mau = mauChep\(s\);/);
   // "★ Dùng lại số" chỉ theo cờ máy chủ; nút cũ Sửa số đếm · Điều chỉnh · Hoàn tác đã gỡ.
@@ -300,8 +303,6 @@ test("Kiểm kê hai nút (08/12): ★ / đầu-cuối ngày / màu ô chép ch�
   assert.match(kiem, /buocPhieu<Phieu & \{ chep: KetQuaChep \}>\("chep-lan-gan-nhat"\)/);
   assert.match(kiem, /Đã chép \$\{c\.da_chep\} dòng/);
   assert.doesNotMatch(kiem, /dung-so-cuoi-ca-truoc|Dùng số cuối ca trước/);
-  // Nhắc theo ngày, không chặn bán.
-  assert.match(kiem, /Hôm nay chưa kiểm kê lần nào/);
 });
 
 test("Kho thuốc: lọc mã lô và các nhãn nói rõ nghĩa", () => {

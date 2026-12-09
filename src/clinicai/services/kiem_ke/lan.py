@@ -12,6 +12,7 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import CLINIC_TZ, doc_ngay_xem, hom_nay_vn
 from clinicai.services.kiem_ca_theo_lo import chep_lo_ca_truoc
+from clinicai.services.kiem_ke.chep import sua_tong
 from clinicai.services.kiem_ke_ca_service import (
     _co_so,
     _doc_phieu,
@@ -123,6 +124,8 @@ async def _da_kiem_hom_nay(
     )
 
 
+_KHONG_PHIEU = "00000000-0000-0000-0000-000000000000"  # `$3` khi chưa có lần đang đếm
+
 #: Lần chốt gần nhất theo GIỜ CHỐT của lần gốc (mọi loại, cả cùng ca) — hoặc đúng
 #: lần `$4` ("★ Dùng lại số lần này") — lấy bản chốt mới nhất của chuỗi bản sửa.
 _NGUON_SQL = """
@@ -187,6 +190,7 @@ async def chep_lan_gan_nhat(
         )
         da_chep = int(str(ket).split()[-1])
         await chep_lo_ca_truoc(conn, nguon["id"], pid)
+        await sua_tong(conn, nguon["id"], pid)
         await conn.execute(
             "UPDATE public.kiem_ke_ca SET dung_so_ca_truoc = true,"
             " chep_tu_id = $2::uuid WHERE id = $1::uuid",
@@ -233,6 +237,9 @@ class NhacKiemKe(BaseModel):
     lan_cuoi_luc: datetime | None
     dau_ngay: date | None = None
     dau_ngay_luc: datetime | None = None
+    # Nút "Chép số …" chép từ đâu — đúng nguồn `chep_lan_gan_nhat` (lần chốt mới nhất).
+    nguon_chep_luc: datetime | None = None
+    nguon_chep_ngay: date | None = None
 
 
 async def nhac_kiem_ke(
@@ -264,7 +271,12 @@ async def nhac_kiem_ke(
             _co_so(identity),
             d,
         )
+        nguon = await conn.fetchrow(
+            _NGUON_SQL, identity.clinic_id, _co_so(identity), _KHONG_PHIEU, None
+        )
     return {
+        "nguon_chep_luc": nguon["chot_luc"] if nguon else None,
+        "nguon_chep_ngay": nguon["ngay"] if nguon else None,
         "ngay": d.isoformat(),
         "so_lan": int(r["so_lan"]),
         "chua_kiem": int(r["so_lan"]) == 0,
