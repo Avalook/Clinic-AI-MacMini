@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-09 10:16. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-09 12:20. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -1418,7 +1418,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - GET `/api/v1/pharmacy/kiem-ke-ca/nhac` → `src/clinicai/api/v1/routers/pharmacy.py:nhac_kiem_ke_ca` → lan.nhac_kiem_ke
 - GET `/api/v1/pharmacy/kiem-ke-ca` → `src/clinicai/api/v1/routers/pharmacy.py:ds_kiem_ke_ca` → danh_sach.danh_sach_lan
 - POST `/api/v1/pharmacy/kiem-ke-ca` → `src/clinicai/api/v1/routers/pharmacy.py:mo_kiem_ke_ca` → lan.mo_lan
-- test: src/tests/services/test_kiem_ke_gop_db.py, src/tests/services/test_kiem_ca_theo_lo_db.py, src/tests/services/test_quyen_kho_quay_db.py
+- test: src/tests/services/test_kiem_ke_gop_db.py, src/tests/services/test_kiem_ke_trinh_bay_db.py
 - màn dùng: /pharmacy/inventory
 
 #### `/api/pharmacy/kiem-ke-ca/[id]` · `src/dashboard/app/api/pharmacy/kiem-ke-ca/[id]/route.ts`
@@ -1433,7 +1433,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - POST `/api/v1/pharmacy/kiem-ke-ca/{phieu_id}/dem` → `src/clinicai/api/v1/routers/pharmacy.py:luu_dem_kiem_ke_ca` → kiem_ke_ca_service.luu_dem
 - POST `/api/v1/pharmacy/kiem-ke-ca/{phieu_id}/dieu-chinh` → `src/clinicai/api/v1/routers/pharmacy.py:dieu_chinh_kiem_ke_ca` → kiem_ke_ca_service.dieu_chinh_theo_kiem_ke
 - POST `/api/v1/pharmacy/kiem-ke-ca/{phieu_id}/hoan-tac-dieu-chinh` → `src/clinicai/api/v1/routers/pharmacy.py:hoan_tac_dieu_chinh_kiem_ke_ca` → kiem_ke_ca_service.hoan_tac_dieu_chinh
-- test: src/tests/services/test_kiem_ca_theo_lo_db.py, src/tests/services/test_kiem_ke_ca_db.py, src/tests/services/test_kiem_ke_gop_db.py (+2)
+- test: src/tests/services/test_kiem_ke_ca_db.py, src/tests/services/test_kiem_ca_theo_lo_db.py, src/tests/services/test_kiem_ke_gop_db.py (+3)
 - màn dùng: (không màn nào gọi thấy được ?)
 
 #### `/api/phieu` · `src/dashboard/app/api/phieu/route.ts`

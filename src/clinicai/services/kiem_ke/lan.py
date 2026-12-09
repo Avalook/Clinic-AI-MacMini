@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import asyncpg
@@ -12,6 +12,7 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import CLINIC_TZ, doc_ngay_xem, hom_nay_vn
 from clinicai.services.kiem_ca_theo_lo import chep_lo_ca_truoc
+from clinicai.services.kiem_ke.chep import sua_tong
 from clinicai.services.kiem_ke_ca_service import (
     _co_so,
     _doc_phieu,
@@ -39,9 +40,10 @@ async def mo_lan(
     """Bấm "Kiểm kê": mở lần mới, hoặc trả lại lần đang nháp của cơ sở (mỗi cơ sở MỘT
     lần nháp — UNIQUE ở Postgres, hai người bấm cùng lúc nhận cùng một phiếu).
 
-    Ngày / ca của lần = lúc mở. Lần nháp bỏ quên từ hôm trước: chưa đếm dòng nào thì
-    dời sang hôm nay; đã có số thì GIỮ (không tự xoá số người đã gõ) và trả
-    ``nhap_ngay_cu`` để màn nói "chốt hoặc xoá số rồi kiểm lại".
+    Ngày / ca của lần = lúc mở. Lần đếm dở của ngày trước (không chốt) bị BỎ rồi mở
+    lần mới cho hôm nay — Tuyền 09/12: hôm qua không chốt = hôm qua chưa kiểm kê, không
+    bắt quay về hôm qua để chốt. Lần dở chỉ là số đang gõ (chưa đổi tồn); nhật ký giữ
+    ngày + số dòng đã bỏ, ``bo_do_ngay`` để màn nói rõ.
 
     Lý do (`ghi_chu`, Tuyền 08/12): mỗi lần là một lần kiểm; hôm nay đã có lần chốt
     thì lần MỚI phải ghi lý do kiểm lại. Lần 1 trong ngày không cần."""
@@ -56,6 +58,7 @@ async def mo_lan(
         bay_gio = await conn.fetchval("SELECT now()")
         hom_nay: date = bay_gio.astimezone(CLINIC_TZ).date()
         ca = ca_cua_gio(bay_gio, settings)
+        bo_do_ngay = await _bo_lan_do_ngay_truoc(conn, identity, hom_nay)
         pid = await conn.fetchval(
             "INSERT INTO public.kiem_ke_ca (clinic_id, location_id, ngay, ca, loai,"
             " ghi_chu, tao_boi) VALUES ($1::uuid, $2::uuid, $3, $4, 'KIEM_KE', $5,"
@@ -74,27 +77,11 @@ async def mo_lan(
             raise ValidationError(  # giao dịch huỷ — không để lại lần nháp
                 "Hôm nay đã kiểm kê — ghi lý do kiểm lại (vd: lần trước đếm sai)."
             )
-        nhap_ngay_cu = False
         if pid is None:
             cu = await conn.fetchrow(_NHAP_SQL, identity.clinic_id, co_so)
             if cu is None:  # lần nháp vừa được chốt giữa hai câu lệnh
                 raise ConflictError("Lần kiểm vừa được chốt — bấm Kiểm kê lần nữa.")
             pid = cu["id"]
-            if cu["ngay"] < hom_nay:
-                trong = not await conn.fetchval(
-                    "SELECT 1 FROM public.kiem_ke_ca_dong WHERE kiem_ke_ca_id ="
-                    " $1::uuid LIMIT 1",
-                    pid,
-                )
-                if trong:
-                    await conn.execute(
-                        "UPDATE public.kiem_ke_ca SET ngay = $2, ca = $3,"
-                        " tao_luc = now() WHERE id = $1::uuid",
-                        pid,
-                        hom_nay,
-                        ca,
-                    )
-                nhap_ngay_cu = not trong
         if moi:
             await ghi_nhat_ky(
                 conn,
@@ -105,7 +92,40 @@ async def mo_lan(
                 payload={"ngay": hom_nay.isoformat(), "ca": ca, "loai": "KIEM_KE"},
             )
         kq = await _doc_phieu(conn, identity, str(pid))
-    return {**kq, "moi_mo": moi, "nhap_ngay_cu": nhap_ngay_cu}
+    return {**kq, "moi_mo": moi, "bo_do_ngay": bo_do_ngay}
+
+
+async def _bo_lan_do_ngay_truoc(
+    conn: asyncpg.Connection, identity: StaffIdentity, hom_nay: date
+) -> date | None:
+    """Xoá lần đếm dở (NHAP) của ngày trước — khoá dòng như mọi lệnh ghi lần nháp,
+    nên tab còn tự lưu vào nó chờ rồi nhận 404 "Không tìm thấy phiếu".
+    Trả ngày đã bỏ."""
+    cu = await conn.fetchrow(
+        "SELECT id::text AS id, ngay FROM public.kiem_ke_ca WHERE clinic_id = $1::uuid"
+        " AND location_id = $2::uuid AND loai = 'KIEM_KE' AND trang_thai = 'NHAP'"
+        " AND phieu_truoc_id IS NULL AND ngay < $3 FOR UPDATE",
+        identity.clinic_id,
+        _co_so(identity),
+        hom_nay,
+    )
+    if cu is None:
+        return None
+    so_dong = await conn.fetchval(
+        "WITH x AS (DELETE FROM public.kiem_ke_ca_dong WHERE kiem_ke_ca_id = $1::uuid"
+        " RETURNING 1) SELECT count(*) FROM x",
+        cu["id"],
+    )
+    await conn.execute("DELETE FROM public.kiem_ke_ca WHERE id = $1::uuid", cu["id"])
+    await ghi_nhat_ky(
+        conn,
+        identity=identity,
+        event_type="pharmacy.kiem_ke_ca_bo_do",
+        aggregate_type="kiem_ke_ca",
+        aggregate_id=cu["id"],
+        payload={"ngay": cu["ngay"].isoformat(), "so_dong": int(so_dong)},
+    )
+    return cu["ngay"]  # type: ignore[no-any-return]
 
 
 async def _da_kiem_hom_nay(
@@ -122,6 +142,8 @@ async def _da_kiem_hom_nay(
         )
     )
 
+
+_KHONG_PHIEU = "00000000-0000-0000-0000-000000000000"  # `$3` khi chưa có lần đang đếm
 
 #: Lần chốt gần nhất theo GIỜ CHỐT của lần gốc (mọi loại, cả cùng ca) — hoặc đúng
 #: lần `$4` ("★ Dùng lại số lần này") — lấy bản chốt mới nhất của chuỗi bản sửa.
@@ -187,6 +209,7 @@ async def chep_lan_gan_nhat(
         )
         da_chep = int(str(ket).split()[-1])
         await chep_lo_ca_truoc(conn, nguon["id"], pid)
+        await sua_tong(conn, nguon["id"], pid)
         await conn.execute(
             "UPDATE public.kiem_ke_ca SET dung_so_ca_truoc = true,"
             " chep_tu_id = $2::uuid WHERE id = $1::uuid",
@@ -233,6 +256,11 @@ class NhacKiemKe(BaseModel):
     lan_cuoi_luc: datetime | None
     dau_ngay: date | None = None
     dau_ngay_luc: datetime | None = None
+    # Nút "Chép số …" chép từ đâu — đúng nguồn `chep_lan_gan_nhat` (lần chốt mới nhất).
+    nguon_chep_luc: datetime | None = None
+    nguon_chep_ngay: date | None = None
+    # Ngày liền trước ngày đang xem không có lần chốt nào = "Ngày … chưa kiểm kê".
+    ngay_truoc_chua_kiem: date | None = None
 
 
 async def nhac_kiem_ke(
@@ -240,6 +268,7 @@ async def nhac_kiem_ke(
 ) -> dict[str, Any]:
     """Ngày rác → hôm nay, không ném (đường đọc)."""
     d = doc_ngay_xem(ngay) or hom_nay_vn()
+    hom_truoc = d - timedelta(days=1)
     async with pool.acquire() as conn:
         dau = await conn.fetchrow(
             "SELECT ngay, chot_luc FROM public.kiem_ke_ca WHERE clinic_id = $1::uuid"
@@ -264,13 +293,19 @@ async def nhac_kiem_ke(
             _co_so(identity),
             d,
         )
+        nguon = await conn.fetchrow(
+            _NGUON_SQL, identity.clinic_id, _co_so(identity), _KHONG_PHIEU, None
+        )
     return {
+        "nguon_chep_luc": nguon["chot_luc"] if nguon else None,
+        "nguon_chep_ngay": nguon["ngay"] if nguon else None,
         "ngay": d.isoformat(),
         "so_lan": int(r["so_lan"]),
         "chua_kiem": int(r["so_lan"]) == 0,
         "lan_cuoi_luc": r["lan_cuoi_luc"],
         "dau_ngay": dau["ngay"] if dau else None,
         "dau_ngay_luc": dau["chot_luc"] if dau else None,
+        "ngay_truoc_chua_kiem": None if dau and dau["ngay"] >= hom_truoc else hom_truoc,
     }
 
 

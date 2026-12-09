@@ -36,7 +36,7 @@ test("kiểm kê gộp (08/12): một tab, các lần trong toggle, phiếu cũ 
   assert.match(kiem, /<DanhSachLan /);
   const lan = doc("../app/(dashboard)/pharmacy/inventory/DanhSachLan.tsx");
   assert.match(lan, /DAU: "Kiểm đầu ca"/); // phiếu cũ trước 08/12 vẫn có nhãn
-  assert.match(lan, /aria-label="Các lần kiểm kê trong ngày"/);
+  assert.match(lan, /nhan="Các lần kiểm kê trong ngày"/); // hàng chip (09/12)
 });
 
 test("nút xuất Excel lấy dữ liệu bảng/list đang hiển thị", () => {
