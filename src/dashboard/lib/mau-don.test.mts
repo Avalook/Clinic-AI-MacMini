@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { chuPhuMau, donTheoMau, mauDangKhop, type MauDon } from "./mau-don.ts";
+import { bamNutKho, chuPhuMau, donTheoMau, mauDangKhop, type MauDon } from "./mau-don.ts";
+
+test("bấm nút kho khi đơn đang là một mẫu: đơn về trống + mở kho; đơn tự kê: chỉ mở/đóng", () => {
+  assert.deepEqual(bamNutKho("pho_bien_1", false), { xoaDon: true, mo: true });
+  assert.deepEqual(bamNutKho("gan_nhat", true), { xoaDon: true, mo: true });
+  assert.deepEqual(bamNutKho(null, false), { xoaDon: false, mo: true });
+  assert.deepEqual(bamNutKho(null, true), { xoaDon: false, mo: false });
+});
 import type { DongThuoc, MauThuoc } from "./phieu-kham.ts";
 
 const mau: MauDon = {

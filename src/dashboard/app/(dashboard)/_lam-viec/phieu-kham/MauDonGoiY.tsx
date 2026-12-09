@@ -50,8 +50,9 @@ export default function MauDonGoiY({
   dong: DongThuoc[];
   mauThuoc: MauThuoc[];
   onDoi: (dong: DongThuoc[]) => void;
-  /** Nút "Thuốc có ở kho / quầy" — đứng đầu hàng. */
-  nutKho: ReactNode;
+  /** Nút "Thuốc có ở kho / quầy" — đứng đầu hàng; nhận mẫu đang khớp để bấm kho
+   *  thì đơn về trống (`bamNutKho`). */
+  nutKho: (dangKhop: string | null) => ReactNode;
 }) {
   const [goiY, setGoiY] = useState<MauDonGoiY | null>(null);
   const [bao, setBao] = useState<string | null>(null);
@@ -94,7 +95,7 @@ export default function MauDonGoiY({
       {/* Màn rộng: mọi nút MỘT hàng (Tuyền 09/12), ô rộng theo chữ, thừa chỗ thì giãn
           đều; khối ở bàn khám chỉ ~560px nên chữ dài được xuống dòng. Màn hẹp: lưới 2 cột. */}
       <div className="grid grid-cols-2 items-stretch gap-2 lg:grid-flow-col lg:grid-cols-none lg:auto-cols-auto">
-        {nutKho}
+        {nutKho(dang)}
         {ds.map((m) => (
           <Button
             key={m.ma}
@@ -126,7 +127,8 @@ export default function MauDonGoiY({
           </span>
         ) : null}
       </div>
-      {bao ? (
+      {/* Câu "đã chuyển sang mẫu" chỉ đúng khi đơn còn là mẫu đó. */}
+      {bao && dang ? (
         <p className="text-meta text-success" role="status">
           {bao}
         </p>

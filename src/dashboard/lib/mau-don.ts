@@ -83,6 +83,15 @@ export function mauDangKhop(ds: readonly MauDon[], dong: readonly DongThuoc[]): 
   return khop?.ma ?? null;
 }
 
+/** Bấm nút "Thuốc có ở kho / quầy" ở hàng nút mẫu. Nút kho cũng là một lựa chọn như
+ *  các mẫu (Tuyền 09/12: "chuyển về nút thuốc trong kho thì đơn kê sẵn phải mất"):
+ *  đơn đang ĐÚNG một mẫu → đơn về trống + mở kho để kê tuỳ ý. Đơn đã là đơn tự kê
+ *  (không khớp mẫu nào, hoặc trống) → chỉ mở/đóng danh sách kho, không xoá gì. */
+export function bamNutKho(dangKhop: string | null, dangMo: boolean): { xoaDon: boolean; mo: boolean } {
+  if (dangKhop) return { xoaDon: true, mo: true };
+  return { xoaDon: false, mo: !dangMo };
+}
+
 /** Dòng phụ dưới tên nút — CHỈ "Đơn gần nhất" có ("kê 05/12/2026"); ba nút Phổ biến
  *  không có dòng phụ (Tuyền 09/12: bỏ "N lần / 90 ngày"). */
 export function chuPhuMau(mau: MauDon): string | null {

@@ -39,6 +39,7 @@ import {
   type MauThuoc,
 } from "@/lib/phieu-kham";
 import { boTienCu } from "@/lib/tien-dong-thuoc";
+import { bamNutKho } from "@/lib/mau-don";
 
 // CÁCH DÙNG CẦN CHỖ (Tuyền 27/09/2026: "cho thêm không gian cho cách dùng
 // thuốc"). Bảng sáu cột chia đều cắt "Uống 1 viên sau ăn sáng, 1 viên sau ăn
@@ -130,16 +131,21 @@ export default function DonThuocPhieu({
     </label>
   );
 
-  // Bàn khám (có visitId): nút kho đứng đầu hàng nút mẫu đơn, cùng cỡ. Quầy thu
-  // không có mẫu → giữ nút nhỏ một dòng như cũ.
-  const nutKho = (
+  // Bàn khám (có visitId): nút kho đứng đầu hàng nút mẫu đơn, cùng cỡ; `dangKhop` =
+  // mẫu đơn đang khớp (MauDonGoiY tính) → bấm kho là đơn về trống. Quầy thu không có
+  // mẫu → giữ nút nhỏ một dòng như cũ.
+  const nutKho = (dangKhop: string | null) => (
     <Button
       type="button"
       size={visitId ? "md" : "sm"}
       className={visitId ? NUT_HANG : ""}
-      variant={moDanhMuc ? "soft" : "secondary"}
+      variant={moDanhMuc && !dangKhop ? "soft" : "secondary"}
       aria-expanded={moDanhMuc}
-      onClick={() => setMoDanhMuc(!moDanhMuc)}
+      onClick={() => {
+        const kq = bamNutKho(dangKhop, moDanhMuc);
+        if (kq.xoaDon) onDoi?.([]);
+        setMoDanhMuc(kq.mo);
+      }}
     >
       {visitId ? (
         <ChuNut ten="Thuốc có ở kho / quầy" phu={`${chon.length} thuốc · thêm tuỳ ý`} xuongDong />
@@ -156,7 +162,7 @@ export default function DonThuocPhieu({
           {visitId && onDoi ? (
             <MauDonGoiY visitId={visitId} dong={dong} mauThuoc={mauThuoc} onDoi={onDoi} nutKho={nutKho} />
           ) : (
-            <div className="flex flex-wrap gap-2">{nutKho}</div>
+            <div className="flex flex-wrap gap-2">{nutKho(null)}</div>
           )}
           {moDanhMuc ? (
             <div className="space-y-2 rounded-card border border-hairline p-3">
