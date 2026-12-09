@@ -17,9 +17,9 @@ test("tab đổi tên, link cũ the-kho / lich-su vẫn mở đúng tab", () => 
   assert.equal(existsSync(new URL(`../${THU_MUC}/TheKho.tsx`, import.meta.url)), false);
 });
 
-test("ba lối vào từ tên thuốc cùng mở tab Theo dõi thuốc", () => {
+test("các lối vào từ tên thuốc cùng mở tab Theo dõi thuốc", () => {
   assert.match(kho, /<DanhMucKho[^>]*onXemThe=\{xemThe\}/);
-  assert.match(kho, /<XuatNhapTon onXemThe=\{xemThe\}/);
+  assert.match(kho, /<BaoCaoTongHop onXemThe=\{xemThe\}/);
   assert.match(kho, /<InventoryBoard[^>]*onXemThe=\{xemThe\}/);
   assert.match(kho, /setTheoDoi\(\{ id \}\);\s*setTab\("theo_doi"\)/);
 });

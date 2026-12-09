@@ -13,7 +13,6 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services import kiem_ke_ca_service as kk
-from clinicai.services import lech_kiem_ke_service as lech
 from clinicai.services.pharmacy_service import PharmacyService
 from clinicai.services.quay_thuoc_service import QuayThuocService
 from tests.kiem_ca_cu import mo_phieu_cu
@@ -192,26 +191,6 @@ async def test_d_hoan_tac_phieu_cu_sau_khi_co_phieu_moi(q: Quay) -> None:
     await _kiem(q, drug, 45)  # phiếu sau xác nhận 45
     with pytest.raises(ConflictError, match="lần kiểm sau"):
         await kk.hoan_tac_dieu_chinh(q.pool, identity=q.duoc_si, phieu_id=a)
-    assert await _ton(q, lo) == 45
-
-
-async def test_e_sua_so_cu_sau_khi_co_phieu_moi(q: Quay) -> None:
-    drug = await _luu(q, f"Thuoc {uuid.uuid4().hex[:6]}", gia=1000, don_vi_ban="viên")
-    lo = await _lo(q, drug, 50, don_vi="viên")
-    a = await _kiem(q, drug, 45)
-    await _kiem(q, drug, 45)
-    dong = await q.pool.fetchval(
-        "SELECT id::text FROM kiem_ke_ca_dong WHERE kiem_ke_ca_id=$1::uuid", a
-    )
-    with pytest.raises(ConflictError, match="lần kiểm sau"):
-        await lech.sua_so_sau_cung(
-            q.pool,
-            identity=q.duoc_si,
-            nguon="CA",
-            dong_id=dong,
-            so_moi=48,
-            ly_do="đếm lại",
-        )
     assert await _ton(q, lo) == 45
 
 

@@ -1,6 +1,5 @@
 "use client";
 
-// Báo cáo kho có lối vào trong KHO; giữ lối QUẦY và URL cũ để không mất liên kết.
 // `ghiKho` / `ghiQuay` = cờ máy chủ (`/pharmacy/quyen-kho-quay`) — chỉ để ẨN nút ghi; máy
 // chủ vẫn tự kiểm ở mọi lệnh. Tab KHO theo `ghiKho`, tab QUẦY theo `ghiQuay`.
 
@@ -17,15 +16,14 @@ import KiemKho from "./KiemKho";
 import PhieuKhachTra from "./PhieuKhachTra";
 import PhieuNhap from "./PhieuNhap";
 import TheoDoiThuoc, { type ChonThuoc } from "./TheoDoiThuoc";
-import XuatNhapTon from "./XuatNhapTon";
 import ThuocDaXoa from "./ThuocDaXoa";
 
 type Khu = "kho" | "quay" | "tong_hop";
 type Tab =
-  | "bao_cao_kho" | "ton" | "nhap" | "chuyen_kho" | "theo_doi" | "danh_muc" | "kiem_kho"
+  | "ton" | "nhap" | "chuyen_kho" | "theo_doi" | "danh_muc" | "kiem_kho"
   | "thuoc_quay" | "kiem_ke" | "khach_tra" | "tong_hop";
 
-const TAB_KHO: readonly Tab[] = ["ton", "nhap", "chuyen_kho", "bao_cao_kho", "theo_doi", "danh_muc", "kiem_kho"];
+const TAB_KHO: readonly Tab[] = ["ton", "nhap", "chuyen_kho", "theo_doi", "danh_muc", "kiem_kho"];
 const TAB_QUAY: readonly Tab[] = ["thuoc_quay", "kiem_ke", "khach_tra"];
 const TAB_HOP_LE: readonly Tab[] = [...TAB_KHO, ...TAB_QUAY, "tong_hop"];
 
@@ -40,8 +38,10 @@ const TAB_CU: Record<string, Tab> = {
   "phieu_nhap": "nhap",
   "the_kho": "theo_doi",
   "lich_su": "theo_doi",
-  "bao_cao": "bao_cao_kho",
-  "xnt": "bao_cao_kho",
+  // 09/12: tab "Báo cáo kho" xoá hẳn (Tuyền) — link cũ mở Báo cáo tổng hợp.
+  "bao_cao_kho": "tong_hop",
+  "bao_cao": "tong_hop",
+  "xnt": "tong_hop",
 };
 
 const khuCua = (t: Tab): Khu => (t === "tong_hop" ? "tong_hop" : TAB_QUAY.includes(t) ? "quay" : "kho");
@@ -114,7 +114,6 @@ export default function KhoThuoc({
     { ma: "ton" as const, nhan: `Thuốc trong kho (${loKho.length} lô)` },
     { ma: "nhap" as const, nhan: "Nhập thuốc" },
     ...(coChuyenKho ? [{ ma: "chuyen_kho" as const, nhan: "Chuyển kho ↔ quầy" }] : []),
-    { ma: "bao_cao_kho" as const, nhan: "Báo cáo kho" },
     { ma: "theo_doi" as const, nhan: "Theo dõi thuốc" },
     {
       ma: "danh_muc" as const,
@@ -196,8 +195,6 @@ export default function KhoThuoc({
         <KiemKho batches={batches} ghiDuoc={ghiKho} thuoc={thuoc} tachKhoQuay={tachKhoQuay} />
       ) : tab === "theo_doi" ? (
         <TheoDoiThuoc chon={theoDoi} onChon={setTheoDoi} />
-      ) : tab === "bao_cao_kho" ? (
-        <XuatNhapTon onXemThe={xemThe} />
       ) : tab === "thuoc_quay" ? (
         // Không truyền `tachKhoQuay`: mỗi bảng chỉ còn một nơi chứa → cột "Nơi chứa" thừa.
         <InventoryBoard key={tab} batches={loQuay} thuoc={thuoc} ghiDuoc={ghiQuay} onXemThe={xemThe} taiQuay />

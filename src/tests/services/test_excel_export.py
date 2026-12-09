@@ -57,7 +57,7 @@ def test_xlsx_download_routes_keep_authenticated_dependencies() -> None:
     for router, path in (
         (reports.router, "/reports/cuoi-ngay.xlsx"),
         (cashier.router, "/cashier/lich-su.xlsx"),
-        (pharmacy.router, "/pharmacy/xuat-nhap-ton.xlsx"),
+        (pharmacy.router, "/pharmacy/theo-doi-thuoc.xlsx"),
     ):
         route = next(r for r in router.routes if getattr(r, "path", "") == path)
         assert isinstance(route, APIRoute)
@@ -113,11 +113,7 @@ def test_report_summary_matches_filtered_net_not_original_receipts() -> None:
 
 
 def test_report_detail_and_inventory_keep_tables_and_numeric_data() -> None:
-    from clinicai.services.excel_export import (
-        excel_date,
-        excel_datetime,
-        xlsx_inventory,
-    )
+    from clinicai.services.excel_export import excel_date, excel_datetime
     from clinicai.services.excel_report_export import xlsx_bao_cao, xlsx_hang_hoa
 
     report = _report()
@@ -133,20 +129,6 @@ def test_report_detail_and_inventory_keep_tables_and_numeric_data() -> None:
     assert book["Theo ngày"]["A2"].data_type == "d"
     assert book["Hoàn hủy"]["B2"].value.hour == 19
     assert load_workbook(BytesIO(xlsx_hang_hoa(report, "rác"))).active.tables
-    inventory = {
-        "dong": [
-            {
-                "ma_hang": "001",
-                "ten": "=1+1",
-                "ton_dau": Decimal("2.5"),
-                "gia_tri_ton": None,
-            }
-        ]
-    }
-    ws = load_workbook(BytesIO(xlsx_inventory(inventory))).active
-    assert ws["A2"].value == "001"
-    assert ws["B2"].data_type == "s"
-    assert ws["D2"].value == 2.5
     assert excel_date("rác") is None
     assert excel_datetime("rác") is None
     assert excel_datetime(datetime(2026, 10, 12)) == datetime(2026, 10, 12)

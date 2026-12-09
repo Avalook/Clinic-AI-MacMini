@@ -25,7 +25,6 @@ THU_KHO = {
     ("POST", f"{P}/kiem-kho"),
     ("POST", f"{P}/hoan-tac-kiem-kho"),
     ("POST", f"{P}/receive"),
-    ("POST", f"{P}/sua-so-kiem-ke"),  # sửa số sau cùng ở Báo cáo kho
     ("PUT", f"{T}/{{thuoc_id}}/cach-dung"),
     ("PUT", f"{T}/{{thuoc_id}}/don-vi-con"),
     ("GET", f"{T}/{{thuoc_id}}/xoa-duoc"),

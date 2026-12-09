@@ -9,13 +9,15 @@ const kiem = doc("../app/(dashboard)/pharmacy/inventory/KiemKeCa.tsx");
 const xuat = doc("../components/ui/XuatBangTrongVung.tsx");
 const nhap = doc("../app/(dashboard)/pharmacy/inventory/PhieuNhap.tsx");
 const danhMuc = doc("../app/(dashboard)/pharmacy/inventory/DanhMucKho.tsx");
-const baoCaoKho = doc("../app/(dashboard)/pharmacy/inventory/XuatNhapTon.tsx");
 const trangKho = doc("../app/(dashboard)/pharmacy/inventory/page.tsx");
 
-test("báo cáo kho chỉ nằm ở khu KHO; tab báo cáo cũ vẫn mở đúng tab mới", () => {
-  assert.match(kho, /const TAB_KHO[^\n]*"bao_cao_kho"/);
+test("09/12: tab Báo cáo kho xoá hẳn; link cũ mở Báo cáo tổng hợp", () => {
+  assert.doesNotMatch(kho, /const TAB_KHO[^\n]*"bao_cao/);
   assert.doesNotMatch(kho, /const TAB_QUAY[^\n]*"bao_cao/);
-  assert.match(kho, /"bao_cao": "bao_cao_kho"/);
+  assert.doesNotMatch(kho, /nhan: "Báo cáo kho"/);
+  for (const cu of ["bao_cao_kho", "bao_cao", "xnt"]) {
+    assert.match(kho, new RegExp(`"${cu}": "tong_hop"`));
+  }
 });
 
 test("trạng thái hạn thay cảnh báo kho và cho biết số lô theo từng trạng thái", () => {
@@ -59,17 +61,6 @@ test("dòng nhập thuốc gọn, nhãn ngắn và các ô có bề ngang theo m
 test("danh mục gọi rõ cột tồn là số lượng trong kho", () => {
   assert.match(danhMuc, /Số lượng trong kho/);
   assert.doesNotMatch(danhMuc, /<th className="px-3 py-2 text-right">Tồn<\/th>/);
-});
-
-test("báo cáo kho dùng bộ chọn lịch khoảng ngày gọn, bỏ phần mô tả và thanh ngày cũ", () => {
-  assert.doesNotMatch(kho, /Số thuốc vào – ra – còn theo khoảng ngày/);
-  assert.doesNotMatch(baoCaoKho, /Báo cáo kho theo thời gian|Chọn khoảng ngày để xem tồn đầu/);
-  assert.doesNotMatch(baoCaoKho, /ThanhNgay|Hôm nay|Tất cả|Tùy chọn|Tuỳ chọn/);
-  assert.match(baoCaoKho, /aria-label="Từ ngày"/);
-  assert.match(baoCaoKho, /aria-label="Đến ngày"/);
-  assert.match(baoCaoKho, /type="date"/);
-  assert.match(baoCaoKho, /congNgay\(homNay, -365\)/);
-  assert.match(baoCaoKho, /xuat-nhap-ton-xlsx\?tu=\$\{kq\.tu\}&den=\$\{kq\.den\}/);
 });
 
 test("form nhập lô tự đóng khi bấm thao tác khác trong danh sách kho", () => {

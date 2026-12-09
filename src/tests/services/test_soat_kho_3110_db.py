@@ -12,7 +12,6 @@ from clinicai.api.exceptions import ValidationError
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import bao_cao_cuoi_ngay_service as bc
 from clinicai.services import kiem_ke_ca_service as kk
-from clinicai.services import lech_kiem_ke_service as lech
 from clinicai.services import vat_tu_ban_service as vb
 from clinicai.services.don_vi_thuoc import kiem_doi_don_vi_goc
 from clinicai.services.payment_service import PaymentService
@@ -168,10 +167,6 @@ async def test_5_don_vi_viet_tat_kiem_ca_tru_hai_lan(q: Quay) -> None:
     )
     xem = await kk.xem_lech(q.pool, identity=ids, phieu_id=p["id"])
     assert not xem["dong"], "kệ khớp, phần chờ gán phải được tách"
-
-
-async def test_7_den_ngay_cuc_dai(q: Quay) -> None:
-    await lech.ds_lech(q.pool, identity=q.duoc_si, tu="2026-10-01", den="9999-12-31")
 
 
 async def test_8_den_ngay_cuc_dai_vat_tu(q: Quay) -> None:

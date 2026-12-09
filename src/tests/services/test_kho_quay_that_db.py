@@ -33,7 +33,6 @@ from clinicai.phieu_kham.hanh_trinh import dung_moc
 from clinicai.services import ban_thuoc_service, lo_thuoc_service
 from clinicai.services import kho_thuoc_service as kho
 from clinicai.services import kiem_ke_ca_service as kk
-from clinicai.services import lech_kiem_ke_service as lech
 from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
@@ -1120,9 +1119,7 @@ async def test_lo_khong_han_chuyen_duoc_hai_noi_cung_so_lo_phan_biet(co: Co) -> 
         lo_kho: -1,
         quay: 0,
     }
-    ds = await lech.ds_lech(co.q.pool, identity=co.ds, tu=_hom_nay(), den=_hom_nay())
-    d = next(x for x in ds["dong"] if x["so_lo"] == a["batch_code"])
-    assert d["noi_chua"] == "KHO" and d["so_so"] == 6 and d["so_dem"] == 5
+    assert (await _hang(co, lo_kho))["quantity_on_hand"] == 5
 
 
 # ── 9. Ngày đầu chuyển sang tách ──────────────────────────────────────────
@@ -1180,59 +1177,6 @@ async def test_quay_het_kho_con_van_giao_gan_lo_tu_quay_sau_khi_chuyen(co: Co) -
     assert await _so(co, drug) == {"KHO": D(4), "QUAY": D(2)}
 
 
-# ── 4b. Báo cáo lệch, quản lý sửa số ──────────────────────────────────────
-
-
-async def test_bao_cao_lech_va_sua_so_sau_cung_giu_lich_su(co: Co) -> None:
-    drug, lo = await _thuoc_ton(co, 10)
-    pid = await _mo(co, "CUOI", "SANG")
-    await _dem(co, pid, drug, 8)
-    await _chot(co, pid)
-    ds = await lech.ds_lech(co.q.pool, identity=co.ds, tu=_hom_nay(), den=_hom_nay())
-    d = next(x for x in ds["dong"] if x["drug_catalog_id"] == drug)
-    assert (d["so_so"], d["so_dem"], d["lech"], d["so_sau_cung"]) == (10, 8, -2, 8)
-    assert d["ly_do"] == "Đếm lệch thật" and d["nguoi"] and d["loai"] == "CUOI"
-
-    async def sua(so: Any, ly: Any = "Đếm lại") -> dict[str, Any]:
-        return await lech.sua_so_sau_cung(
-            co.q.pool,
-            identity=co.ds,
-            nguon="CA",
-            dong_id=d["dong_id"],
-            so_moi=so,
-            ly_do=ly,
-        )
-
-    with pytest.raises(ValidationError, match="lý do"):
-        await sua(9, " ")
-    with pytest.raises(ValidationError, match="không âm"):
-        await sua("rác")
-    with pytest.raises(ValidationError, match="trùng"):
-        await sua(8)
-    assert (await sua(9))["chenh"] == 1
-    assert (await _hang(co, lo))["quantity_on_hand"] == 9
-    assert (await sua(7))["chenh"] == -2  # so với số sau cùng, không phải số gốc
-    assert (await _hang(co, lo))["quantity_on_hand"] == 7
-    ds = await lech.ds_lech(co.q.pool, identity=co.ds, tu=_hom_nay(), den=_hom_nay())
-    d = next(x for x in ds["dong"] if x["drug_catalog_id"] == drug)
-    assert d["so_dem"] == 8 and d["so_sau_cung"] == 7
-    assert [x["so_moi"] for x in d["lich_su_sua"]] == [9, 7]
-    # Đã sửa thì không hoàn tác phiếu gốc nữa: sửa tiếp bằng dòng mới.
-    with pytest.raises(ConflictError, match="sửa số sau cùng"):
-        await kk.hoan_tac_dieu_chinh(co.q.pool, identity=co.ds, phieu_id=pid)
-    with pytest.raises(asyncpg.PostgresError, match="chỉ thêm"):
-        await co.q.pool.execute(
-            "UPDATE kiem_ke_sua_so SET so_moi = 1 WHERE dong_id = $1::uuid",
-            d["dong_id"],
-        )
-    await _bat_bien_so(co.q, [lo])
-
-
-async def test_bao_cao_lech_ngay_rac_khong_nem(co: Co) -> None:
-    kq = await lech.ds_lech(co.q.pool, identity=co.ds, tu="rác", den="31/13/2026")
-    assert kq["dong"] == [] and kq["tu"] == _hom_nay()
-
-
 # ── 10. Quyền ─────────────────────────────────────────────────────────────
 
 
@@ -1272,19 +1216,12 @@ async def test_quyen_cua_may_chu_chan_nguoi_khong_co_lego(co: Co) -> None:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://kho"
         ) as api:
-            for url, than in (
-                ("/api/v1/pharmacy/hoan-tac-giao", {"dispense_txn_id": xuat}),
-                (
-                    "/api/v1/pharmacy/sua-so-kiem-ke",
-                    {"nguon": "CA", "dong_id": str(uuid.uuid4()), "so_moi": 1},
-                ),
-            ):
-                r = await api.post(url, json=than)
-                assert r.status_code == 403, (url, r.text)
-            # Người chỉ xem kho: đọc được báo cáo lệch, không có nút và lệnh ghi bị 403.
+            r = await api.post(
+                "/api/v1/pharmacy/hoan-tac-giao", json={"dispense_txn_id": xuat}
+            )
+            assert r.status_code == 403, r.text
+            # Người chỉ xem kho: lệnh ghi vẫn bị 403.
             ai["ai"] = await _chi_xem_kho(co.q.pool, co.loc)
-            r = await api.get(f"/api/v1/pharmacy/lech-kiem-ke?tu={_hom_nay()}")
-            assert r.status_code == 200 and r.json()["sua_duoc"] is False
             r = await api.post(
                 "/api/v1/pharmacy/hoan-tac-giao", json={"dispense_txn_id": xuat}
             )
