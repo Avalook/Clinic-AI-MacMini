@@ -6,9 +6,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from clinicai.core.clock import CLINIC_TZ, iso
+from clinicai.core.clock import CLINIC_TZ
 from clinicai.services.bao_loi_luat import MUC_DO, TRANG_THAI
 
+#: Số khuôn cột Notion — nằm trong dấu đồng bộ (``bao_loi_day_ra._DOC``): tăng nó
+#: thì mọi trang đã ghi bằng khuôn cũ được SỬA lại đúng một lần.
+KHUON_NOTION = 2
 #: Notion: một khúc rich_text ≤ 2000 ký tự, ≤ 100 khúc một ô.
 _KHUC = 2000
 _TIN_TOI_DA = 4000  # Telegram trần 4096 ký tự
@@ -39,30 +42,46 @@ def link_phieu(p: dict[str, Any], link_goc: str) -> str:
     return f"{link_goc}/ops?tab=bao-loi&phieu={p['id']}"
 
 
+def _ngay_notion(moc: Any) -> dict[str, str] | None:
+    """Mốc giờ → ô ngày Notion theo GIỜ VIỆT NAM. Gửi kèm offset thì Notion hiện
+    theo UTC ("8:58 (UTC)" — Tuyền 09/12); có ``time_zone`` thì ``start`` phải
+    KHÔNG có offset (docs Notion: page-property-values › date)."""
+    if not isinstance(moc, datetime):
+        return None
+    gio_vn = moc.astimezone(CLINIC_TZ).replace(tzinfo=None, microsecond=0)
+    return {"start": gio_vn.isoformat(), "time_zone": str(CLINIC_TZ)}
+
+
+#: Ô kiểu Tệp chứa chính ảnh/video (Tuyền 09/12 tối: "ảnh và video về ô luôn,
+#: không cần link"). CHỈ ``bao_loi_tep_notion`` (worker day-tep, có ổ tệp) ghi ô
+#: này — ``thuoc_tinh_notion`` không gửi nó, nên sửa trang không xoá tệp đã gắn.
+O_TEP = "Hình ảnh / video ghi lại lỗi"
+
+#: Nhãn trạng thái TRÊN NOTION — Tuyền đặt "Chưa sửa" cho phiếu mới (09/12).
+_TRANG_THAI_NOTION = {**TRANG_THAI, "moi": "Chưa sửa"}
+
+
 def thuoc_tinh_notion(p: dict[str, Any], link_goc: str) -> dict[str, Any]:
     """Phiếu (dòng đọc ở ``bao_loi_day_ra._DOC``) → ``properties`` của trang
-    Notion. Tên cột khớp đúng bảng đã tạo 09/12 — đổi tên cột trên Notion thì
-    sửa ở đây."""
+    Notion. Tên cột = nhãn ô trên form báo lỗi (Tuyền 09/12). Đổi tên cột trên
+    Notion thì sửa ở đây VÀ tăng ``KHUON_NOTION`` để trang cũ được ghi lại."""
     tt = p.get("trang_thai") or "moi"
-    xu_ly_luc = iso(p.get("xu_ly_luc"))
+    xong = p.get("xu_ly_luc") if tt == "da_sua" else None
     return {
         "Name": {"title": _chu_notion(tieu_de(p))},
-        "Trạng thái": {"select": {"name": TRANG_THAI.get(tt, tt)}},
-        "Mức độ": {"select": {"name": MUC_DO.get(p["muc_do"], p["muc_do"])}},
-        "Người báo": {"rich_text": _chu_notion(p.get("ho_ten"))},
+        "Người báo lỗi": {"rich_text": _chu_notion(p.get("ho_ten"))},
         "Vai trò": {"rich_text": _chu_notion(p.get("vai_tro"))},
-        "Tài khoản gửi": {"rich_text": _chu_notion(p.get("tai_khoan"))},
-        "Gửi lúc": {"date": {"start": iso(p.get("gui_luc"))}},
-        "Đang làm": {"rich_text": _chu_notion(p.get("dang_lam"))},
-        "Khó ở bước": {"rich_text": _chu_notion(p.get("kho_o_buoc"))},
-        "Ảnh hưởng": {"rich_text": _chu_notion(p.get("anh_huong"))},
-        "Màn hình": {"rich_text": _chu_notion(p.get("man_hinh"))},
-        "Trình duyệt": {"rich_text": _chu_notion(p.get("trinh_duyet"))},
-        "Cỡ màn": {"rich_text": _chu_notion(p.get("co_man"))},
-        "Số tệp": {"number": int(p.get("so_tep") or 0)},
-        "Ghi chú xử lý": {"rich_text": _chu_notion(p.get("ghi_chu_xu_ly"))},
+        "Bạn đang làm việc gì?": {"rich_text": _chu_notion(p.get("dang_lam"))},
+        "Bạn gặp khó khăn ở bước nào?": {"rich_text": _chu_notion(p.get("kho_o_buoc"))},
+        "Ảnh hưởng thế nào đến công việc?": {
+            "rich_text": _chu_notion(p.get("anh_huong"))
+        },
+        "Mức độ ảnh hưởng": {"select": {"name": MUC_DO.get(p["muc_do"], p["muc_do"])}},
         "Người xử lý": {"rich_text": _chu_notion(p.get("nguoi_xu_ly"))},
-        "Xử lý lúc": {"date": {"start": xu_ly_luc} if xu_ly_luc else None},
+        "Trạng thái xử lý": {"select": {"name": _TRANG_THAI_NOTION.get(tt, tt)}},
+        "Xử lý xong lúc": {"date": _ngay_notion(xong)},
+        "Gửi lúc": {"date": _ngay_notion(p.get("gui_luc"))},
+        "Màn hình": {"rich_text": _chu_notion(p.get("man_hinh"))},
         "Mở trên hệ thống": {"url": link_phieu(p, link_goc)},
         "Mã phiếu": {"rich_text": _chu_notion(p["id"])},
     }
@@ -92,4 +111,11 @@ def tin_telegram(p: dict[str, Any], link_goc: str) -> str:
     return f"{than}\n{cuoi}"
 
 
-__all__ = ["link_phieu", "thuoc_tinh_notion", "tieu_de", "tin_telegram"]
+__all__ = [
+    "KHUON_NOTION",
+    "O_TEP",
+    "link_phieu",
+    "thuoc_tinh_notion",
+    "tieu_de",
+    "tin_telegram",
+]

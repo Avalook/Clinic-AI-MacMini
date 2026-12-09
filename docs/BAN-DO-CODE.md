@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-09 16:21. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-09 17:48. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -2114,6 +2114,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `phieu_bao_loi` | `20261203400000_phieu_bao_loi.sql` | 0 |
 | `phieu_bao_loi_day_ra` | `20261209300000_phieu_bao_loi_day_ra.sql` | 0 |
 | `phieu_bao_loi_tep` | `20261203400000_phieu_bao_loi.sql` | 0 |
+| `phieu_bao_loi_tep_notion` | `20261209310000_phieu_bao_loi_tep_notion.sql` | 0 |
 | `phieu_bao_loi_xu_ly` | `20261203400000_phieu_bao_loi.sql` | 1 |
 | `phieu_kham_lich_su` | `20260925000018_phieu_kham_lich_su.sql` | 0 |
 | `phieu_kham_luot` | `20260924000008_phieu_kham_luot.sql` | 0 |

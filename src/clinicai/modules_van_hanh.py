@@ -27,6 +27,7 @@ def khai_module_van_hanh() -> Module:
             "phieu_bao_loi_xu_ly",
             "phieu_bao_loi_tep",
             "phieu_bao_loi_day_ra",
+            "phieu_bao_loi_tep_notion",
         ],
     )
 

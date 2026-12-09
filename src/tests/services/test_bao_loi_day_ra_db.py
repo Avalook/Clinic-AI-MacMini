@@ -42,10 +42,17 @@ class Gia:
         self.ghi: list[tuple[str | None, dict[str, Any]]] = []
         self.hong: dict[str, int] = {}
         self.hong_phieu: set[str] = set()
+        #: id trang người dùng đã xoá trên Notion → mã Notion trả khi sửa nó
+        #: (400 = còn trong thùng rác, 404 = đã xoá hẳn).
+        self.xoa: dict[str, int] = {}
         mp.setattr(bao_loi_day_ra, "gui_telegram", self._tg)
         mp.setattr(bao_loi_day_ra, "ghi_notion", self._notion)
         mp.setattr(bao_loi_day_ra, "tim_trang_notion", self._tim)
+        mp.setattr(bao_loi_day_ra, "trang_notion_da_xoa", self._da_xoa)
         mp.setattr(bao_loi_day_ra, "LO_MOI_VONG", 1000)
+
+    async def _da_xoa(self, _c: object, _ch: CauHinh, page_id: str) -> bool:
+        return page_id in self.xoa
 
     async def _tg(self, _c: object, ch: CauHinh, chu: str) -> None:
         assert ch.tg_topic == 5657
@@ -63,6 +70,8 @@ class Gia:
             raise GuiRaError("notion", self.hong["notion"], "object_not_found")
         if _ma(props) in self.hong_phieu:
             raise GuiRaError("notion", 400, "validation_error")
+        if page_id in self.xoa:
+            raise GuiRaError("notion", self.xoa[page_id], "archived / not found")
         self.ghi.append((page_id, props))
         if page_id is None:
             page_id = self.tao[_ma(props)] = f"trang-{len(self.tao) + 1}"
@@ -98,7 +107,7 @@ async def test_phieu_moi_bao_mot_lan_va_cap_nhat_khi_doi_trang_thai(
     assert len(gia.tin_cua(pid)) == 1
     tao = gia.cua(pid)
     assert len(tao) == 1 and tao[0][0] is None, "lần đầu: TẠO trang"
-    assert tao[0][1]["Trạng thái"] == {"select": {"name": "Mới"}}
+    assert tao[0][1]["Trạng thái xử lý"] == {"select": {"name": "Chưa sửa"}}
     so = await _so(pool, pid)
     assert so is not None and so["telegram_luc"] is not None
     trang = so["notion_page_id"]
@@ -111,9 +120,62 @@ async def test_phieu_moi_bao_mot_lan_va_cap_nhat_khi_doi_trang_thai(
     await day_ra_mot_vong(pool, CH)
     sau = gia.cua(pid)
     assert len(sau) == 2 and sau[1][0] == trang, "đổi trạng thái → SỬA đúng trang cũ"
-    assert sau[1][1]["Trạng thái"] == {"select": {"name": "Đã sửa"}}
-    assert sau[1][1]["Ghi chú xử lý"]["rich_text"][0]["text"]["content"] == "xong"
+    assert sau[1][1]["Trạng thái xử lý"] == {"select": {"name": "Đã sửa"}}
+    assert sau[1][1]["Xử lý xong lúc"]["date"]["time_zone"] == "Asia/Ho_Chi_Minh"
     assert len(gia.tin_cua(pid)) == 1, "đổi trạng thái không báo Telegram lại"
+
+
+async def test_trang_ghi_bang_khuon_cot_cu_duoc_ghi_lai_mot_lan(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Đổi khuôn cột Notion (09/12: tên cột theo form, giờ VN) ⇒ trang đã ghi
+    bằng khuôn cũ phải được SỬA lại một lần, không tạo trang mới."""
+    gia = Gia(monkeypatch)
+    pid = await _phieu(pool)
+    await day_ra_mot_vong(pool, CH)
+    trang = gia.cua(pid)[0]
+    await pool.execute(  # đúng dấu prod đang lưu trước khi có số khuôn ("moi|2")
+        "UPDATE phieu_bao_loi_day_ra"
+        " SET notion_dau = regexp_replace(notion_dau, '^k[0-9]+[|]', '')"
+        " WHERE phieu_id = $1::uuid",
+        pid,
+    )
+    so = await _so(pool, pid)
+    assert so is not None and not so["notion_dau"].startswith("k")
+    await day_ra_mot_vong(pool, CH)
+    await day_ra_mot_vong(pool, CH)
+    lan = gia.cua(pid)
+    assert len(lan) == 2 and lan[1][0] == "trang-1", "sửa đúng trang cũ, đúng một lần"
+    assert trang[0] is None and len(gia.tin_cua(pid)) == 1, "không báo Telegram lại"
+
+
+@pytest.mark.parametrize("ma", [400, 404])
+async def test_trang_bi_xoa_tren_notion_thi_bo_qua_khong_chan_phieu_khac(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch, ma: int
+) -> None:
+    """Tuyền xoá dòng thử trên Notion (09/12). Phiếu đó đổi trạng thái ⇒ KHÔNG
+    tạo lại trang, KHÔNG thử mãi, và (404) KHÔNG làm dừng cả kênh — phiếu mới
+    hơn vẫn lên Notion trong cùng vòng."""
+    gia = Gia(monkeypatch)
+    nv, ql = await _hai_nguoi(pool)
+    svc = BaoLoiService(pool)
+    cu = (await svc.gui(identity=nv, du_lieu=_du_lieu()))["id"]
+    await day_ra_mot_vong(pool, CH)
+    trang = gia.tao[cu]
+    gia.xoa[trang] = ma
+
+    await svc.ghi_xu_ly(identity=ql, phieu_id=cu, trang_thai="bo_qua", ghi_chu="thử")
+    moi = (await svc.gui(identity=nv, du_lieu=_du_lieu()))["id"]
+    await day_ra_mot_vong(pool, CH)
+
+    so = await _so(pool, cu)
+    assert so is not None and so["notion_page_id"] == trang, "giữ trang cũ"
+    assert "đã bị xoá" in (so["notion_loi"] or "")
+    assert len(gia.cua(moi)) == 1, "phiếu mới vẫn lên Notion — kênh không bị dừng"
+    assert cu not in gia.tao or gia.tao[cu] == trang
+
+    await day_ra_mot_vong(pool, CH)
+    assert len(gia.cua(cu)) == 1, "vòng sau im — không thử lại trang đã xoá mãi"
 
 
 async def test_kenh_sap_thi_ghi_loi_tung_kenh_va_vong_sau_day_lai(
