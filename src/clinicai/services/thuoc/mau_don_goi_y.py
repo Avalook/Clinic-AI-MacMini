@@ -140,7 +140,7 @@ def dung_mau(
             True,
             ma="gan_nhat",
             loai="gan_nhat",
-            tieu_de="Đơn gần nhất của khách",
+            tieu_de="Đơn gần nhất",
             ngay=r.get("ngay"),
             so_lan=None,
         ):
@@ -154,12 +154,16 @@ def dung_mau(
             False,
             ma=f"pho_bien_{i + 1}",
             loai="pho_bien",
-            tieu_de=f"Đơn hay dùng #{i + 1}",
+            tieu_de=f"Phổ biến {i + 1}",
             ngay=None,
             so_lan=int(r["so_lan"]),
         ):
             i += 1
-    return ra
+    # Chọn "gần nhất" TRƯỚC (bộ hay dùng trùng nó thì bỏ), nhưng hiện SAU: hàng nút
+    # theo thứ tự Tuyền chốt 09/12 — Phổ biến 1 · 2 · 3 · Đơn gần nhất.
+    return [m for m in ra if m["loai"] == "pho_bien"] + [
+        m for m in ra if m["loai"] == "gan_nhat"
+    ]
 
 
 async def mau_don_goi_y(

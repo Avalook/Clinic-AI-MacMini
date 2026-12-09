@@ -418,8 +418,6 @@ export default function PhieuKham({
     switch (m.lien_ket?.loai) {
       case "chi_dinh_cls":
         return ketQuaCls.length > 0;
-      case "don_thuoc":
-        return soThuoc > 0;
       case "chi_dinh_thu_thuat":
         return ketQuaTT.length > 0 || (thuThuat?.daChon.length ?? 0) > 0;
       case "mang_sang":
@@ -473,15 +471,15 @@ export default function PhieuKham({
             <KetQuaChiDinh ds={ketQuaTT} {...(ketQua ?? {})} />
           </TheCon>
         ) : null}
-        <TheCon
-          ten={td.ten}
-          phu={td.phu}
-          chip={soDienMuc > 0 ? <Chip tone="neutral">{soDienMuc} ô đã điền</Chip> : null}
-          moSan={laDau || soDienMuc > 0 || coLienKet(m)}
-          nhoKhoa={nho(m.ma)}
-        >
-          {noiDung}
-        </TheCon>
+        {/* Đơn thuốc KHÔNG gập (Tuyền 09/12): hàng nút kho + mẫu đơn sát mép trên. */}
+        {m.lien_ket?.loai === "don_thuoc" ? (
+          <section className="space-y-3 rounded-card border border-hairline bg-surface p-4">{noiDung}</section>
+        ) : (
+          <TheCon ten={td.ten} phu={td.phu} moSan={laDau || soDienMuc > 0 || coLienKet(m)} nhoKhoa={nho(m.ma)}
+            chip={soDienMuc > 0 ? <Chip tone="neutral">{soDienMuc} ô đã điền</Chip> : null}>
+            {noiDung}
+          </TheCon>
+        )}
       </Fragment>
     );
   };
