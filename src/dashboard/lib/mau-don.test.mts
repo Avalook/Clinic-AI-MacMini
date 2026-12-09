@@ -81,10 +81,14 @@ test("bấm mẫu = đơn chuyển hẳn thành mẫu: thuốc ngoài mẫu (k�
   );
 });
 
-test("thuốc có cả trong đơn lẫn mẫu: giữ nguyên dòng đang có (id + chữ đã sửa)", () => {
-  const dangCo = { id: "r1", drug_catalog_id: "a", so_luong: "5" } as DongThuoc;
+test("thuốc có cả trong đơn lẫn mẫu: giữ id dòng, số lượng + cách dùng theo MẪU", () => {
+  // Staging 09/12: Đơn gần nhất (Femoston 1 hộp) → Phổ biến 1 (Femoston 2 hộp) mà đơn
+  // còn 1 hộp — đơn không "chuyển hẳn" thành mẫu.
+  const dangCo = { id: "r1", drug_catalog_id: "a", so_luong: "5", cach_dung: "cũ" } as DongThuoc;
   const [a, b] = donTheoMau(mau, [thuocA], [dangCo]);
-  assert.equal(a, dangCo);
+  const moi = donTheoMau(mau, [thuocA], [])[0];
+  assert.equal(a.id, "r1");
+  assert.deepEqual({ ...a, id: null }, moi);
   assert.equal(b.id, null);
 });
 
