@@ -615,7 +615,7 @@ test_deploy_rolls_back_when_initial_up_fails() {
 
   mkdir -p "$deploy_repo/scripts/lib" "$previous_repo" "$deploy_secrets" "$deploy_tmp"
   cp "$ROOT/scripts/deploy-backend.sh" "$deploy_repo/scripts/deploy-backend.sh"
-  cp "$ROOT/scripts/lib/gio-kham.sh" "$deploy_repo/scripts/lib/gio-kham.sh"
+  cp "$ROOT/scripts/lib/gio-kham.sh" "$ROOT/scripts/lib/prod-chan-de.sh" "$deploy_repo/scripts/lib/"
   chmod +x "$deploy_repo/scripts/deploy-backend.sh"
   printf '%s\n' 'services: {}' > "$deploy_repo/docker-compose.yml"
   printf '%s\n' 'services: {}' > "$previous_repo/docker-compose.yml"
@@ -674,7 +674,7 @@ DOCKER
   chmod +x "$FAKE_BIN/docker"
 
   git -C "$deploy_repo" init -q
-  git -C "$deploy_repo" add .new-release-marker docker-compose.yml scripts/deploy-backend.sh scripts/lib/gio-kham.sh
+  git -C "$deploy_repo" add .new-release-marker docker-compose.yml scripts/deploy-backend.sh scripts/lib
   git -C "$deploy_repo" -c user.name=Test -c user.email=test@example.test commit -qm init
   sha="$(git -C "$deploy_repo" rev-parse HEAD)"
 
@@ -717,7 +717,7 @@ test_deploy_exact_sha_smoke() {
   local deploy_tmp="$TMP_ROOT/deploy-tmp"
   mkdir -p "$deploy_repo/scripts/lib" "$deploy_secrets" "$deploy_tmp"
   cp "$ROOT/scripts/deploy-backend.sh" "$deploy_repo/scripts/deploy-backend.sh"
-  cp "$ROOT/scripts/lib/gio-kham.sh" "$deploy_repo/scripts/lib/gio-kham.sh"
+  cp "$ROOT/scripts/lib/gio-kham.sh" "$ROOT/scripts/lib/prod-chan-de.sh" "$deploy_repo/scripts/lib/"
   chmod +x "$deploy_repo/scripts/deploy-backend.sh"
   cat > "$deploy_secrets/.env.prod" <<'ENV'
 APP_ENV=production
@@ -756,7 +756,7 @@ DOCKER
   # hai trong bài kiểm bị chặn ở "dirty worktree" trước khi tới phép kiểm ref.
   cp "$ROOT/.gitignore" "$deploy_repo/.gitignore"
   git -C "$deploy_repo" init -q
-  git -C "$deploy_repo" add .gitignore scripts/deploy-backend.sh scripts/lib/gio-kham.sh
+  git -C "$deploy_repo" add .gitignore scripts/deploy-backend.sh scripts/lib
   git -C "$deploy_repo" -c user.name=Test -c user.email=test@example.test commit -qm init
   local sha
   sha="$(git -C "$deploy_repo" rev-parse HEAD)"
@@ -932,6 +932,79 @@ test_compose_has_bounded_runtime_defaults() {
     fail "not every compose service has a PID limit"
 }
 
+# KHÔNG ĐÈ MẤT PROD (09/12/2026: 17:10 bản 32bdca72 đè b8b5dcd1 giữa giờ khám,
+# mất mẫu đơn #706 + in A4 #707). Bản mới phải chứa bản đang chạy — đọc từ mốc
+# deploy-status.json — chặn trước bước dựng; lối cố ý đè phải ghi lý do.
+test_deploy_khong_de_mat_prod() {
+  local repo="$TMP_ROOT/chan-de-repo" sec="$TMP_ROOT/chan-de-secrets" tmp="$TMP_ROOT/chan-de-tmp"
+  local out="$TMP_ROOT/chan-de.out" status rc a b c
+  mkdir -p "$repo/scripts/lib" "$sec" "$tmp"
+  cp "$ROOT/scripts/deploy-backend.sh" "$repo/scripts/deploy-backend.sh"
+  cp "$ROOT/scripts/lib/gio-kham.sh" "$ROOT/scripts/lib/prod-chan-de.sh" "$repo/scripts/lib/"
+  cp "$ROOT/.gitignore" "$repo/.gitignore"
+  chmod +x "$repo/scripts/deploy-backend.sh"
+  printf '%s\n' APP_ENV=production COMPOSE_PROJECT_NAME=clinicai_prod IMAGE_TAG=prod SITE_ADDRESS=:80 \
+    SUPABASE_URL=https://prod.example.test SUPABASE_ANON_KEY=a SUPABASE_SERVICE_ROLE_KEY=s \
+    DATABASE_URL=postgresql://t:t@db.example.test:5432/t BACKEND_API_KEY=b > "$sec/.env.prod"
+  cat > "$FAKE_BIN/docker" <<'DOCKER'
+#!/bin/bash
+if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then exit 1; fi
+if [ "${1:-}" = "inspect" ]; then echo healthy; exit 0; fi
+for arg in "$@"; do [ "$arg" = "ps" ] && { echo fake-id; exit 0; }; done
+exit 0
+DOCKER
+  chmod +x "$FAKE_BIN/docker"
+  gitc() { git -C "$repo" -c user.name=T -c user.email=t@example.test "$@"; }
+  gitc init -q -b main
+  gitc add .gitignore scripts && gitc commit -qm "goc A"
+  a="$(gitc rev-parse HEAD)"
+  dp() {
+    env HOME="$TEST_HOME" TMPDIR="$tmp" PATH="$FAKE_BIN:/usr/bin:/bin" CLINIC_PATH_PREFIX="$FAKE_BIN" \
+      CLINIC_ENV_DIR="$sec" CLINIC_DEPLOY_LOCK="$tmp/lock" DEPLOY_SOURCE_REF=main \
+      DEPLOY_EXPECTED_SHA="$(gitc rev-parse HEAD)" "$@" "$repo/scripts/deploy-backend.sh" prod >"$out" 2>&1
+  }
+  status="$repo/.ops-status/production/deploy-status.json"
+  dang_chay() { sed -n 's/.*"sha": *"\([0-9a-f]*\)".*/\1/p' "$status"; }
+
+  dp || fail "chan-de: lần deploy đầu (chưa có mốc) bị chặn: $(cat "$out")"
+  [ "$(dang_chay)" = "$a" ] || fail "chan-de: mốc không ghi SHA A"
+  echo b > "$repo/tinh-nang-b.txt" && gitc add tinh-nang-b.txt && gitc commit -qm "tinh nang B dang chay"
+  b="$(gitc rev-parse HEAD)"
+  dp || fail "chan-de: bản con của bản đang chạy bị chặn: $(cat "$out")"
+  dp || fail "chan-de: deploy lại đúng bản đang chạy bị chặn: $(cat "$out")"
+
+  # Bản C dựng từ A, KHÔNG chứa B — đúng hình 32bdca72 so với b8b5dcd1.
+  gitc checkout -q -B main "$a" && gitc commit -q --allow-empty -m "nhanh cu C"
+  c="$(gitc rev-parse HEAD)"
+  rc=0; dp || rc=$?
+  [ "$rc" = "4" ] || fail "chan-de: bản không chứa bản đang chạy thoát $rc, cần 4: $(cat "$out")"
+  grep -q 'KHÔNG chứa' "$out" || fail "chan-de: chặn mà không nói vì sao: $(cat "$out")"
+  grep -q 'tinh nang B dang chay' "$out" || fail "chan-de: không liệt kê commit sẽ mất"
+  grep -q "git merge --no-ff $b" "$out" || fail "chan-de: không in lệnh gộp"
+  if grep -q '\[2/6\]' "$out"; then fail "chan-de: đã sang bước 2 trước khi chặn"; fi
+  [ "$(dang_chay)" = "$b" ] || fail "chan-de: mốc bị đổi dù đã chặn"
+  rc=0; dp DEPLOY_CHO_DE_LY_DO="x" || rc=$?
+  [ "$rc" = "4" ] || fail "chan-de: lý do quá ngắn vẫn cho đè (thoát $rc)"
+  # Bản chứa B dưới SHA KHÁC (cherry-pick, cùng nội dung) — không mất gì, cho qua.
+  gitc checkout -q -B main "$c" && gitc cherry-pick "$b" >/dev/null
+  dp || fail "chan-de: bản có B dạng cherry-pick bị chặn: $(cat "$out")"
+  gitc checkout -q -B main "$c"
+  rc=0; dp || rc=$?
+  [ "$rc" = "4" ] || fail "chan-de: lùi về C (mất B) mà không chặn (thoát $rc)"
+  dp DEPLOY_CHO_DE_LY_DO='lùi bản vì B lỗi "nặng"' || fail "chan-de: có lý do vẫn bị chặn: $(cat "$out")"
+  [ "$(dang_chay)" = "$c" ] || fail "chan-de: đè có lý do nhưng mốc không đổi sang C"
+  grep -q 'ĐÈ CÓ CHỦ Ý' "$status" || fail "chan-de: lý do đè không ghi vào mốc: $(cat "$status")"
+  python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$status" || fail "chan-de: mốc hỏng JSON sau lý do đè"
+
+  # Mốc không đọc được / SHA đang chạy không có trong repo → chặn, không đoán.
+  printf '{"sha": "hong"}\n' > "$status"
+  rc=0; dp || rc=$?
+  [ "$rc" = "4" ] && grep -q 'Không đọc được SHA' "$out" || fail "chan-de: mốc hỏng mà không chặn (thoát $rc)"
+  printf '{"sha": "%s"}\n' "$(printf 'ab%.0s' $(seq 1 20))" > "$status"
+  rc=0; dp || rc=$?
+  [ "$rc" = "4" ] && grep -q 'KHÔNG có trong repo' "$out" || fail "chan-de: SHA lạ mà không chặn (thoát $rc)"
+}
+
 test_compose_renders_every_profile_safely() {
   if ! command -v docker >/dev/null 2>&1 ||
      ! docker compose version >/dev/null 2>&1; then
@@ -1090,6 +1163,7 @@ test_deploy_is_pinned_and_serialized
 test_deploy_precreates_bind_dirs
 test_deploy_rolls_back_when_initial_up_fails
 test_deploy_exact_sha_smoke
+test_deploy_khong_de_mat_prod
 test_compose_has_bounded_runtime_defaults
 test_compose_renders_every_profile_safely
 test_repository_hygiene_and_test_doc_are_safe
