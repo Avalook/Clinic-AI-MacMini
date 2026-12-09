@@ -29,22 +29,46 @@ export default function MauDonGoiY({
   // Đơn còn trống = lúc cần mẫu nhất → mở sẵn; đơn đã có thuốc thì gập.
   const [mo, setMo] = useState<boolean | null>(null);
   const [bao, setBao] = useState<string | null>(null);
+  // Tải hỏng thì NÓI ra + cho thử lại: ẩn im thì người kê không biết có mẫu
+  // (staging 09/12: API khởi động lại đúng lúc mở phiếu → khối biến mất).
+  const [loi, setLoi] = useState(false);
+  const [lan, setLan] = useState(0);
 
   useEffect(() => {
     let bo = false;
     fetch(`/api/phieu-kham?visit_id=${visitId}&xem=mau-don`)
       .then((r) => (r.ok ? (r.json() as Promise<MauDonGoiY>) : null))
       .then((kq) => {
-        if (!bo && kq) setGoiY(kq);
+        if (bo) return;
+        if (kq) setGoiY(kq);
+        else setLoi(true);
       })
       .catch(() => {
-        // Mất mạng: không hiện mẫu — kê tay vẫn được.
+        if (!bo) setLoi(true);
       });
     return () => {
       bo = true;
     };
-  }, [visitId]);
+  }, [visitId, lan]);
 
+  if (loi) {
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-meta text-ink-muted" role="status">
+        Không tải được mẫu đơn — vẫn kê tay được.
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setLoi(false);
+            setLan((n) => n + 1);
+          }}
+        >
+          Thử lại
+        </Button>
+      </p>
+    );
+  }
   if (!goiY || goiY.mau.length === 0) return null;
   const dangMo = mo ?? dong.length === 0;
 
