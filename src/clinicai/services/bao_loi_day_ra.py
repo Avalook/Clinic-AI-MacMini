@@ -33,7 +33,11 @@ import httpx
 import structlog
 
 from clinicai.core.clock import CLINIC_TZ
-from clinicai.services.bao_loi_noi_dung import thuoc_tinh_notion, tin_telegram
+from clinicai.services.bao_loi_noi_dung import (
+    KHUON_NOTION,
+    thuoc_tinh_notion,
+    tin_telegram,
+)
 
 logger = structlog.get_logger()
 
@@ -108,7 +112,9 @@ SELECT p.id::text AS id, p.clinic_id::text AS clinic_id, p.gui_luc, p.ho_ten,
   CROSS JOIN LATERAL (
         SELECT count(*)::int AS so FROM public.phieu_bao_loi_tep
          WHERE clinic_id = p.clinic_id AND phieu_id = p.id) t
-  CROSS JOIN LATERAL (SELECT coalesce(x.id::text, 'moi') || '|' || t.so AS dau) k
+  CROSS JOIN LATERAL (
+        SELECT 'k' || $4::int || '|' || coalesce(x.id::text, 'moi') || '|' || t.so
+               AS dau) k
  WHERE ($1::bool AND d.telegram_luc IS NULL)  -- chưa có dòng sổ ⇒ cũng NULL
     OR ($2::bool AND (d.notion_page_id IS NULL OR d.notion_dau IS DISTINCT FROM k.dau))
  ORDER BY p.gui_luc, p.id
@@ -269,7 +275,7 @@ _KHOA = 20261209300000
 
 
 async def _mot_lo(pool: asyncpg.Pool, ch: CauHinh, dem: dict[str, int]) -> None:
-    rows = await pool.fetch(_DOC, ch.telegram, ch.notion, LO_MOI_VONG)
+    rows = await pool.fetch(_DOC, ch.telegram, ch.notion, LO_MOI_VONG, KHUON_NOTION)
     hong: set[str] = set()
     async with httpx.AsyncClient(timeout=10.0) as c:
         for r in rows:
