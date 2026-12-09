@@ -171,7 +171,8 @@ async def bo_lo_cua_dong(
 
 async def chep_lo_ca_truoc(conn: asyncpg.Connection, truoc: str, pid: str) -> None:
     """ "Dùng số cuối ca trước": chép cả số từng lô, nhưng chỉ cho dòng vừa được
-    chép nguyên (cùng tổng, chưa có lô) — dòng đã gõ tay giữ nguyên."""
+    chép nguyên (cùng tổng, chưa có lô) — dòng đã gõ tay giữ nguyên. Lô đã về kho thì
+    không chép (`_kiem_lo_quay` 422 mọi lần lưu sau) — `kiem_ke.chep.sua_tong`."""
     await conn.execute(
         "INSERT INTO public.kiem_ke_ca_dong_lo (clinic_id, kiem_ke_ca_id,"
         " drug_catalog_id, don_vi, drug_batch_id, dem, dem_luc)"
@@ -179,6 +180,7 @@ async def chep_lo_ca_truoc(conn: asyncpg.Connection, truoc: str, pid: str) -> No
         " l.drug_batch_id, l.dem, k.chot_luc"
         " FROM public.kiem_ke_ca_dong_lo l JOIN public.kiem_ke_ca k"
         " ON k.id = l.kiem_ke_ca_id"
+        " JOIN public.drug_batch b ON b.id = l.drug_batch_id AND b.noi_chua = 'QUAY'"
         " JOIN public.kiem_ke_ca_dong cu ON cu.kiem_ke_ca_id = l.kiem_ke_ca_id"
         " AND cu.drug_catalog_id = l.drug_catalog_id AND cu.don_vi = l.don_vi"
         " JOIN public.kiem_ke_ca_dong moi ON moi.kiem_ke_ca_id = $2::uuid"

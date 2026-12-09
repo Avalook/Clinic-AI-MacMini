@@ -7,10 +7,16 @@ import { test } from "node:test";
 const doc = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const INV = "app/(dashboard)/pharmacy/inventory";
 
-test("một hàng: Ngày · ô chọn lần · đầu / cuối ngày · nút Kiểm kê / Kiểm kê lại", () => {
+test("đầu màn (09/12): Ngày + lần gần nhất · Lần kiểm hôm nay + chip · nút Kiểm kê / Kiểm kê lại", () => {
   const kiem = doc(`${INV}/KiemKeCa.tsx`);
   const hang = /aria-label="Kiểm kê trong ngày"[\s\S]*?<\/section>/.exec(kiem)?.[0] ?? "";
-  assert.match(hang, /<DanhSachLan [\s\S]*<DauCuoiNgay [\s\S]*Kiểm kê lại/);
+  assert.match(hang, /<DauCuoiNgay [\s\S]*<DanhSachLan [\s\S]*Kiểm kê lại/);
+  // Ngày đã qua: chỉ xem — không nút kiểm (máy chủ chỉ mở lần cho hôm nay), có "Về hôm nay".
+  assert.match(hang, /ghiDuoc && \(homNay \|\| coNhap\)/);
+  assert.match(doc(`${INV}/DauCuoiNgay.tsx`), /Về hôm nay/);
+  assert.match(doc(`${INV}/DauCuoiNgay.tsx`), /"Lần kiểm kê gần nhất"/);
+  // Hai ô ĐẦU NGÀY / CUỐI NGÀY dễ hiểu lầm là ô phải điền → đã bỏ.
+  assert.doesNotMatch(kiem + doc(`${INV}/DauCuoiNgay.tsx`), /ĐẦU NGÀY|CUỐI NGÀY|>Đầu ngày<|>Cuối ngày</);
   // Hai lần trong ngày không tự thành "Đầu ngày" (lần 2 thường là kiểm lại vì lần 1 sai).
   assert.doesNotMatch(doc(`${INV}/DauCuoiNgay.tsx`), /la_dau_ngay/);
   assert.doesNotMatch(doc(`${INV}/kiem-ca-kieu.ts`), /la_dau_ngay/);

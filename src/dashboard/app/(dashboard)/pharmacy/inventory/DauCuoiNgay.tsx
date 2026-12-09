@@ -1,47 +1,68 @@
-// Hai ô ĐẦU NGÀY / CUỐI NGÀY của màn Kiểm kê (Tuyền 08/12/2026), nằm cùng hàng với ô
-// chọn lần. Cuối ngày = lần ★ (lần chốt sau cùng của ngày — số lên báo cáo); đầu ngày =
-// ★ của ngày trước ("tồn đầu kỳ = tồn cuối kỳ trước"). Hai lần trong ngày KHÔNG tự thành
-// đầu / cuối. Mọi số do máy chủ trả (`kiem_ke/lan.nhac_kiem_ke`, danh sách lần).
+// Màn Kiểm kê — dòng "Lần kiểm kê gần nhất" + chữ ghi chú từng ô đếm (Tuyền 09/12/2026:
+// hai ô "đầu ngày" / "cuối ngày" dễ hiểu lầm là ô phải điền → bỏ ô, viết thành câu). "Gần
+// nhất" = ★ của ngày gần nhất TRƯỚC ngày đang xem (máy chủ `kiem_ke/lan.nhac_kiem_ke`,
+// `nhac.dau_ngay`); các lần của chính ngày đó nằm ở `DanhSachLan` (★ = lên báo cáo).
+// Hai lần trong ngày KHÔNG tự thành đầu / cuối. Mọi cờ do máy chủ tính.
 
+import Button from "@/components/ui/Button";
+import { homNayVn } from "@/lib/validation";
+import { INPUT } from "../../form-ui";
 import { soKho } from "./gui-kho";
 import { gioVn } from "./DanhSachLan";
-import type { Nhac, TomTat } from "./kiem-ca-kieu";
+import type { Nhac } from "./kiem-ca-kieu";
 
-const ngayVn = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+/** "2026-12-08" → "8/12/2026". */
+export const ngayVn = (iso: string) => {
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${Number(d)}/${Number(m)}/${y}`;
+};
 
-const O = "rounded-control border border-line bg-surface px-3 py-1.5";
+/** Lần nút "Chép số …" sẽ chép (`nhac.nguon_chep_*`): "09:10 hôm nay" / "17:42 ngày 8/12/2026". */
+export function tenNguon(nhac: Nhac | null, ngay: string): string | null {
+  if (!nhac?.nguon_chep_luc || !nhac.nguon_chep_ngay) return null;
+  const gio = gioVn(nhac.nguon_chep_luc);
+  return nhac.nguon_chep_ngay === ngay ? `${gio} hôm nay` : `${gio} ngày ${ngayVn(nhac.nguon_chep_ngay)}`;
+}
 
-export default function DauCuoiNgay({ nhac, ds }: { nhac: Nhac | null; ds: TomTat[] | null }) {
-  if (!nhac) return null;
-  const sao = ds?.find((p) => p.la_cuoi_ngay);
+/** Hàng đầu màn: ô lịch (xem lịch sử ngày khác) · "Về hôm nay" · "Lần kiểm kê gần nhất". */
+export default function DauCuoiNgay({ nhac, ngayO, homNay, onDoi }: {
+  nhac: Nhac | null;
+  ngayO: string;
+  homNay: boolean;
+  onDoi: (v: string) => void;
+}) {
   return (
-    <>
-      <div className={O} title="Lần ★ của ngày trước — tồn đầu ngày = tồn cuối ngày trước.">
-        <p className="text-meta font-semibold text-ink-soft">ĐẦU NGÀY</p>
-        <p className="text-body text-ink">
-          {nhac.dau_ngay
-            ? `★ ${ngayVn(nhac.dau_ngay)} · ${gioVn(nhac.dau_ngay_luc)}`
-            : "Ngày trước chưa chốt"}
+    <div className="flex flex-wrap items-center gap-3">
+      <input type="date" aria-label="Ngày kiểm kê" value={ngayO}
+        onChange={(e) => onDoi(e.target.value || homNayVn())} className={`${INPUT} w-auto!`} />
+      {homNay ? null : (
+        <Button type="button" size="sm" variant="secondary" onClick={() => onDoi(homNayVn())}>
+          Về hôm nay
+        </Button>
+      )}
+      {nhac ? (
+        <p className="text-body text-ink-muted" title="Lần chốt sau cùng (★) của ngày gần nhất trước đó — tồn đầu ngày.">
+          {homNay ? "Lần kiểm kê gần nhất" : "Lần kiểm kê gần nhất trước ngày này"}:{" "}
+          <span className="text-ink">
+            {nhac.dau_ngay ? `${gioVn(nhac.dau_ngay_luc)} ngày ${ngayVn(nhac.dau_ngay)}` : "chưa có"}
+          </span>
         </p>
-      </div>
-      <div className={O} title="Lần chốt sau cùng trong ngày — số này lên báo cáo.">
-        <p className="text-meta font-semibold text-ink-soft">CUỐI NGÀY (BÁO CÁO)</p>
-        <p className="text-body text-ink">
-          {sao ? `★ Lần ${sao.lan_thu} · ${gioVn(sao.chot_luc)}` : "Chưa chốt lần nào"}
-        </p>
-      </div>
-    </>
+      ) : null}
+    </div>
   );
 }
 
-/** Màu ô số đếm theo cờ máy chủ: chép chưa đếm lại = xanh; chép rồi gõ khác = đỏ. */
+/** Ô số đếm + chữ ghi chú theo cờ máy chủ (09/12: chỉ số KHÁC số chép mới có màu — vàng,
+ *  không đỏ; đếm lại ra đúng số chép là khớp, trước đây tô đỏ "11 → 11"). */
 export function mauChep(s?: {
   dem?: number | string;
   chep_goc?: number | string | null;
   chep_chua_dem?: boolean;
+  chep_khac?: boolean;
 }): { lop: string; ghi: string | null } {
   if (!s || s.chep_goc === null || s.chep_goc === undefined) return { lop: "", ghi: null };
+  if (s.chep_chua_dem) return { lop: "text-ink-muted", ghi: "chưa đếm lại" };
   // `!`: thắng viền mặc định của ô nhập (INPUT) dù thứ tự lớp CSS sinh ra thế nào.
-  if (s.chep_chua_dem) return { lop: "border-success! text-success", ghi: "chép, chưa đếm lại" };
-  return { lop: "border-danger! text-danger", ghi: `đã sửa: ${soKho(s.chep_goc)} → ${soKho(s.dem)}` };
+  if (s.chep_khac) return { lop: "border-warning! text-warning", ghi: `số chép ${soKho(s.chep_goc)} → ${soKho(s.dem)}` };
+  return { lop: "", ghi: "khớp số chép" };
 }

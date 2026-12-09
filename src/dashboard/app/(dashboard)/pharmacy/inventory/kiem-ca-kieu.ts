@@ -26,6 +26,7 @@ export interface DongKiem {
   /** Máy chủ tính (`kiem_ke/chep.py`): số chép từ lần nguồn, và còn nguyên chưa đếm lại. */
   chep_goc?: number | null;
   chep_chua_dem?: boolean;
+  chep_khac?: boolean;
 }
 
 /** Dòng lệch máy chủ tính trước khi chốt. */
@@ -103,7 +104,8 @@ export interface TomTat {
   sua_duoc: boolean;
 }
 
-/** Máy chủ (`kiem_ke/lan.NhacKiemKe`): cuối ngày = ★ hôm nay; đầu ngày = ★ ngày trước. */
+/** Máy chủ (`kiem_ke/lan.NhacKiemKe`): `dau_ngay*` = ★ của ngày gần nhất trước ngày
+ *  đang xem ("Lần kiểm kê gần nhất"); `nguon_chep*` = lần nút "Chép số …" sẽ chép. */
 export interface Nhac {
   ngay: string;
   so_lan: number;
@@ -111,6 +113,8 @@ export interface Nhac {
   lan_cuoi_luc: string | null;
   dau_ngay: string | null;
   dau_ngay_luc: string | null;
+  nguon_chep_luc: string | null;
+  nguon_chep_ngay: string | null;
 }
 
 /** Kết quả nút "Chép số lần kiểm gần nhất" (`kiem_ke/lan.chep_lan_gan_nhat`). */
