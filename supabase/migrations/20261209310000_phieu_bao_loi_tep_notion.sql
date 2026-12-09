@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS public.phieu_bao_loi_tep_notion (
     gan_luc    timestamptz,
     -- Lỗi lần gần nhất (đã che khoá); làm được thì xoá.
     loi        text,
+    -- Lỗi của RIÊNG tệp này (mất khỏi ổ, Notion từ chối tệp…): chờ 30 phút mới
+    -- thử lại, để một tệp hỏng không bị gửi lại mỗi 30s. Lỗi cả kênh: NULL.
+    loi_luc    timestamptz,
     CONSTRAINT phieu_bao_loi_tep_notion_loi_vua CHECK (coalesce(length(loi), 0) <= 500),
     CONSTRAINT phieu_bao_loi_tep_notion_gan_sau_tai CHECK (gan_luc IS NULL OR upload_id IS NOT NULL)
 );
