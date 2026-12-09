@@ -356,6 +356,17 @@ viên, số lượng ra hộp. Luật thuần: `S/thuoc/cach_dung.py` (`doc_lieu
 `thuoc-cach-dung-boundary.test.mts`. Đường cũ PR E 26/11 (máy suy số ngày / ngày hết thuốc,
 khung kỳ kinh, chip "Dự kiến hết thuốc", ô in ngày hết thuốc) đã gỡ.
 
+**Mẫu đơn gợi ý ở khối Đơn thuốc (09/12/2026)** — nút "Mẫu đơn (N)" đầu khối Đơn thuốc
+(bàn khám, bàn tư vấn, điền đơn; quầy thu KHÔNG có): tối đa 4 mẫu = đơn gần nhất của khách
++ 3 bộ thuốc hay kê nhất phòng khám trong 90 ngày theo ngày lượt (bộ trùng bị bỏ; thuốc
+không kê được bị bỏ — CÙNG hàm lúc lưu `thuoc/ke_con_hang.py` `thuoc_da_co_lo`; mẫu "hay
+dùng" không mang ô Lưu ý của khách khác). "Dùng mẫu này" THÊM thuốc vào đơn (thuốc đã có giữ nguyên), lưu
+qua đường lưu đơn sẵn có. UI `D/_lam-viec/phieu-kham/MauDonGoiY.tsx` (gắn trong
+`DonThuocPhieu.tsx`), ghép dòng `lib/mau-don.ts` `dongThemTuMau` → `/api/phieu-kham?xem=mau-don`
+→ `GET /phieu-kham/luot/{visit}/mau-don-goi-y` → `S/thuoc/mau_don_goi_y.py` (`mau_don_goi_y`,
+hàm thuần `dung_mau`; số ngày / số mẫu = `SO_NGAY_PHO_BIEN`, `SO_MAU_PHO_BIEN`). Test:
+`T/services/test_mau_don_goi_y_db.py`, `lib/mau-don.test.mts` (`npm run test:phieu-kham`).
+
 **Liên thông đơn thuốc quốc gia (TT 26/2025, QĐ 808 — 24/11/2026, TẮT mặc định)** — không
 màn nào. Đơn của lượt đã đóng → hàng chờ `dtqg_gui` (mig `20261124020000`) → worker `su-kien`
 gửi. Code `S/don_thuoc_quoc_gia/` (`cau_hinh` công tắc `DTQG_BAT` · `anh_xa` đơn → gói ·

@@ -32,6 +32,7 @@ import Chip from "@/components/ui/Chip";
 import { INPUT } from "../../form-ui";
 import ODonVi from "../../ODonVi";
 import ChipHetKhoQuay from "./ChipHetKhoQuay";
+import MauDonGoiY from "./MauDonGoiY";
 import {
   dongTuMau,
   locMauThuoc,
@@ -129,6 +130,10 @@ export default function DonThuocPhieu({
 
   return (
     <div className="space-y-3">
+      {/* Mẫu đơn (09/12): chỉ màn kê đơn của lượt — quầy thu không truyền visitId. */}
+      {!chiDoc && visitId ? (
+        <MauDonGoiY visitId={visitId} dong={dong} mauThuoc={mauThuoc} onDoi={onDoi} />
+      ) : null}
       {!chiDoc ? (
         <div className="space-y-2">
           <div className="flex flex-wrap gap-2">

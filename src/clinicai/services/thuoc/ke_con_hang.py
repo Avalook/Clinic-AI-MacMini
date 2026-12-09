@@ -17,6 +17,7 @@ Vật tư MIỄN (tồn âm được phép, Quang chốt).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 import asyncpg
@@ -103,31 +104,47 @@ async def chan_ke_het_hang(
         )
 
 
+async def thuoc_da_co_lo(
+    conn: asyncpg.Connection, clinic_id: str, visit_id: Any, thuoc_ids: Iterable[Any]
+) -> set[str]:
+    """Những mã trong `thuoc_ids` KÊ ĐƯỢC ở cơ sở của lượt: đã từng có lô ở kho /
+    quầy cơ sở (lô về 0 vẫn tính là có), hoặc là vật tư (MIỄN). Cơ sở lượt không rõ
+    → mọi mã (không đoán). MỘT câu trả lời cho lúc lưu (`chan_ke_chua_co_lo`) và mẫu
+    đơn gợi ý (`mau_don_goi_y`); cùng câu hỏi với cờ `co_o_kho_quay` của ô chọn."""
+    ds = sorted({str(t) for t in thuoc_ids if t})
+    if not ds:
+        return set()
+    rows = await conn.fetch(
+        "SELECT d::text AS id FROM unnest($3::uuid[]) AS d"
+        " WHERE public.co_so_cua_luot($1::uuid, $2::uuid) IS NULL"
+        "    OR EXISTS (SELECT 1 FROM public.drug_batch b"
+        "     WHERE b.clinic_id = $1::uuid AND b.drug_catalog_id = d"
+        "       AND b.location_id = public.co_so_cua_luot($1::uuid, $2::uuid))",
+        clinic_id,
+        str(visit_id),
+        ds,
+    )
+    return {r["id"] for r in rows} | await thuoc_la_vat_tu(conn, clinic_id, ds)
+
+
 async def chan_ke_chua_co_lo(
     conn: asyncpg.Connection, clinic_id: str, *, visit_id: Any, thuoc: str
 ) -> None:
-    """422 nếu thuốc `thuoc` chưa từng có lô nào ở kho / quầy của cơ sở lượt (lô
-    về 0 vẫn tính là có). Vật tư MIỄN. Cơ sở lượt không rõ → không chặn (không đoán).
-    Cùng câu hỏi với cờ `co_o_kho_quay` của ô chọn (`ke_don.gan_ton_ke_don`)."""
+    """422 nếu thuốc `thuoc` không thuộc danh mục, hoặc không kê được ở cơ sở lượt
+    (`thuoc_da_co_lo`)."""
     if await thuoc_la_vat_tu(conn, clinic_id, [thuoc]):
         return
-    r = await conn.fetchrow(
-        "SELECT public.co_so_cua_luot($1::uuid, $2::uuid)::text AS co_so,"
-        "       (SELECT coalesce(name_base, name_raw) FROM public.drug_catalog"
-        "         WHERE id = $3::uuid AND clinic_id = $1::uuid) AS ten,"
-        "       EXISTS (SELECT 1 FROM public.drug_batch b"
-        "        WHERE b.clinic_id = $1::uuid AND b.drug_catalog_id = $3::uuid"
-        "          AND b.location_id = public.co_so_cua_luot($1::uuid, $2::uuid)"
-        "       ) AS co_lo",
+    ten = await conn.fetchval(
+        "SELECT coalesce(name_base, name_raw) FROM public.drug_catalog"
+        " WHERE id = $2::uuid AND clinic_id = $1::uuid",
         clinic_id,
-        str(visit_id),
         thuoc,
     )
-    if r["ten"] is None:
+    if ten is None:
         raise ValidationError("Thuốc đã chọn không thuộc danh mục của phòng khám này.")
-    if r["co_so"] is not None and not r["co_lo"]:
+    if str(thuoc) not in await thuoc_da_co_lo(conn, clinic_id, visit_id, [thuoc]):
         raise ValidationError(
-            f"“{r['ten']}” chưa có ở kho / quầy của cơ sở (chưa nhập lô nào) — không "
+            f"“{ten}” chưa có ở kho / quầy của cơ sở (chưa nhập lô nào) — không "
             "kê được. Chọn thuốc khác, hoặc nhờ kho nhập thuốc trước."
         )
 
@@ -203,5 +220,6 @@ __all__ = [
     "chan_ke_dong_quay",
     "chan_ke_het_hang",
     "ma_thuoc_dong",
+    "thuoc_da_co_lo",
     "tim_thuoc_danh_muc",
 ]
