@@ -342,13 +342,15 @@ Lỗi 409 cần lý do đính chính (dòng đã thu / bán / giao): proxy `lib/
 Test: `T/services/test_don_thuoc_ban_tu_van_1310_db.py`, `T/services/test_hanh_trinh_tu_van_db.py`,
 `T/unit/test_hanh_trinh_moc.py`, FT `don-thuoc-ban-tu-van-boundary.test.mts`, `npm run test:phieu-kham`.
 
-**Mẫu đơn gợi ý ở khối Đơn thuốc (09/12/2026)** — nút "Mẫu đơn (N)" đầu khối Đơn thuốc
-(bàn khám, bàn tư vấn, điền đơn; quầy thu KHÔNG có): tối đa 4 mẫu = đơn gần nhất của khách
-+ 3 bộ thuốc hay kê nhất phòng khám trong 90 ngày theo ngày lượt (bộ trùng bị bỏ; thuốc
+**Mẫu đơn ở khối Đơn thuốc (09/12/2026)** — khối Đơn thuốc KHÔNG gập; hàng nút sát mép
+trên: [Thuốc có ở kho / quầy] · Phổ biến 1 · 2 · 3 · Đơn gần nhất (bàn khám, bàn tư vấn,
+điền đơn; quầy thu chỉ có nút kho): Phổ biến = 3 bộ thuốc hay kê nhất phòng khám trong 90
+ngày theo ngày lượt, Đơn gần nhất = đơn cũ của khách (bộ trùng bị bỏ; thuốc
 không kê được bị bỏ — CÙNG hàm lúc lưu `thuoc/ke_con_hang.py` `thuoc_da_co_lo`; mẫu "hay
-dùng" không mang ô Lưu ý của khách khác). "Dùng mẫu này" THÊM thuốc vào đơn (thuốc đã có giữ nguyên), lưu
+dùng" không mang ô Lưu ý của khách khác). Bấm mẫu = đơn CHUYỂN HẲN thành mẫu (thuốc ngoài
+mẫu bị bỏ, thuốc trùng giữ dòng đang có); nút tô theo đơn đang khớp (`mauDangKhop`), lưu
 qua đường lưu đơn sẵn có. UI `D/_lam-viec/phieu-kham/MauDonGoiY.tsx` (gắn trong
-`DonThuocPhieu.tsx`), ghép dòng `lib/mau-don.ts` `dongThemTuMau` → `/api/phieu-kham?xem=mau-don`
+`DonThuocPhieu.tsx`; bỏ gập ở `PhieuKham.tsx`), `lib/mau-don.ts` `donTheoMau` → `/api/phieu-kham?xem=mau-don`
 → `GET /phieu-kham/luot/{visit}/mau-don-goi-y` → `S/thuoc/mau_don_goi_y.py` (`mau_don_goi_y`,
 hàm thuần `dung_mau`; số ngày / số mẫu = `SO_NGAY_PHO_BIEN`, `SO_MAU_PHO_BIEN`). Test:
 `T/services/test_mau_don_goi_y_db.py`, `lib/mau-don.test.mts` (`npm run test:phieu-kham`).

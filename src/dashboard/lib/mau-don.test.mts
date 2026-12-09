@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { chuPhuMau, dongThemTuMau, type MauDon } from "./mau-don.ts";
+import { chuPhuMau, donTheoMau, mauDangKhop, type MauDon } from "./mau-don.ts";
 import type { DongThuoc, MauThuoc } from "./phieu-kham.ts";
 
 const mau: MauDon = {
@@ -48,7 +48,7 @@ const thuocA: MauThuoc = {
 };
 
 test("mẫu → dòng mới: tên + giá theo kho hôm nay, số lượng + cách dùng theo đơn mẫu", () => {
-  const [a, b] = dongThemTuMau(mau, [thuocA], []);
+  const [a, b] = donTheoMau(mau, [thuocA], []);
   assert.equal(a.id, null);
   assert.equal(a.ten_thuoc, "Thuốc A 500mg");
   assert.equal(a.don_gia, 50_000);
@@ -65,16 +65,45 @@ test("mẫu → dòng mới: tên + giá theo kho hôm nay, số lượng + các
   assert.equal(b.cach_dung, "Đặt âm đạo tối");
 });
 
-test("thuốc đã có trong đơn thì không thêm lần nữa, không đè dòng đang gõ", () => {
-  const dangCo = [{ drug_catalog_id: "a", so_luong: "5" } as DongThuoc];
-  const ra = dongThemTuMau(mau, [thuocA], dangCo);
-  assert.deepEqual(ra.map((d) => d.drug_catalog_id), ["b"]);
+test("bấm mẫu = đơn chuyển hẳn thành mẫu: thuốc ngoài mẫu (kể cả tự thêm) bị bỏ", () => {
+  const tuThem = { id: "r9", drug_catalog_id: "z", so_luong: "1" } as DongThuoc;
+  const ra = donTheoMau(mau, [thuocA], [tuThem]);
+  assert.deepEqual(
+    ra.map((d) => d.drug_catalog_id),
+    ["a", "b"],
+  );
 });
 
-test("chữ phụ dưới tên mẫu", () => {
-  assert.equal(chuPhuMau(mau, 90), "kê 12 lần / 90 ngày");
+test("thuốc có cả trong đơn lẫn mẫu: giữ nguyên dòng đang có (id + chữ đã sửa)", () => {
+  const dangCo = { id: "r1", drug_catalog_id: "a", so_luong: "5" } as DongThuoc;
+  const [a, b] = donTheoMau(mau, [thuocA], [dangCo]);
+  assert.equal(a, dangCo);
+  assert.equal(b.id, null);
+});
+
+test("chọn mẫu 1 rồi mẫu 2 = đúng mẫu 2, không cộng dồn", () => {
+  const mau2: MauDon = { ...mau, ma: "pho_bien_2", dong: [mau.dong[1]] };
+  const sau1 = donTheoMau(mau, [thuocA], []);
+  const sau2 = donTheoMau(mau2, [thuocA], sau1);
+  assert.deepEqual(
+    sau2.map((d) => d.drug_catalog_id),
+    ["b"],
+  );
+  assert.equal(mauDangKhop([mau, mau2], sau2), "pho_bien_2");
+});
+
+test("nút đang chọn tính từ đơn: thêm / bỏ một thuốc tay thì không còn khớp mẫu nào", () => {
+  const don = donTheoMau(mau, [thuocA], []);
+  assert.equal(mauDangKhop([mau], don), "pho_bien_1");
+  assert.equal(mauDangKhop([mau], don.slice(1)), null);
+  assert.equal(mauDangKhop([mau], [...don, { drug_catalog_id: "z" } as DongThuoc]), null);
+  assert.equal(mauDangKhop([mau], []), null);
+});
+
+test("chữ phụ dưới tên nút: chỉ Đơn gần nhất có, Phổ biến không", () => {
+  assert.equal(chuPhuMau(mau), null);
   assert.equal(
-    chuPhuMau({ ...mau, loai: "gan_nhat", ngay: "05/12/2026", so_lan: null }, 90),
-    "kê ngày 05/12/2026",
+    chuPhuMau({ ...mau, loai: "gan_nhat", ngay: "05/12/2026", so_lan: null }),
+    "kê 05/12/2026",
   );
 });

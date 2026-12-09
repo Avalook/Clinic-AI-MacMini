@@ -33,19 +33,27 @@ export interface MauDonGoiY {
   mau: MauDon[];
 }
 
-/** Dòng mẫu → dòng đơn MỚI để thêm vào đơn đang kê. Thuốc đã có trong đơn thì bỏ
- *  qua (không ghi đè chữ người kê đã gõ). Tên / giá / ĐVT lấy theo ô chọn thuốc
- *  hôm nay (`dongTuMau`); số lượng, đường dùng, cách dùng, lưu ý theo đơn mẫu. */
-export function dongThemTuMau(
+/** Bấm một mẫu = đơn CHUYỂN HẲN thành mẫu đó (Tuyền 09/12/2026: "chọn đơn 1 rồi chọn
+ *  đơn 2 thì là đơn 2 luôn", kể cả thuốc đã tự thêm từ kho). Thuốc không có trong mẫu
+ *  bị bỏ khỏi đơn. Thuốc CÓ trong mẫu mà đơn đang có thì giữ nguyên dòng đang có (cùng
+ *  id, chữ người kê đã sửa) — dòng ấy có thể đã thu tiền, viết lại nó là đính chính
+ *  đơn vô cớ. Dòng mới: tên / giá / ĐVT theo ô chọn thuốc hôm nay (`dongTuMau`); số
+ *  lượng, đường dùng, cách dùng, lưu ý theo đơn mẫu. */
+export function donTheoMau(
   mau: MauDon,
   mauThuoc: readonly MauThuoc[],
   dangCo: readonly DongThuoc[],
 ): DongThuoc[] {
-  const da = new Set(dangCo.map((d) => d.drug_catalog_id).filter(Boolean));
   const ra: DongThuoc[] = [];
+  const da = new Set<string>();
   for (const r of mau.dong) {
     if (da.has(r.drug_catalog_id)) continue;
     da.add(r.drug_catalog_id);
+    const giu = dangCo.find((d) => d.drug_catalog_id === r.drug_catalog_id);
+    if (giu) {
+      ra.push(giu);
+      continue;
+    }
     const cu = dongTuDon({ ...r, id: "" });
     const m = mauThuoc.find((x) => x.drug_catalog_id === r.drug_catalog_id);
     const goc = m ? dongTuMau(m) : cu;
@@ -64,8 +72,25 @@ export function dongThemTuMau(
   return ra;
 }
 
-/** Dòng phụ dưới tên mẫu: "kê 12 lần / 90 ngày" hoặc "kê ngày 05/12/2026". */
-export function chuPhuMau(mau: MauDon, soNgay: number): string {
-  if (mau.loai === "gan_nhat") return mau.ngay ? `kê ngày ${mau.ngay}` : "lần khám trước";
-  return `kê ${mau.so_lan ?? 0} lần / ${soNgay} ngày`;
+/** Mẫu mà đơn đang khớp ĐÚNG bộ thuốc (để tô nút đang chọn). Tính ra từ đơn, không
+ *  nhớ "vừa bấm nút nào": thêm / bỏ một thuốc tay là đơn không còn là mẫu đó nữa. */
+export function mauDangKhop(ds: readonly MauDon[], dong: readonly DongThuoc[]): string | null {
+  const bo = new Set(dong.map((d) => d.drug_catalog_id ?? ""));
+  if (bo.size === 0 || bo.size !== dong.length || bo.has("")) return null;
+  const khop = ds.find(
+    (m) => m.dong.length === bo.size && m.dong.every((r) => bo.has(r.drug_catalog_id)),
+  );
+  return khop?.ma ?? null;
+}
+
+/** Dòng phụ dưới tên nút — CHỈ "Đơn gần nhất" có ("kê 05/12/2026"); ba nút Phổ biến
+ *  không có dòng phụ (Tuyền 09/12: bỏ "N lần / 90 ngày"). */
+export function chuPhuMau(mau: MauDon): string | null {
+  if (mau.loai !== "gan_nhat") return null;
+  return mau.ngay ? `kê ${mau.ngay}` : "lần khám trước";
+}
+
+/** Danh sách thuốc của mẫu, để hiện khi rê chuột lên nút. */
+export function chuThuocMau(mau: MauDon): string {
+  return mau.dong.map((d) => `${d.drug_name_raw ?? ""}${d.quantity ? ` · ${d.quantity}` : ""}`).join("\n");
 }

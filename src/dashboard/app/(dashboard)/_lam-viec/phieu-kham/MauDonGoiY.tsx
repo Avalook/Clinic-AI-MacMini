@@ -1,33 +1,51 @@
 "use client";
 
-// Mẫu đơn gợi ý (Tuyền 09/12/2026) — tối đa BỐN mẫu ở đầu khối Đơn thuốc: đơn gần
-// nhất của khách + ba đơn hay dùng nhất của phòng khám. Người kê bấm "Dùng mẫu này"
-// → thuốc của mẫu được THÊM vào đơn (thuốc đã có trong đơn giữ nguyên), rồi sửa tiếp
-// như kê tay. Không ghi gì riêng: đơn vẫn lưu qua đường lưu đơn sẵn có.
+// Hàng nút đầu khối Đơn thuốc (Tuyền 09/12/2026): [Thuốc có ở kho / quầy] ·
+// Phổ biến 1 · 2 · 3 · Đơn gần nhất. Bấm một mẫu = đơn CHUYỂN HẲN thành mẫu đó
+// (`donTheoMau`) — chọn mẫu 1 rồi mẫu 2 là đơn 2, không cộng dồn; vẫn thêm thuốc
+// từ kho được. Đơn chốt là danh sách đang hiện bên dưới, lưu qua đường lưu đơn sẵn có.
 //
 // Máy chủ chọn mẫu + bỏ thuốc không kê được (`services/thuoc/mau_don_goi_y.py`).
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import Button from "@/components/ui/Button";
-import Chip from "@/components/ui/Chip";
-import { chuPhuMau, dongThemTuMau, type MauDon, type MauDonGoiY } from "@/lib/mau-don";
+import {
+  chuPhuMau,
+  chuThuocMau,
+  donTheoMau,
+  mauDangKhop,
+  type MauDon,
+  type MauDonGoiY,
+} from "@/lib/mau-don";
 import type { DongThuoc, MauThuoc } from "@/lib/phieu-kham";
+
+/** Chữ trong nút: tên + một dòng phụ nhỏ. */
+export function ChuNut({ ten, phu }: { ten: string; phu: string | null }) {
+  if (!phu) return <span>{ten}</span>;
+  return (
+    <span className="flex flex-col items-start leading-tight">
+      <span>{ten}</span>
+      <span className="text-label font-normal text-ink-muted">{phu}</span>
+    </span>
+  );
+}
 
 export default function MauDonGoiY({
   visitId,
   dong,
   mauThuoc,
   onDoi,
+  nutKho,
 }: {
   visitId: string;
   dong: DongThuoc[];
   mauThuoc: MauThuoc[];
   onDoi: (dong: DongThuoc[]) => void;
+  /** Nút "Thuốc có ở kho / quầy" — đứng đầu hàng. */
+  nutKho: ReactNode;
 }) {
   const [goiY, setGoiY] = useState<MauDonGoiY | null>(null);
-  // Đơn còn trống = lúc cần mẫu nhất → mở sẵn; đơn đã có thuốc thì gập.
-  const [mo, setMo] = useState<boolean | null>(null);
   const [bao, setBao] = useState<string | null>(null);
   // Tải hỏng thì NÓI ra + cho thử lại: ẩn im thì người kê không biết có mẫu
   // (staging 09/12: API khởi động lại đúng lúc mở phiếu → khối biến mất).
@@ -51,81 +69,52 @@ export default function MauDonGoiY({
     };
   }, [visitId, lan]);
 
-  if (loi) {
-    return (
-      <p className="flex flex-wrap items-center gap-2 text-meta text-ink-muted" role="status">
-        Không tải được mẫu đơn — vẫn kê tay được.
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            setLoi(false);
-            setLan((n) => n + 1);
-          }}
-        >
-          Thử lại
-        </Button>
-      </p>
-    );
-  }
-  if (!goiY || goiY.mau.length === 0) return null;
-  const dangMo = mo ?? dong.length === 0;
+  const ds = goiY?.mau ?? [];
+  const dang = mauDangKhop(ds, dong);
 
-  const dung = (m: MauDon) => {
-    const them = dongThemTuMau(m, mauThuoc, dong);
-    if (them.length > 0) onDoi([...dong, ...them]);
+  const chon = (m: MauDon) => {
+    const moi = donTheoMau(m, mauThuoc, dong);
+    onDoi(moi);
     setBao(
-      them.length > 0
-        ? `Đã thêm ${them.length} thuốc từ “${m.tieu_de}” — sửa số lượng / cách dùng bên dưới nếu cần.`
-        : `Các thuốc của “${m.tieu_de}” đã có sẵn trong đơn.`,
+      `Đơn đã chuyển sang “${m.tieu_de}” (${moi.length} thuốc) — sửa hoặc thêm thuốc bên dưới.` +
+        (m.so_dong_bo > 0 ? ` Bỏ ${m.so_dong_bo} thuốc của đơn gốc vì chưa có ở kho / quầy.` : ""),
     );
   };
 
   return (
     <div className="space-y-2">
-      <Button
-        type="button"
-        size="sm"
-        variant="secondary"
-        aria-expanded={dangMo}
-        onClick={() => setMo(!dangMo)}
-      >
-        Mẫu đơn ({goiY.mau.length})
-      </Button>
-      {dangMo ? (
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {goiY.mau.map((m) => (
-            <li
-              key={m.ma}
-              className="flex flex-col gap-2 rounded-card border border-hairline bg-surface p-3"
+      <div className="flex flex-wrap items-center gap-2">
+        {nutKho}
+        {ds.map((m) => (
+          <Button
+            key={m.ma}
+            type="button"
+            size="lg"
+            variant={dang === m.ma ? "soft" : "secondary"}
+            aria-pressed={dang === m.ma}
+            title={chuThuocMau(m)}
+            onClick={() => chon(m)}
+          >
+            <ChuNut ten={m.tieu_de} phu={chuPhuMau(m)} />
+          </Button>
+        ))}
+        {loi ? (
+          <span className="flex items-center gap-1 text-meta text-ink-muted" role="status">
+            Không tải được mẫu đơn — vẫn kê tay được.
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setLoi(false);
+                setLan((n) => n + 1);
+              }}
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-body font-semibold text-ink">{m.tieu_de}</span>
-                <Chip tone={m.loai === "gan_nhat" ? "brand" : "neutral"}>
-                  {chuPhuMau(m, goiY.so_ngay)}
-                </Chip>
-              </div>
-              <ul className="flex-1 space-y-0.5 text-meta text-ink-muted">
-                {m.dong.map((d) => (
-                  <li key={d.drug_catalog_id} className="flex gap-2">
-                    <span className="min-w-0 flex-1 truncate text-ink">{d.drug_name_raw}</span>
-                    <span className="shrink-0 tabular-nums">{d.quantity}</span>
-                  </li>
-                ))}
-              </ul>
-              {m.so_dong_bo > 0 ? (
-                <p className="text-meta text-ink-faint">
-                  Bỏ {m.so_dong_bo} thuốc của đơn gốc — chưa có ở kho / quầy.
-                </p>
-              ) : null}
-              <Button type="button" size="sm" variant="soft" onClick={() => dung(m)}>
-                Dùng mẫu này
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+              Thử lại
+            </Button>
+          </span>
+        ) : null}
+      </div>
       {bao ? (
         <p className="text-meta text-success" role="status">
           {bao}

@@ -29,7 +29,7 @@ import ODonVi from "../../ODonVi";
 import ChipHetKhoQuay from "./ChipHetKhoQuay";
 import { useTinhCachDung } from "./useTinhCachDung";
 import KyKinh, { type Kinh, type Moc } from "./KyKinh";
-import MauDonGoiY from "./MauDonGoiY";
+import MauDonGoiY, { ChuNut } from "./MauDonGoiY";
 import { dongKetQua, type CachDungCT } from "@/lib/cach-dung";
 import {
   dongTuMau,
@@ -130,25 +130,33 @@ export default function DonThuocPhieu({
     </label>
   );
 
+  // Bàn khám (có visitId): nút kho đứng đầu hàng nút mẫu đơn, cùng cỡ. Quầy thu
+  // không có mẫu → giữ nút nhỏ một dòng như cũ.
+  const nutKho = (
+    <Button
+      type="button"
+      size={visitId ? "lg" : "sm"}
+      variant={moDanhMuc ? "soft" : "secondary"}
+      aria-expanded={moDanhMuc}
+      onClick={() => setMoDanhMuc(!moDanhMuc)}
+    >
+      {visitId ? (
+        <ChuNut ten="Thuốc có ở kho / quầy" phu={`${chon.length} thuốc · thêm tuỳ ý`} />
+      ) : (
+        `Thuốc có ở kho / quầy (${chon.length})`
+      )}
+    </Button>
+  );
+
   return (
     <div className="space-y-3">
-      {/* Mẫu đơn (09/12): chỉ màn kê đơn của lượt — quầy thu không truyền visitId. */}
-      {!chiDoc && visitId ? (
-        <MauDonGoiY visitId={visitId} dong={dong} mauThuoc={mauThuoc} onDoi={onDoi} />
-      ) : null}
       {!chiDoc ? (
         <div className="space-y-2">
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              aria-expanded={moDanhMuc}
-              onClick={() => setMoDanhMuc(!moDanhMuc)}
-            >
-              Thuốc có ở kho / quầy ({chon.length})
-            </Button>
-          </div>
+          {visitId && onDoi ? (
+            <MauDonGoiY visitId={visitId} dong={dong} mauThuoc={mauThuoc} onDoi={onDoi} nutKho={nutKho} />
+          ) : (
+            <div className="flex flex-wrap gap-2">{nutKho}</div>
+          )}
           {moDanhMuc ? (
             <div className="space-y-2 rounded-card border border-hairline p-3">
               <input
@@ -191,7 +199,9 @@ export default function DonThuocPhieu({
       ) : null}
 
       {dong.length === 0 ? (
-        <p className="text-body text-ink-faint">Chưa chọn thuốc.</p>
+        <p className="text-body text-ink-faint">
+          {visitId && !chiDoc ? "Chưa chọn thuốc — bấm một mẫu ở trên, hoặc mở kho để thêm từng thuốc." : "Chưa chọn thuốc."}
+        </p>
       ) : null}
       {dong.length > 0 ? (
         <ol className="space-y-2">
