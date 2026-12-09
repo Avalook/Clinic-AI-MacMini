@@ -17,6 +17,7 @@ import pytest
 from clinicai.core.clock import hom_nay_vn
 from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.kiem_ke import lan
+from clinicai.services.kiem_ke.danh_sach import danh_sach_lan
 from tests.services.test_kho_quay_db import Co, co  # noqa: F401
 from tests.services.test_kiem_ke_ca_db import _chot, _dem, _thuoc_co_ton
 from tests.services.test_kiem_ke_gop_db import _lan, _lan_hom_qua
@@ -99,3 +100,46 @@ async def test_nhac_noi_nguon_chep_la_lan_chot_moi_nhat_moi_ngay(co: Co) -> None
         co.q.pool, identity=co.ds, ngay=(hom_nay_vn() - timedelta(days=3)).isoformat()
     )
     assert cu["nguon_chep_ngay"] == hom_nay_vn()
+
+
+async def test_lan_dem_do_ngay_truoc_bi_bo_hom_nay_mo_lan_moi(co: Co) -> None:
+    """Tuyền 09/12 (bấm staging): hôm qua đếm dở không chốt = hôm qua chưa kiểm kê —
+    bỏ lần dở, hôm nay mở lần mới; không bắt quay về hôm qua để chốt."""
+    hom_qua = hom_nay_vn() - timedelta(days=1)
+    p = await lan.mo_lan(co.q.pool, identity=co.ds, ghi_chu="ca tối")
+    drug, _ = await _thuoc_co_ton(co)
+    await _dem(co, p["id"], **{drug: 9})
+    await co.q.pool.execute(
+        "UPDATE kiem_ke_ca SET ngay = $2, tao_luc = now() - interval '1 day'"
+        " WHERE id = $1::uuid",
+        p["id"],
+        hom_qua,
+    )
+    # Ngày hôm qua không còn hiện lần dở (màn không tự mở nó, không nút "Tiếp tục").
+    assert not await danh_sach_lan(co.q.pool, identity=co.ds, ngay=hom_qua)
+    moi = await lan.mo_lan(co.q.pool, identity=co.ds)
+    assert moi["id"] != p["id"] and moi["ngay"] == hom_nay_vn()
+    assert moi["moi_mo"] is True and not moi["dong"] and moi["ghi_chu"] is None
+    assert moi["bo_do_ngay"] == hom_qua
+    assert not await co.q.pool.fetchval(
+        "SELECT count(*) FROM kiem_ke_ca WHERE id = $1::uuid", p["id"]
+    )
+    so = await co.q.pool.fetchval(  # còn dấu vết trong nhật ký: ngày nào, mấy dòng
+        "SELECT payload->>'so_dong' FROM event_log WHERE event_type ="
+        " 'pharmacy.kiem_ke_ca_bo_do' AND payload->>'ngay' = $1",
+        hom_qua.isoformat(),
+    )
+    assert so == "1"
+    nhac = await lan.nhac_kiem_ke(co.q.pool, identity=co.ds)
+    assert nhac["ngay_truoc_chua_kiem"] == hom_qua
+    # Mở lại hôm nay: đúng lần vừa mở, không bỏ gì nữa.
+    lai = await lan.mo_lan(co.q.pool, identity=co.ds)
+    assert lai["id"] == moi["id"] and lai["bo_do_ngay"] is None
+
+
+async def test_lan_dem_do_hom_nay_khong_bi_bo(co: Co) -> None:
+    p = await lan.mo_lan(co.q.pool, identity=co.ds)
+    drug, _ = await _thuoc_co_ton(co)
+    await _dem(co, p["id"], **{drug: 9})
+    lai = await lan.mo_lan(co.q.pool, identity=co.ds)
+    assert lai["id"] == p["id"] and len(lai["dong"]) == 1 and lai["bo_do_ngay"] is None

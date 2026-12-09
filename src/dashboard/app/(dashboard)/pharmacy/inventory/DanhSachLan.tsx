@@ -44,7 +44,11 @@ function tenChip(ps: TomTat[]): string {
   const g = ps[0];
   const moi = ps[ps.length - 1];
   const dau = g.loai !== "KIEM_KE" ? tenGoc(g) : g.lan_thu === null ? "Lần kiểm kê" : `Lần ${g.lan_thu}`;
-  const luc = moi.trang_thai === "CHOT" ? gioVn(g.chot_luc) : "đang đếm";
+  // Lần đếm dở qua đêm, chốt sang hôm sau: ghi cả ngày chốt (staging 09/12: "Lần 2 · 11:56"
+  // ở ngày 8/12 mà 11:56 là giờ chốt ngày 9/12).
+  const ngayChot = g.chot_luc ? new Date(g.chot_luc).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }) : g.ngay;
+  const gio = ngayChot === g.ngay ? gioVn(g.chot_luc) : `chốt ${gioVn(g.chot_luc)} ngày ${ngayChot.slice(8, 10)}/${ngayChot.slice(5, 7)}`;
+  const luc = moi.trang_thai === "CHOT" ? gio : "đang đếm";
   return [dau, luc, ps.some((p) => p.la_cuoi_ngay) ? "★ báo cáo" : ""].filter(Boolean).join(" · ");
 }
 

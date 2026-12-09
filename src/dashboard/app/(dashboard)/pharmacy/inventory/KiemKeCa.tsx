@@ -188,15 +188,15 @@ export default function KiemKeCa({
   }, [ds, ngay]);
 
   /** "Kiểm kê" / "Kiểm kê lại" (có `lyDo`) / "Tiếp tục lần đang đếm": máy chủ mở lần mới
-   *  hoặc trả nháp của cơ sở (mỗi cơ sở một nháp). Nháp bỏ quên ngày cũ còn số thì nhảy
-   *  sang ngày đó. `nguon`: "★ Dùng lại số lần này" — chép nguyên lần ấy vào lần trống;
+   *  hoặc trả nháp của cơ sở (mỗi cơ sở một nháp). Lần đếm dở của ngày trước máy chủ bỏ
+   *  (`bo_do_ngay`, Tuyền 09/12) — không bao giờ đưa về ngày cũ. `nguon`: "★ Dùng lại số lần này" — chép nguyên lần ấy vào lần trống;
    *  `chep`: "Kiểm kê, chép sẵn số …" — chép lần chốt gần nhất ngay khi mở (09/12). */
   const moLan = (nguon?: string, lyDo?: string, chep = false) =>
     chay(async () => {
       setThongBao(null);
       setHoiLyDo(false);
       await doi(async () => {
-        const r = await goi<Phieu & { nhap_ngay_cu?: boolean }>("POST", URL_GOC, { ghi_chu: lyDo || null });
+        const r = await goi<Phieu & { bo_do_ngay?: string | null }>("POST", URL_GOC, { ghi_chu: lyDo || null });
         if (!r.ok) {
           setLoi(r.loi);
           return;
@@ -217,12 +217,8 @@ export default function KiemKeCa({
           setNgayO(r.data.ngay);
           setDs(null);
         } else void taiDs(ngay);
-        if (r.data.nhap_ngay_cu) {
-          setThongBao(
-            `Lần kiểm ngày ${r.data.ngay.split("-").reverse().join("/")} chưa chốt — chốt lần này` +
-              " (hoặc xoá hết số đã nhập) rồi mới mở được lần mới.",
-          );
-        }
+        const boDo = r.data.bo_do_ngay;
+        if (boDo) setThongBao((t) => `Lần đếm dở ngày ${ngayVn(boDo)} không chốt nên đã bỏ. ${t ?? "Hôm nay đếm lại."}`);
       });
     });
 
@@ -290,7 +286,7 @@ export default function KiemKeCa({
         const luc = `${gioVn(c.nguon_chot_luc)} ${new Date(c.nguon_chot_luc).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`;
         const giu = c.giu_tay ? `; giữ nguyên ${c.giu_tay} dòng đã gõ tay.` : ".";
         setThongBao(
-          `Đã chép ${c.da_chep} dòng từ lần chốt lúc ${luc}${giu} Ô xanh = số chép chưa đếm lại.`,
+          `Đã chép ${c.da_chep} dòng từ lần chốt lúc ${luc}${giu} Ô ghi "chưa đếm lại" là số chép chưa ai đếm.`,
         );
       });
     });
@@ -324,11 +320,7 @@ export default function KiemKeCa({
 
   return (
     <div className="flex flex-col gap-4">
-      {loi ? (
-        <p role="alert" className="text-meta text-danger">
-          {loi}
-        </p>
-      ) : null}
+      {loi ? <p role="alert" className="text-meta text-danger">{loi}</p> : null}
 
       <section aria-label="Kiểm kê trong ngày" className="space-y-2">
         <DauCuoiNgay nhac={nhac} ngayO={ngayO} homNay={homNay} onDoi={doiNgay} />
@@ -336,7 +328,8 @@ export default function KiemKeCa({
           <DanhSachLan ds={ds} dangMo={phieu?.id ?? null} onMo={(id) => void moCu(id)}
             nhan={homNay ? "Lần kiểm hôm nay" : `Lần kiểm ngày ${ngayVn(ngay)}`} />
         )}
-        {ghiDuoc && (homNay || coNhap) ? (
+        {/* Lần đang đếm đã mở bên dưới thì không hiện "Tiếp tục lần đang đếm" (staging 09/12). */}
+        {ghiDuoc && homNay && !(coNhap && phieu?.trang_thai === "NHAP") ? (
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="primary" disabled={dang || hoiLyDo}
               onClick={() => (!coNhap && daKiem ? setHoiLyDo(true) : void moLan())}>
@@ -350,7 +343,7 @@ export default function KiemKeCa({
             ) : null}
           </div>
         ) : null}
-        {homNay || coNhap ? null : (
+        {homNay ? null : (
           <p className="text-meta text-ink-muted">Ngày đã qua — chỉ xem số đếm và lệch, không kiểm thêm.</p>
         )}
       </section>
@@ -384,7 +377,7 @@ export default function KiemKeCa({
           </div>
           {phieu.ghi_chu || phieu.dung_so_ca_truoc ? (
             <p className="text-meta text-ink-muted">
-              {[phieu.ghi_chu ? `Lý do kiểm lại: ${phieu.ghi_chu}` : "",
+              {[phieu.ghi_chu ? `Lý do: ${phieu.ghi_chu}` : "",
                 phieu.dung_so_ca_truoc ? "số khởi đầu chép từ lần chốt trước" : ""].filter(Boolean).join(" · ")}
             </p>
           ) : null}
@@ -520,7 +513,7 @@ export default function KiemKeCa({
                           />
                         )}
                       </td>
-                      {daChot ? null : <td className={`px-3 py-2 text-meta ${mau.lop || "text-ink-muted"}`}>{mau.ghi ?? ""}</td>}
+                      {daChot ? null : <td className={`whitespace-nowrap px-3 py-2 text-meta ${mau.lop || "text-ink-muted"}`}>{mau.ghi ?? ""}</td>}
                       {daChot ? (
                         <>
                           <td className="px-3 py-2 text-right tabular-nums text-ink-muted">

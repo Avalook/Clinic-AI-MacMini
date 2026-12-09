@@ -115,6 +115,8 @@ export interface Nhac {
   dau_ngay_luc: string | null;
   nguon_chep_luc: string | null;
   nguon_chep_ngay: string | null;
+  /** Ngày liền trước không có lần chốt nào → "Ngày … chưa kiểm kê" (máy chủ tính). */
+  ngay_truoc_chua_kiem?: string | null;
 }
 
 /** Kết quả nút "Chép số lần kiểm gần nhất" (`kiem_ke/lan.chep_lan_gan_nhat`). */

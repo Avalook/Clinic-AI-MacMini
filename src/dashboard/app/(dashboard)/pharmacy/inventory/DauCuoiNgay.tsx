@@ -17,11 +17,22 @@ export const ngayVn = (iso: string) => {
   return `${Number(d)}/${Number(m)}/${y}`;
 };
 
+/** "17:42 ngày 8/12/2026"; lần của ngày 8/12 mà chốt sang hôm sau (lần đếm dở qua đêm) thì
+ *  nói rõ "ngày 8/12/2026 (chốt 11:56 ngày 9/12/2026)" — staging 09/12: ghép giờ chốt hôm
+ *  nay với ngày hôm qua thành "11:56 ngày 8/12" sai sự thật. */
+function tenGanNhat(ngay: string, luc: string | null): string {
+  const ngayChot = luc ? new Date(luc).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }) : ngay;
+  return ngayChot === ngay
+    ? `${gioVn(luc)} ngày ${ngayVn(ngay)}`
+    : `ngày ${ngayVn(ngay)} (chốt ${gioVn(luc)} ngày ${ngayVn(ngayChot)})`;
+}
+
 /** Lần nút "Chép số …" sẽ chép (`nhac.nguon_chep_*`): "09:10 hôm nay" / "17:42 ngày 8/12/2026". */
 export function tenNguon(nhac: Nhac | null, ngay: string): string | null {
   if (!nhac?.nguon_chep_luc || !nhac.nguon_chep_ngay) return null;
   const gio = gioVn(nhac.nguon_chep_luc);
-  return nhac.nguon_chep_ngay === ngay ? `${gio} hôm nay` : `${gio} ngày ${ngayVn(nhac.nguon_chep_ngay)}`;
+  const chotHomNay = new Date(nhac.nguon_chep_luc).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }) === ngay;
+  return nhac.nguon_chep_ngay === ngay && chotHomNay ? `${gio} hôm nay` : tenGanNhat(nhac.nguon_chep_ngay, nhac.nguon_chep_luc);
 }
 
 /** Hàng đầu màn: ô lịch (xem lịch sử ngày khác) · "Về hôm nay" · "Lần kiểm kê gần nhất". */
@@ -43,9 +54,10 @@ export default function DauCuoiNgay({ nhac, ngayO, homNay, onDoi }: {
       {nhac ? (
         <p className="text-body text-ink-muted" title="Lần chốt sau cùng (★) của ngày gần nhất trước đó — tồn đầu ngày.">
           {homNay ? "Lần kiểm kê gần nhất" : "Lần kiểm kê gần nhất trước ngày này"}:{" "}
-          <span className="text-ink">
-            {nhac.dau_ngay ? `${gioVn(nhac.dau_ngay_luc)} ngày ${ngayVn(nhac.dau_ngay)}` : "chưa có"}
-          </span>
+          <span className="text-ink">{nhac.dau_ngay ? tenGanNhat(nhac.dau_ngay, nhac.dau_ngay_luc) : "chưa có"}</span>
+          {nhac.ngay_truoc_chua_kiem ? (
+            <span className="text-ink">{` · ${homNay ? "Hôm qua" : "Ngày"} ${ngayVn(nhac.ngay_truoc_chua_kiem)} chưa kiểm kê`}</span>
+          ) : null}
         </p>
       ) : null}
     </div>
