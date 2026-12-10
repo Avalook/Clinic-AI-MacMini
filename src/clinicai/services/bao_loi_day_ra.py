@@ -94,7 +94,7 @@ def cau_hinh_day_ra(env: dict[str, str] | None = None) -> CauHinh:
 #: ``dau`` = dấu nội dung Notion cần có (dòng xử lý mới nhất + số tệp đã lên).
 #: Một chỗ tính duy nhất — khác ``notion_dau`` đã lưu ⇒ phải cập nhật trang.
 _DOC = """
-SELECT p.id::text AS id, p.clinic_id::text AS clinic_id, p.gui_luc, p.ho_ten,
+SELECT p.id::text AS id, p.clinic_id::text AS clinic_id, p.so, p.gui_luc, p.ho_ten,
        p.vai_tro, p.dang_lam, p.kho_o_buoc, p.anh_huong, p.muc_do, p.man_hinh,
        p.trinh_duyet, p.co_man, p.so_tep_chon, s.full_name AS tai_khoan,
        x.trang_thai, x.ghi_chu AS ghi_chu_xu_ly, x.luc AS xu_ly_luc,

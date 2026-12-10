@@ -121,8 +121,31 @@ async def test_phieu_moi_bao_mot_lan_va_cap_nhat_khi_doi_trang_thai(
     sau = gia.cua(pid)
     assert len(sau) == 2 and sau[1][0] == trang, "đổi trạng thái → SỬA đúng trang cũ"
     assert sau[1][1]["Trạng thái xử lý"] == {"select": {"name": "Đã sửa"}}
-    assert sau[1][1]["Xử lý xong lúc"]["date"]["time_zone"] == "Asia/Ho_Chi_Minh"
+    assert "Xử lý xong lúc" not in sau[1][1], "Tuyền xoá cột này trên Notion 10/12"
     assert len(gia.tin_cua(pid)) == 1, "đổi trạng thái không báo Telegram lại"
+
+
+async def test_phieu_moi_nhan_so_ke_tiep_va_tieu_de_theo_so(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Số thứ tự do Postgres cấp lúc gửi (sequence), tăng dần, không trùng; tiêu
+    đề Notion = "Báo lỗi số NNN ngày dd/mm/yy lúc HH:MM" (Tuyền 10/12)."""
+    gia = Gia(monkeypatch)
+    a = await _phieu(pool)
+    b = await _phieu(pool)
+    so = dict(
+        await pool.fetch(
+            "SELECT id::text, so FROM phieu_bao_loi WHERE id = ANY($1::uuid[])", [a, b]
+        )
+    )
+    assert so[b] == so[a] + 1, "phiếu sau lấy số kế tiếp"
+    await day_ra_mot_vong(pool, CH)
+    ten = gia.cua(b)[0][1]["Name"]["title"][0]["text"]["content"]
+    assert ten.startswith(f"Báo lỗi số {so[b]:03d} ngày ")
+    with pytest.raises(asyncpg.UniqueViolationError):
+        await pool.execute(
+            "UPDATE phieu_bao_loi SET so = $1 WHERE id = $2::uuid", so[a], b
+        )
 
 
 async def test_trang_ghi_bang_khuon_cot_cu_duoc_ghi_lai_mot_lan(
