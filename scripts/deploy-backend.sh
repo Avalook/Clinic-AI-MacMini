@@ -10,6 +10,8 @@
 # cứ thứ gì đang nằm đó, tức không ghim gì). Không có cờ nào bỏ qua được.
 # prod DỪNG trong giờ khám (thứ 2–6 16h–23h, thứ 7–CN 7h–23h giờ VN) trừ khi có
 # DEPLOY_KHAN_LY_DO="<lý do>" — xem khối GIỜ KHÁM bên dưới.
+# prod DỪNG nếu bản mới không chứa bản đang chạy (đè mất tính năng) trừ khi có
+# DEPLOY_CHO_DE_LY_DO="<lý do>" — xem scripts/lib/prod-chan-de.sh.
 #
 # Flow: verify exact source → build → up → health → rollback.
 # CLINIC_ENV_DIR may point at a separate secrets directory (used by CI checkouts).
@@ -270,6 +272,15 @@ for d in "$MEDIA_DIR_DA_GIAI" "$MEDIA_LOCAL_DIR_DA_GIAI" "$OPS_DIR_DA_GIAI"; do
     exit 1
   }
 done
+
+# KHÔNG ĐÈ MẤT PROD — bản mới phải chứa bản đang chạy (mốc deploy-status.json của
+# lần trước). Chặn TRƯỚC khi dựng gì. Chuyện 09/12 và lối cố ý đè: lib/prod-chan-de.sh.
+CHAN_DE_GHI=""
+if [ "$ENVN" = "prod" ]; then
+  # shellcheck source=lib/prod-chan-de.sh
+  . "$REPO/scripts/lib/prod-chan-de.sh"
+  chan_de_prod "${OPS_DIR_DA_GIAI}/deploy-status.json" "$RELEASE_SHA" || exit 4
+fi
 
 # ── Lược đồ có đi trước code không ────────────────────────────────────────────
 #
@@ -539,7 +550,7 @@ if [ -d "$OPS_DIR_DA_GIAI" ]; then
     )
   }
   # Lý do deploy khẩn trong giờ khám (nếu có) đứng đầu, để màn Ops thấy ngay.
-  CHU_THICH="$( { printf '%s' "$DEPLOY_KHAN_GHI"; git log -1 --format=%s; } | tr -d '"\\' | cat_utf8 190)"
+  CHU_THICH="$( { printf '%s' "$DEPLOY_KHAN_GHI$CHAN_DE_GHI"; git log -1 --format=%s; } | tr -d '"\\' | cat_utf8 190)"
   printf '%s\n' \
     '{' \
     '  "format_version": 1,' \

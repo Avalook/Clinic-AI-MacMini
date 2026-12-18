@@ -51,8 +51,17 @@ SHA đã thử trên staging. Staging chỉ chạy một bản — deploy PR l�
    `CHO_PHEP_GIO_KHAM=1` chỉ có tác dụng với staging, không mở được prod.
    **Lùi bản bằng tay** (bản mới chạy được nhưng sai nghiệp vụ) cũng qua đúng
    cửa này: `git checkout -B main <SHA bản trước, 40 ký tự>` rồi
-   `DEPLOY_EXPECTED_SHA=<cùng SHA>`; trong giờ khám kèm `DEPLOY_KHAN_LY_DO`.
+   `DEPLOY_EXPECTED_SHA=<cùng SHA>`; trong giờ khám kèm `DEPLOY_KHAN_LY_DO`
+   **và** `DEPLOY_CHO_DE_LY_DO` (xem dưới).
    (Bản mới không khởi động được thì script TỰ lùi, không cần lệnh này.)
+   **Không đè mất prod:** bản mới phải CHỨA bản đang chạy (SHA đọc từ
+   `.ops-status/production/deploy-status.json`, cùng nội dung dưới SHA khác cũng
+   tính). Không chứa → mã 4, chưa dựng gì, in commit sẽ mất + lệnh gộp (09/12: hai
+   lần đè giữa giờ khám làm mất mẫu đơn #706, in A4 #707). Soạn lệnh: **đọc tệp đó
+   trên VPS trước**, dựng bản mới từ chính SHA ấy. Cố ý lùi/bỏ tính năng:
+   `DEPLOY_CHO_DE_LY_DO="<lý do ≥ 10 ký tự>"` đầu lệnh — ghi vào mốc deploy.
+   Lần deploy ĐẦU TIÊN mang chốt này chưa được nó bảo vệ (chốt nằm trong chính
+   bản mới): người soạn tự kiểm `git merge-base --is-ancestor <sha mốc> <sha mới>`.
 6. Kiểm: dòng `deployment verified at <sha>` **đúng SHA đã soát**; container api
    được tạo lại, log api 0 lỗi, `/health/su-kien` ok, 0 sự kiện kẹt.
 
