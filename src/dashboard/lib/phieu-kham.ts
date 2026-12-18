@@ -226,9 +226,10 @@ export interface MucCls {
   nhom_hang?: string | null;
   /** Câu khoá ô (vd chưa gắn nhóm việc) — máy chủ quyết; có = ô tick khoá. */
   khoa?: string | null;
-  /** TÊN THẬT trong bảng giá (C21, 02/10/2026) — màn hiện tên này, `nhan` (nhãn
-   *  phiếu giấy) thành dòng phụ khi khác; ô tìm dò cả hai. */
+  /** TÊN THẬT trong bảng giá (C21) — màn hiện tên này, `nhan` (nhãn phiếu
+   *  giấy) và `ten_cu` ("A; B", đổi tên 18/12) là dòng phụ; ô tìm dò cả ba. */
   ten_dich_vu?: string | null;
+  ten_cu?: string | null;
 }
 
 export interface NhomCls {
@@ -824,11 +825,9 @@ export function tenHienMuc(m: Pick<MucCls, "nhan" | "ten_dich_vu">): { chinh: st
 }
 
 /**
- * TÌM trong danh mục chỉ định (01/10/2026 — Tuyền: "không được để dịch vụ nào
- * bị lọt"): gõ "PRP", "NIPT", "liên cầu" ra ngay, kể cả mục nằm trong ngăn gập
- * "Dịch vụ khác trong bảng giá". Kết quả gom theo NHÓM HÀNG (máy chủ gắn; mục
- * phiếu giấy chưa có nhóm hàng thì theo nhóm phiếu), mỗi dịch vụ một lần.
- * Hàm thuần — chỉ lọc chữ, không quyết dịch vụ nào được chỉ định.
+ * TÌM trong danh mục chỉ định: gõ "PRP", "NIPT", "liên cầu" hay TÊN CŨ ra ngay,
+ * kể cả mục trong ngăn gập "Dịch vụ khác trong bảng giá". Gom theo NHÓM HÀNG
+ * (thiếu thì theo nhóm phiếu), mỗi dịch vụ một lần. Hàm thuần — chỉ lọc chữ.
  */
 export function timDanhMucChiDinh(ds: readonly NhomCls[], tu: string): NhomCls[] {
   const q = boDauTim(tu.trim());
@@ -841,8 +840,8 @@ export function timDanhMucChiDinh(ds: readonly NhomCls[], tu: string): NhomCls[]
     for (const m of n.muc) {
       const khoa = m.service_code ?? `nhan:${m.nhan}`;
       if (da.has(khoa)) continue;
-      if (!boDauTim(`${m.nhan} ${m.ten_dich_vu ?? ""} ${m.ma_kiotviet ?? ""} ${m.nhom_hang ?? ""} ${goc}`).includes(q))
-        continue;
+      const chu = `${m.nhan} ${m.ten_dich_vu ?? ""} ${m.ten_cu ?? ""} ${m.ma_kiotviet ?? ""} ${m.nhom_hang ?? ""} ${goc}`;
+      if (!boDauTim(chu).includes(q)) continue;
       da.add(khoa);
       const ten = m.nhom_hang || goc;
       nhom.set(ten, [...(nhom.get(ten) ?? []), m]);

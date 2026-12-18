@@ -62,6 +62,7 @@ from clinicai.services import hen_tai_kham_service as htk
 from clinicai.services.bac_si_phu_trach import bac_si_cua_phien, bac_si_trong
 from clinicai.services.cskh_service import clinic_today
 from clinicai.services.danh_muc_dich_vu_service import (
+    SQL_DANH_MUC,
     ly_do_khoa_chi_dinh,
     nhom_hang_hien,
 )
@@ -613,16 +614,10 @@ class PhieuKhamService:
         tc = tham_chieu_nguon()
         cid = identity.clinic_id
         async with self._pool.acquire() as conn:
-            # MỘT chỗ đọc danh mục (01/10/2026): hàm `danh_muc_dich_vu` nói
-            # dịch vụ nào là phí khám, thuộc nhóm hàng nào — cùng luật với Bảng
-            # giá dịch vụ & phòng và cảnh báo trang chủ.
+            # MỘT chỗ đọc danh mục, cùng câu với Bảng giá (kèm `ten_cu` để
+            # bàn khám tìm được bằng tên cũ).
             dong_dv = await conn.fetch(
-                "SELECT service_code, unit_price, name, node_code, ma_kiotviet,"
-                "       billing_owner = 'EXTERNAL_PARTNER' AS doi_tac_thu,"
-                "       nhom"
-                "  FROM public.danh_muc_dich_vu($1::uuid)"
-                " WHERE active ORDER BY name",
-                cid,
+                SQL_DANH_MUC + " WHERE d.active ORDER BY d.name", cid
             )
             dv = {r["service_code"]: r["unit_price"] for r in dong_dv}
             # Dịch vụ của loại khám nhóm ĐIỀU TRỊ, đúng thứ tự ô chọn lúc đặt lịch.
@@ -640,7 +635,11 @@ class PhieuKhamService:
             ]
             # Khách trả TRỰC TIẾP cho đối tác (27/09/2026): nút "Chỉ định N mục
             # · tổng" ở bàn khám chỉ cộng phần phòng khám — cờ do máy chủ nói.
-            dt_thu = {r["service_code"] for r in dong_dv if r["doi_tac_thu"]}
+            dt_thu = {
+                r["service_code"]
+                for r in dong_dv
+                if r["billing_owner"] == "EXTERNAL_PARTNER"
+            }
             dong_kho = await conn.fetch(
                 "SELECT DISTINCT ON (name_raw) id, name_raw, name_base, unit_price,"
                 "       don_vi_ban, duong_dung, cach_dung, luu_y, biet_duoc"
@@ -669,14 +668,16 @@ class PhieuKhamService:
                     "gia": None,
                     "doi_tac_thu": False,
                     "ten_dich_vu": None,
+                    "ten_cu": None,
                 }
             gia = dv[d.ma]
             return {
                 "service_code": d.ma,
-                # TÊN THẬT của bảng giá (file phòng khám gửi) — màn hiện tên này,
-                # nhãn phiếu giấy chỉ còn dòng phụ; ô tìm dò cả hai (C21: gõ
-                # "trương lực" phải ra "Đo cơ lực âm đạo bằng máy (sàng lọc)").
+                # TÊN THẬT của bảng giá — màn hiện tên này, nhãn phiếu giấy và
+                # tên cũ là dòng phụ; ô tìm dò cả ba (C21: gõ "trương lực"
+                # phải ra "Đo cơ lực âm đạo bằng máy (sàng lọc)").
                 "ten_dich_vu": theo_ma[d.ma]["name"],
+                "ten_cu": theo_ma[d.ma]["ten_cu"],
                 "gia": int(gia) if gia is not None else None,
                 "doi_tac_thu": d.ma in dt_thu,
                 "nhom_hang": nhom_hang_hien(theo_ma[d.ma]["nhom"]),
@@ -691,14 +692,11 @@ class PhieuKhamService:
         tc["thu_thuat"] = _du_nhom_dieu_tri(tc["thu_thuat"], ma_dieu_tri, theo_ma, gan)
 
         # DANH MỤC PHÒNG KHÁM: MỌI dịch vụ đang bán mà phiếu giấy chưa liệt kê
-        # đều chỉ định được — gom theo NHÓM HÀNG của danh mục chuẩn (Tuyền
-        # 01/10/2026: "danh sách chỉ định đang thiếu rất nhiều; KHÔNG được để
-        # dịch vụ nào bị lọt"). Trước đây chỉ lấy dòng có mã KiotViet + có nhóm
-        # việc → xét nghiệm nam khoa, tinh dịch đồ, biofeedback… lọt mất.
-        # Chỉ trừ mục ĐÃ có trong chính mục C. Thủ thuật của phiếu giấy (Ghế
-        # ĐTT, Biofeedback… ở mục F của phiếu Sàn chậu) VẪN có ở đây (C21,
-        # 02/10/2026: bác sĩ phụ khoa tìm "Ghế điện từ trường" ở Chỉ định cận
-        # lâm sàng không thấy — nó chỉ nằm ở danh sách thủ thuật).
+        # đều chỉ định được — gom theo NHÓM HÀNG (Tuyền 01/10/2026: "KHÔNG được
+        # để dịch vụ nào bị lọt"). Chỉ trừ mục ĐÃ có trong chính mục C. Thủ
+        # thuật của phiếu giấy (Ghế ĐTT, Biofeedback… ở mục F phiếu Sàn chậu)
+        # VẪN có ở đây (C21, 02/10/2026: tìm "Ghế điện từ trường" ở Chỉ định
+        # cận lâm sàng không thấy — nó chỉ nằm ở danh sách thủ thuật).
         da_co = {
             m["service_code"]
             for nhom in tc["chi_dinh_cls"]
@@ -722,12 +720,13 @@ class PhieuKhamService:
                 {
                     "nhan": r["name"],
                     "ten_dich_vu": r["name"],
+                    "ten_cu": r["ten_cu"],
                     "cach_tra_ket_qua": "",
                     "form_id_ket_qua": None,
                     "service_code": r["service_code"],
                     "gia": int(gia_dv) if gia_dv is not None else None,
                     "ma_kiotviet": r["ma_kiotviet"],
-                    "doi_tac_thu": bool(r["doi_tac_thu"]),
+                    "doi_tac_thu": r["service_code"] in dt_thu,
                     "nhom_hang": nhom_ten,
                     "khoa": ly_do_khoa_chi_dinh(r),
                 }
