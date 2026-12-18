@@ -50,7 +50,7 @@ KHOA_CHUA_NHOM_VIEC = "Chưa gắn nhóm việc — quản lý gán ở Bảng g
 #: giữ kiểu trả về cũ (migration cũ tạo lại nó khi chạy lặp — đổi kiểu là vỡ).
 SQL_DANH_MUC = (
     "SELECT d.*, sp.ten_cu, sp.mo_ta FROM public.danh_muc_dich_vu($1::uuid) d"
-    " JOIN public.service_price sp ON sp.id = d.id"
+    " JOIN public.service_price sp ON sp.id = d.id AND sp.clinic_id = $1::uuid"
 )
 
 
