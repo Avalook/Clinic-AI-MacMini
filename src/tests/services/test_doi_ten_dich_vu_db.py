@@ -344,6 +344,16 @@ async def test_chi_dinh_roi_doi_ten_ba_man_hien_ten_moi_kem_truoc_day(
     await PriceListService(kb.pool).update(
         price_id=goc["id"], identity=kb.bac_si, ten={"name": moi}
     )
+    # Chỉ mục duy nhất là (clinic_id, group, service_code): cùng mã có thể có
+    # dòng nhóm khác — tên hiện hành vẫn phải là dòng dịch vụ, ở cả ba màn.
+    await kb.pool.execute(
+        "INSERT INTO service_price SELECT (jsonb_populate_record("
+        " NULL::service_price, to_jsonb(s) || jsonb_build_object('id',"
+        " gen_random_uuid(), 'group', 'vat_tu', 'name', 'Tên dòng nhóm khác',"
+        " 'ma_kiotviet', NULL, 'ten_cu', NULL))).* FROM service_price s"
+        " WHERE s.id = $1::uuid",
+        goc["id"],
+    )
 
     async with kb.pool.acquire() as conn:
         quay = (await cho_khach_quyet(conn, cid, [kb.visit_id]))[kb.visit_id]

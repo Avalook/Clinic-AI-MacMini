@@ -95,14 +95,17 @@ def ten_cho_man(ten_chup: str | None, ten_hien_hanh: str | None) -> dict[str, An
 async def ten_hien_hanh_theo_ma(
     conn: asyncpg.Connection, clinic_id: str, ma: Any
 ) -> dict[str, str]:
-    """`{service_code: tên hiện hành}` của các mã cho trước (mỗi phòng khám một
-    dòng giá cho một mã)."""
+    """`{service_code: tên hiện hành}` của các mã cho trước. Chỉ mục duy nhất là
+    (clinic_id, group, service_code) nên một mã có thể nhiều dòng (khác nhóm, đã
+    tắt): chọn CỐ ĐỊNH dòng đang bật, nhóm dịch vụ trước, rồi theo id."""
     ds = sorted({str(m) for m in ma if m})
     if not ds:
         return {}
     rows = await conn.fetch(
-        "SELECT service_code, name FROM public.service_price"
-        " WHERE clinic_id = $1::uuid AND service_code = ANY($2::text[])",
+        "SELECT DISTINCT ON (service_code) service_code, name"
+        " FROM public.service_price"
+        " WHERE clinic_id = $1::uuid AND service_code = ANY($2::text[])"
+        " ORDER BY service_code, active DESC, (\"group\" = 'dich_vu') DESC, id",
         clinic_id,
         ds,
     )
