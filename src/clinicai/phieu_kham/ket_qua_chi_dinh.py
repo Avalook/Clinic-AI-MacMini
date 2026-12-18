@@ -27,6 +27,7 @@ import asyncpg
 from clinicai.phieu_kham.khung import FORM_IDS
 from clinicai.phieu_kham.mau_dieu_tri import MAU_KHONG_HOAN_TAT
 from clinicai.phieu_kham.mau_goi_y import mau_cho_cac_dich_vu
+from clinicai.services.dich_vu_ten import ten_cho_man
 from clinicai.services.doi_tac_service import (
     LA_VIEC_DOI_TAC_SQL,
     chu_trang_thai_doi_tac,
@@ -105,6 +106,7 @@ async def doc_ket_qua_theo_chi_dinh(
         "       " + LA_VIEC_DOI_TAC_SQL + " AS ben_ngoai,"
         # Dòng kết quả Y HỆT bản mẫu (27/09/2026): mã SP · giá · đã thu · đã xem.
         "       o.da_xem_ket_qua_luc, sp.ma_kiotviet, sp.unit_price,"
+        "       sp.name AS ten_hien_hanh,"
         "       EXISTS (SELECT 1 FROM payment_bill_line bl"
         "                 JOIN payment_cycle pc ON pc.clinic_id = bl.clinic_id"
         "                  AND pc.payment_cycle_id = bl.payment_cycle_id"
@@ -135,7 +137,7 @@ async def doc_ket_qua_theo_chi_dinh(
         "  LEFT JOIN node_definition n"
         "    ON n.clinic_id = o.clinic_id AND n.code = o.node_code"
         "  LEFT JOIN LATERAL ("
-        "       SELECT s.ma_kiotviet, s.unit_price, s.billing_owner"
+        "       SELECT s.ma_kiotviet, s.unit_price, s.billing_owner, s.name"
         "         FROM service_price s"
         "        WHERE s.clinic_id = o.clinic_id AND s.service_code = o.service_code"
         "        ORDER BY s.active DESC LIMIT 1) sp ON true"
@@ -206,12 +208,16 @@ async def doc_ket_qua_theo_chi_dinh(
         dang_nhap = any(
             k["loai"] == "PHIEU" and k["trang_thai"] == "DRAFT" for k in cua_no
         )
+        ten = ten_cho_man(r["service_name"], r["ten_hien_hanh"])
         kq.append(
             {
                 "service_order_id": str(r["id"]),
                 "service_code": r["service_code"],
-                # CHỈ ĐỂ HIỂN THỊ. Không đem đi so khớp với gì cả.
+                # CHỈ ĐỂ HIỂN THỊ. Không đem đi so khớp với gì cả. `ten_hien_thi`
+                # = tên chụp (phiếu in dùng); màn hiện tên hiện hành + trước đây.
                 "ten_hien_thi": r["service_name"],
+                "ten_hien_hanh": ten["ten"],
+                "ten_truoc_day": ten["ten_truoc_day"],
                 "thuc_hien": r["execution_status"] or r["exec_status"],
                 "ket_qua_trang_thai": (
                     "CO_KET_QUA" if co else "DANG_NHAP" if dang_nhap else "CHUA_CO"

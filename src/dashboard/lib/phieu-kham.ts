@@ -127,15 +127,15 @@ export type DatChiDinh = (
 export interface ChiDinhVaKetQua {
   service_order_id: string;
   service_code: string;
-  /** CHỈ để hiển thị — không đem đi so khớp. */
+  /** CHỈ để hiển thị — tên chụp lúc chỉ định (phiếu in dùng); màn dùng 2 khoá sau. */
   ten_hien_thi: string;
+  ten_hien_hanh?: string; // tên hiện hành của dịch vụ (máy chủ tính)
+  ten_truoc_day?: string | null; // tên lúc chỉ định nếu đã đổi tên sau đó
   thuc_hien: string | null;
   ket_qua_trang_thai: "CO_KET_QUA" | "DANG_NHAP" | "CHUA_CO";
   ket_qua: KetQuaMotChiDinh[];
-  /** Mẫu kết quả đã gắn cho dịch vụ (Danh mục & biểu mẫu). */
-  mau_ket_qua?: MauKetQuaNgan[];
-  /** Mẫu để ĐIỀN (01/10/2026, máy chủ quyết): đã gắn, hoặc mặc định của máy
-   *  (gợi ý / CHUNG nhập tự do) khi quản lý chưa gắn. */
+  mau_ket_qua?: MauKetQuaNgan[]; // mẫu kết quả đã gắn (Danh mục & biểu mẫu)
+  /** Mẫu để ĐIỀN (máy chủ quyết): đã gắn, hoặc mặc định của máy khi chưa gắn. */
   mau_chon_duoc?: MauKetQuaNgan[];
   mau_chon_san?: string | null;
   /** true = quản lý chưa gắn mẫu, mẫu chọn sẵn là mặc định của máy. */

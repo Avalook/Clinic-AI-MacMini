@@ -69,6 +69,46 @@ def cac_khoa_ten(ten: str | None, ten_cu: str | None) -> set[str]:
     return {k for t in [ten, *tach_ten_cu(ten_cu)] if (k := khoa_ten_chup(t))}
 
 
+def ten_dong_chi_dinh(
+    ten_chup: str | None, ten_hien_hanh: str | None
+) -> tuple[str, str | None]:
+    """Một dòng chỉ định hiện tên gì: `(tên hiện, tên lúc chỉ định)`. Mọi màn hiện
+    TÊN HIỆN HÀNH; tên đã chụp chỉ đi kèm "(trước đây: …)" khi nó khác — dữ liệu
+    chụp giữ nguyên. Không tìm ra tên hiện hành (dịch vụ đã xoá) → tên chụp. Hàm
+    thuần."""
+    chup = _gop_trang(ten_chup or "")
+    hien = _gop_trang(ten_hien_hanh or "")
+    if not hien:
+        return chup, None
+    if not chup or khoa_ten_chup(chup) == khoa_ten_chup(hien):
+        return hien, None
+    return hien, chup
+
+
+def ten_cho_man(ten_chup: str | None, ten_hien_hanh: str | None) -> dict[str, Any]:
+    """`{"ten", "ten_truoc_day"}` của một dòng chỉ định — khoá màn đọc
+    (`ten_dong_chi_dinh`). Hàm thuần."""
+    hien, truoc = ten_dong_chi_dinh(ten_chup, ten_hien_hanh)
+    return {"ten": hien, "ten_truoc_day": truoc}
+
+
+async def ten_hien_hanh_theo_ma(
+    conn: asyncpg.Connection, clinic_id: str, ma: Any
+) -> dict[str, str]:
+    """`{service_code: tên hiện hành}` của các mã cho trước (mỗi phòng khám một
+    dòng giá cho một mã)."""
+    ds = sorted({str(m) for m in ma if m})
+    if not ds:
+        return {}
+    rows = await conn.fetch(
+        "SELECT service_code, name FROM public.service_price"
+        " WHERE clinic_id = $1::uuid AND service_code = ANY($2::text[])",
+        clinic_id,
+        ds,
+    )
+    return {str(r["service_code"]): str(r["name"]) for r in rows}
+
+
 def _ghep_ten_cu(ds: list[str]) -> str | None:
     s = "; ".join(ds)
     if len(s) > TRAN_TEN_CU:
