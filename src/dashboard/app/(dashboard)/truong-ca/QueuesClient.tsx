@@ -187,7 +187,7 @@ export default function QueuesClient({
           />
         </XacNhanTaiCho>
       ) : null}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {live.rooms.map((r) => (
             <ThePhong
               key={r.id}
@@ -203,9 +203,9 @@ export default function QueuesClient({
           ))}
       </div>
 
-      {/* DƯỚI LƯỚI PHÒNG (Tuyền 28/09/2026): khách chờ quá lâu bên trái, lịch
-          sử điều phối bên phải — hai câu hỏi "ai đang kẹt" và "đã làm gì". */}
-      <div className="grid items-start gap-3 lg:grid-cols-2">
+      {/* Khách chờ quá lâu | lịch sử điều phối. `grid-cols-1` (minmax(0,1fr)) bắt buộc:
+          thiếu nó cột giãn theo dòng `truncate` dài nhất → điện thoại 375 rộng 792px. */}
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
         <BangQuaLau ds={live.patients} onChon={setChon} />
         <LichSuGon ds={lichSu} />
       </div>
