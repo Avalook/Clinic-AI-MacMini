@@ -146,6 +146,7 @@ EVENT_LABELS: dict[str, str] = {
     "pharmacy.tach_kho_quay_doi": "Bật / tắt tách kho và quầy",
     "pharmacy.sale_units_changed": "Đổi đơn vị bán của thuốc",
     "pharmacy.price_changed": "Đổi giá bán thuốc",
+    "price.service_renamed": "Đổi tên dịch vụ ở Bảng giá (tên cũ vẫn tìm được)",
     "pharmacy.drug_deleted": "Xoá thuốc chưa từng dùng khỏi danh mục",
     "pharmacy.drug_restored": "Khôi phục thuốc đã xoá khỏi danh mục",
     "pharmacy.drug_usage_set": "Đổi cách dùng / đơn vị con / số con mỗi mẹ / giá con",
@@ -232,8 +233,7 @@ EVENT_LABELS: dict[str, str] = {
     # ── Dịch vụ & thu ngân ──────────────────────────────────────────────────
     "service_log.created": "Thêm dịch vụ đã dùng",
     "service_log.removed": "Bỏ dịch vụ đã ghi",
-    # Hai mã GHÉP LÚC CHẠY bằng f-string ở service_log.py (bài kiểm đọc qua
-    # `_FSTRING`).
+    # Hai mã GHÉP bằng f-string ở service_log.py (bài kiểm đọc qua `_FSTRING`).
     "service_log.started": "Bắt đầu làm dịch vụ",
     "service_log.finished": "Xong dịch vụ",
     # Tên cũ (trước 22/09/2026) — giữ để đọc lịch sử.

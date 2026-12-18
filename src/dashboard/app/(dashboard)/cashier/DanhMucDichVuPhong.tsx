@@ -7,13 +7,11 @@
  * PHÒNG LÀM ĐƯỢC) trên một bảng; lọc "Chưa có phòng" và gán / bỏ phòng tại chỗ.
  * Thay phần dịch vụ của `CashierView` (bảng giá thuốc vẫn dùng CashierView).
  *
- * Chỉ vẽ và gửi lệnh: phí khám hay không, cần phòng không, phòng nào làm được,
- * thiếu phòng không — máy chủ quyết (hàm Postgres `danh_muc_dich_vu`, cùng luật
- * `phong_lam_duoc` với xếp phòng). Gán phòng là đổi cấu hình phòng: máy chủ trả
- * `sua_phong_duoc` (quyền `config.clinic.manage`) và vẫn hỏi lại quyền khi ghi.
+ * Chỉ vẽ và gửi lệnh: phí khám, cần phòng, phòng nào làm được, thiếu phòng —
+ * máy chủ quyết (`danh_muc_dich_vu`, cùng luật `phong_lam_duoc` với xếp phòng).
+ * Gán phòng = đổi cấu hình phòng: máy chủ trả `sua_phong_duoc` và hỏi lại quyền.
  *
- * Không có nút Xoá: dịch vụ thôi bán thì bỏ tick "Đang bán" (Tuyền: không để
- * cái gì mất hẳn — sửa sai được).
+ * Không có nút Xoá: thôi bán thì bỏ tick "Đang bán" (không để gì mất hẳn).
  */
 
 import { CircleAlert, Plus, Search } from "lucide-react";
@@ -25,6 +23,7 @@ import ChipLoc from "@/components/ui/ChipLoc";
 import NganGap from "@/components/ui/NganGap";
 import PopoverNeo from "@/components/ui/PopoverNeo";
 
+import TenDichVuBangGia from "./TenDichVuBangGia";
 import VatTuBangGia, { type DongVatTu } from "./VatTuBangGia";
 
 export interface PhongDv {
@@ -38,6 +37,9 @@ export interface DongDichVu {
   id: string;
   service_code: string;
   name: string;
+  /** Tên trước đây, "A; B" — máy chủ tự thêm khi đổi tên (tìm vẫn ra). */
+  ten_cu: string | null;
+  mo_ta: string | null;
   nhom: string | null;
   nhom_hien: string | null;
   unit_price: number | null;
@@ -61,8 +63,7 @@ export interface DanhMucGoi {
   phong: PhongDv[];
   nhom_hang: string[];
   sua_phong_duoc: boolean;
-  /** Máy chủ: được SỬA giá (`price.service.manage`). Không phải `true` = chỉ xem
-   *  (kế toán có lego "Xem bảng giá", 11/11/2026) — ô sửa thành chữ. */
+  /** Máy chủ: được SỬA (`price.service.manage`); không thì chỉ xem — ô sửa thành chữ. */
   sua_gia_duoc: boolean;
   so_chua_co_phong: number;
 }
@@ -177,9 +178,8 @@ export default function DanhMucDichVuPhong({
       if (loc === "thieu_gia" && !(d.active && d.unit_price === null)) return false;
       if (loc === "tam_ngung" && d.active) return false;
       if (!kim) return true;
-      return [d.name, d.service_code, d.ma_kiotviet ?? "", d.nhom_hien ?? ""].some((x) =>
-        boDau(x).includes(kim),
-      );
+      const o = [d.name, d.ten_cu, d.mo_ta, d.service_code, d.ma_kiotviet, d.nhom_hien];
+      return o.some((x) => boDau(x ?? "").includes(kim));
     });
   }, [ds, tim, loc, nhomLoc]);
 
@@ -322,7 +322,7 @@ export default function DanhMucDichVuPhong({
                       if (ok)
                         setNhapGia((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== d.id)));
                     }}
-                    onSua={(patch, xong) => void sua(d, patch, xong)}
+                    onSua={(patch, xong) => sua(d, patch, xong)}
                     onMoPhong={(neo) => setMoPhong({ dv: d, neo })}
                   />
                 ))}
@@ -398,7 +398,7 @@ function DongDv({
   nhapGia: string | undefined;
   onNhapGia: (v: string) => void;
   onLuuGia: () => void;
-  onSua: (patch: Record<string, unknown>, xong: string) => void;
+  onSua: (patch: Record<string, unknown>, xong: string) => Promise<boolean> | void;
   onMoPhong: (neo: HTMLElement | null) => void;
 }) {
   const doiGia = nhapGia !== undefined;
@@ -410,7 +410,7 @@ function DongDv({
       } ${d.active ? "" : "opacity-60"}`}
     >
       <div className="min-w-0 sm:col-span-2 lg:col-span-1">
-        <p className="text-emph font-medium text-ink">{d.name}</p>
+        <TenDichVuBangGia d={d} chiXem={chiXem} ban={ban} onSua={onSua} />
         <p className="text-meta text-ink-faint">
           {[d.ma_kiotviet, d.service_code].filter(Boolean).join(" · ")}
         </p>
