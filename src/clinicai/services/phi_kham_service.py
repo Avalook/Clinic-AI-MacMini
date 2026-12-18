@@ -4,10 +4,8 @@
 dòng Bác sĩ tư vấn ghi để chọn loại dịch vụ chính xác của dịch vụ khám, lúc đó
 tiền mới tính, mình không còn bịa giá nữa."
 
-* Danh sách chọn được = `loai_kham_phi` của loại khám của lượt (migration
-  20260928000100, nguồn file KiotViet).
-* Tick lưu ở `luot_phi_kham`; tiền khám = các dòng còn sống
-  (`bill_service.dong_kham_theo_chon`).
+* Danh sách chọn được = `loai_kham_phi` của loại khám của lượt.
+* Tick lưu ở `luot_phi_kham`; tiền khám = `bill_service.dong_kham_theo_chon`.
 * Ai tick: người khám (Bàn khám / tư vấn / ghi bệnh án) hoặc quầy thu — hỏi
   QUYỀN, không hỏi vai. Đổi sau khi đã thu tạo một nghĩa vụ mới, không sửa ảnh
   chụp lần thu cũ.
@@ -29,6 +27,7 @@ from clinicai.events.emit import emit_event, nguoi
 from clinicai.permissions.can import can
 from clinicai.services.audit import record_event
 from clinicai.services.bill_service import khong_tu_cong_phi_kham
+from clinicai.services.dich_vu_ten import cac_khoa_ten, khoa_ten_chup
 from clinicai.services.lenh_kham_core import khoa_luot
 from clinicai.services.lenh_kham_core import ma_uuid as _uuid
 from clinicai.services.so_sua_chi_dinh_service import (
@@ -38,8 +37,7 @@ from clinicai.services.so_sua_chi_dinh_service import (
     dong_bo_moi_nhat,
 )
 
-#: Có MỘT trong các quyền này thì tick được: người khám, người ghi bệnh án,
-#: người tư vấn, quầy thu tiền dịch vụ.
+#: Có MỘT trong các quyền này thì tick được (khám, bệnh án, tư vấn, quầy thu).
 QUYEN_TICK = (
     "clinical.consult.perform",
     "clinical.record.write",
@@ -63,7 +61,7 @@ SELECT st.id::text AS st_id, st.name, st.nhom, st.code, ef.route_decision,
 """
 
 _LUA_CHON_SQL = """
-SELECT sp.id::text AS id, sp.ma_kiotviet, sp.name, sp.unit_price
+SELECT sp.id::text AS id, sp.ma_kiotviet, sp.name, sp.ten_cu, sp.unit_price
   FROM public.loai_kham_phi l
   JOIN public.service_price sp
     ON sp.id = l.service_price_id AND sp.clinic_id = l.clinic_id AND sp.active
@@ -79,10 +77,10 @@ async def _co_quyen_tick(conn: asyncpg.Connection, identity: StaffIdentity) -> b
     return False
 
 
-#: Loại không có danh sách khám riêng (Điều trị, Khác — 07/10/2026): chọn được
-#: mọi dịch vụ khám của các loại KHÁM — bác sĩ có khám thật thì tick như cũ.
+#: Loại không có danh sách khám riêng (Điều trị, Khác): mọi dịch vụ khám loại KHÁM.
 _LUA_CHON_CHUNG_SQL = """
-SELECT DISTINCT ON (sp.id) sp.id::text AS id, sp.ma_kiotviet, sp.name, sp.unit_price
+SELECT DISTINCT ON (sp.id) sp.id::text AS id, sp.ma_kiotviet, sp.name, sp.ten_cu,
+       sp.unit_price
   FROM public.loai_kham_phi l
   JOIN public.service_type st
     ON st.id = l.service_type_id AND st.clinic_id = l.clinic_id
@@ -93,10 +91,9 @@ SELECT DISTINCT ON (sp.id) sp.id::text AS id, sp.ma_kiotviet, sp.name, sp.unit_p
  ORDER BY sp.id, l.thu_tu
 """
 
-#: Tick đang còn sống mà không thuộc danh sách của loại hiện tại (đổi dịch vụ
-#: khám trong hồ sơ, T5) — GIỮ NGUYÊN, vẫn hiện để bỏ được.
+#: Tick còn sống ngoài danh sách loại hiện tại — GIỮ, vẫn hiện để bỏ được.
 _DA_CHON_NGOAI_SQL = """
-SELECT sp.id::text AS id, sp.ma_kiotviet, sp.name, sp.unit_price
+SELECT sp.id::text AS id, sp.ma_kiotviet, sp.name, sp.ten_cu, sp.unit_price
   FROM public.luot_phi_kham l
   JOIN public.service_price sp
     ON sp.id = l.service_price_id AND sp.clinic_id = l.clinic_id
@@ -148,6 +145,7 @@ async def _doc(
                 "id": r["id"],
                 "ma_kiotviet": r["ma_kiotviet"],
                 "ten": r["name"],
+                "ten_cu": r["ten_cu"],
                 "gia": int(r["unit_price"]) if r["unit_price"] is not None else None,
             }
             for r in lua_chon
@@ -197,8 +195,10 @@ async def _chan_bo_dich_vu_da_thu(
         f"exam-{visit_id}",
     )
     ten = {str(x["id"]): str(x.get("ten") or "") for x in lua_chon}
+    # Phiếu gộp cũ chụp tên LÚC THU → so cả tên cũ (dịch vụ đổi tên sau đó).
+    goi = {str(x["id"]): cac_khoa_ten(x.get("ten"), x.get("ten_cu")) for x in lua_chon}
     ten_gop = [
-        str(r["name_snapshot"] or "").split(" + ")
+        {khoa_ten_chup(p) for p in str(r["name_snapshot"] or "").split(" + ")}
         for r in rows
         if str(r["source_id"]) == f"exam-{visit_id}"
     ]
@@ -207,7 +207,7 @@ async def _chan_bo_dich_vu_da_thu(
         i
         for i in bo
         if f"exam-{visit_id}-selected-{i}" in cho
-        or any(ten.get(i) and ten[i] in g for g in ten_gop)
+        or any(goi.get(i, set()) & g for g in ten_gop)
     ]
     if chan:
         raise ValidationError(

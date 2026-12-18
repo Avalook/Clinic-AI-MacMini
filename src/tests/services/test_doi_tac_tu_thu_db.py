@@ -519,7 +519,7 @@ async def test_bang_gia_gia_tam_va_ben_thu_theo_phong(pool: asyncpg.Pool) -> Non
     ]
     assert dong and dong[0]["gia_tam"] is True
     # Đổi tên không bỏ cờ; sửa (hay lưu lại) đơn giá thì bỏ.
-    await svc.update(price_id=pid, identity=ql, name=f"{ma} mới")
+    await svc.update(price_id=pid, identity=ql, ten={"name": f"{ma} mới"})
     assert await pool.fetchval(
         "SELECT gia_tam FROM service_price WHERE id = $1::uuid", pid
     )
