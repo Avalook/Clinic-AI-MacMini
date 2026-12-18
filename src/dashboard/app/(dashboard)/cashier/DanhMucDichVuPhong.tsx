@@ -22,7 +22,7 @@ import ChipLoc from "@/components/ui/ChipLoc";
 import NganGap from "@/components/ui/NganGap";
 import PopoverNeo from "@/components/ui/PopoverNeo";
 
-import TenDichVuBangGia from "./TenDichVuBangGia";
+import TenDichVuBangGia, { CotTenCuMoTa } from "./TenDichVuBangGia";
 import VatTuBangGia, { type DongVatTu } from "./VatTuBangGia";
 
 export interface PhongDv {
@@ -288,13 +288,10 @@ export default function DanhMucDichVuPhong({
 
       <section aria-label="Danh mục dịch vụ" className="overflow-hidden rounded-card border border-hairline bg-surface shadow-card">
         {/* Đầu cột — chỉ máy rộng; dưới 1024px mỗi dịch vụ là một thẻ. */}
-        <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,2fr)_auto] gap-3 border-b border-hairline bg-surface-muted px-4 py-2 text-label font-semibold uppercase tracking-wide text-ink-muted lg:grid">
-          <span>Dịch vụ · nhóm hàng</span>
-          <span className="text-right">Đơn giá</span>
-          <span>Bên thu</span>
-          <span>Nhóm việc</span>
-          <span>Phòng làm</span>
-          <span className="text-right">Đang bán</span>
+        <div className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_auto] gap-3 border-b border-hairline bg-surface-muted px-4 py-2 text-label font-semibold uppercase tracking-wide text-ink-muted lg:grid">
+          {["Dịch vụ · nhóm hàng", "Tên cũ", "Mô tả", "Đơn giá", "Bên thu", "Nhóm việc", "Phòng làm", "Đang bán"].map((c) => (
+            <span key={c} className={c === "Đơn giá" || c === "Đang bán" ? "text-right" : undefined}>{c}</span>
+          ))}
         </div>
         {theoNhom.length === 0 ? (
           <p className="px-4 py-12 text-center text-body text-ink-muted">Không có dịch vụ phù hợp.</p>
@@ -405,7 +402,7 @@ function DongDv({
   const nhan = "text-label font-semibold uppercase tracking-wide text-ink-muted lg:hidden";
   return (
     <li
-      className={`grid grid-cols-1 gap-2 border-b border-hairline px-4 py-3 last:border-b-0 sm:grid-cols-2 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,2fr)_auto] lg:items-center lg:gap-3 lg:py-2 ${
+      className={`grid grid-cols-1 gap-2 border-b border-hairline px-4 py-3 last:border-b-0 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_auto] lg:items-center lg:gap-3 lg:py-2 ${
         d.chua_co_phong ? "bg-warning-bg/40" : ""
       } ${d.active ? "" : "opacity-60"}`}
     >
@@ -435,6 +432,7 @@ function DongDv({
           </label>
         )}
       </div>
+      <CotTenCuMoTa d={d} nhan={nhan} />
 
       <div className="lg:text-right">
         <span className={nhan}>Đơn giá</span>

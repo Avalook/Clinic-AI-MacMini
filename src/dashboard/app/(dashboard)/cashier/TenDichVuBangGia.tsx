@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Ô TÊN của một dịch vụ trên Bảng giá (Tuyền 18/12/2026): tên · "Trước đây: …" ·
- * mô tả, và hộp "Sửa tên" (tên, tên cũ, mô tả).
+ * Ô TÊN của một dịch vụ trên Bảng giá (Tuyền 18/12/2026): tên + hộp "Sửa tên"
+ * (tên, tên cũ, mô tả); và hai cột "Tên cũ" · "Mô tả" (`CotTenCuMoTa`).
  *
  * Mã dịch vụ là khoá, tên chỉ là nhãn: đổi tên thì MÁY CHỦ dồn tên trước vào
  * "tên cũ" (để nhân viên tìm bằng tên cũ vẫn ra) và ghi nhật ký. Màn chỉ gửi
@@ -62,13 +62,38 @@ export default function TenDichVuBangGia({
           </Button>
         )}
       </div>
-      {d.ten_cu ? <p className="text-meta text-ink-muted">Trước đây: {d.ten_cu}</p> : null}
-      {d.mo_ta ? (
-        <p className="line-clamp-2 whitespace-pre-line text-meta text-ink-muted" title={d.mo_ta}>
-          {d.mo_ta}
-        </p>
-      ) : null}
       {mo ? <HopSuaTen d={d} neo={neo} ban={ban} onSua={onSua} onDong={() => setMo(false)} /> : null}
+    </>
+  );
+}
+
+/**
+ * Hai cột "Tên cũ" · "Mô tả" của Bảng giá (Tuyền 18/12/2026: mỗi thứ một cột) —
+ * hai ô con của lưới dòng. Máy rộng: luôn có ô ("—" khi trống) cho thẳng cột;
+ * dưới 1024px (thẻ): dòng có nhãn, trống thì ẩn. Nhiều tên cũ: mỗi tên một dòng.
+ */
+export function CotTenCuMoTa({ d, nhan }: { d: TenDv; nhan: string }) {
+  const tenCu = (d.ten_cu ?? "").split(";").map((t) => t.trim()).filter(Boolean);
+  return (
+    <>
+      <div className={tenCu.length ? "min-w-0" : "hidden min-w-0 lg:block"}>
+        <p className={nhan}>Tên cũ</p>
+        {tenCu.length ? (
+          tenCu.map((t) => (
+            <p key={t} className="break-words text-meta text-ink-muted">
+              {t}
+            </p>
+          ))
+        ) : (
+          <p className="text-meta text-ink-faint">—</p>
+        )}
+      </div>
+      <div className={d.mo_ta ? "min-w-0" : "hidden min-w-0 lg:block"}>
+        <p className={nhan}>Mô tả</p>
+        <p className="line-clamp-3 whitespace-pre-line break-words text-meta text-ink-muted" title={d.mo_ta ?? undefined}>
+          {d.mo_ta || "—"}
+        </p>
+      </div>
     </>
   );
 }
