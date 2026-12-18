@@ -134,3 +134,44 @@ test("tìm theo tên thật bảng giá; tên thật là tên chính, nhãn phi�
   });
   assert.deepEqual(tenHienMuc(muc("Ghế ĐTT", null)), { chinh: "Ghế ĐTT", phieuGiay: null });
 });
+
+// ĐỔI TÊN DỊCH VỤ (Tuyền 18/12/2026): bàn khám gõ TÊN CŨ vẫn ra dịch vụ, dòng kết
+// quả hiện tên mới kèm "Trước đây: …" (máy chủ gửi `ten_cu`, nhiều tên nối "; ").
+test("gõ tên cũ (không dấu, tên thứ hai) ra dịch vụ đã đổi tên", () => {
+  const ds: NhomCls[] = [
+    {
+      nhom: `Siêu âm${HAU_TO_DANH_MUC_PK}`,
+      muc: [
+        muc("Siêu âm tim thai Doppler", "DV_TIM", {
+          ten_dich_vu: "Siêu âm tim thai Doppler",
+          ten_cu: "Siêu âm tim Doppler; SA tim thai",
+          nhom_hang: "Siêu âm",
+        }),
+        muc("Siêu âm ổ bụng", "DV_BUNG", { nhom_hang: "Siêu âm", ten_cu: null }),
+      ],
+    },
+  ];
+  for (const tu of ["sieu am tim doppler", "SA TIM THAI", "tim thai doppler"]) {
+    assert.deepEqual(
+      timDanhMucChiDinh(ds, tu).flatMap((n) => n.muc.map((m) => m.service_code)),
+      ["DV_TIM"],
+      tu,
+    );
+  }
+  assert.equal(timDanhMucChiDinh(ds, "o bung").flatMap((n) => n.muc).length, 1, "ten_cu null không ném");
+});
+
+test("ô tìm chỉ định + ô thủ thuật + ô Dịch vụ khám hiện 'Trước đây: tên cũ'", async () => {
+  const { readFileSync } = await import("node:fs");
+  const doc = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  for (const p of [
+    "../app/(dashboard)/_lam-viec/phieu-kham/DanhMucChiDinh.tsx",
+    "../app/(dashboard)/_lam-viec/phieu-kham/ChonThuThuatBanKham.tsx",
+  ]) {
+    assert.match(doc(p), /\{m\.ten_cu \? [\s\S]{0,120}Trước đây: \{m\.ten_cu\}/, p);
+  }
+  assert.match(
+    doc("../app/(dashboard)/_lam-viec/ChonDichVuKham.tsx"),
+    /\{c\.ten_cu \? [\s\S]{0,120}Trước đây: \{c\.ten_cu\}/,
+  );
+});

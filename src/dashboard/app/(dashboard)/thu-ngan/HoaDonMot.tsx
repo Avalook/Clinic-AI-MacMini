@@ -1,12 +1,10 @@
 "use client";
 
-// QUẦY THU — MỘT HOÁ ĐƠN CHO MỘT KHÁCH (27/09/2026, đợt 3 — bản mẫu
-// `ban-mau-tam/quay-thu.html` Tuyền duyệt).
+// QUẦY THU — MỘT HOÁ ĐƠN CHO MỘT KHÁCH (bản mẫu `ban-mau-tam/quay-thu.html`).
 //
-// Trước: hai khối rời — "Khách chọn dịch vụ" (chốt) rồi mới tới "Tiền dịch vụ"
-// (thu) — hai lần bấm cho một việc, và giữa hai lần hoá đơn có thể đổi. Nay mỗi
-// dịch vụ đúng MỘT dòng có ô tick; bấm [Thu] = MÁY CHỦ chốt lựa chọn + ghi sổ
-// trong CÙNG một giao dịch (`chon` của POST /api/v1/payments).
+// Mỗi dịch vụ đúng MỘT dòng có ô tick; bấm [Thu] = MÁY CHỦ chốt lựa chọn + ghi
+// sổ trong CÙNG một giao dịch (`chon` của POST /api/v1/payments) — tách chốt và
+// thu thành hai lần bấm thì giữa hai lần hoá đơn có thể đổi.
 //
 // Hoá đơn (`quay_thu`) do máy chủ dựng (`quay_thu_service.dung_hoa_don_quay`).
 // Tổng hiển thị = cộng giá các dòng đang tick — CHỈ để đối chiếu: máy chủ tự tính
@@ -53,8 +51,7 @@ export interface DongQuay {
   /** Chỉ dòng phụ thu: ID dịch vụ cha do máy chủ trả. */
   order_id?: string | null;
   loai: "kham" | "chi_dinh" | "phu_thu" | "vat_tu" | "lieu_trinh";
-  /** Chỉ định là một buổi liệu trình (08/10/2026): chip "Buổi k/N · đã trả trước";
-   *  buổi đã trả trước máy chủ đã để giá 0đ. */
+  /** Buổi liệu trình: chip "Buổi k/N · đã trả trước" (giá 0đ do máy chủ để). */
   lieu_trinh?: {
     lieu_trinh_id: string;
     buoi_so: number;
@@ -63,6 +60,8 @@ export interface DongQuay {
     da_lam?: boolean;
   } | null;
   ten: string | null;
+  /** Tên lúc chỉ định khi dịch vụ đã đổi tên sau đó — máy chủ tính. */
+  ten_truoc_day?: string | null;
   gia: number | null;
   van_de: string | null;
   chon: boolean;
@@ -476,6 +475,7 @@ function DanhSach({
                 <span className={`min-w-0 truncate text-body ${co ? "text-ink" : "text-ink-faint line-through"}`}>
                   {d.ten ?? "—"}
                 </span>
+                {d.ten_truoc_day ? <span className="text-meta text-ink-muted">(trước đây: {d.ten_truoc_day})</span> : null}
                 {!co ? <span className="text-meta text-ink-muted">khách không làm</span> : null}
                 {d.lan ? <Chip tone="brand">Lần {d.lan}</Chip> : null}
                 {d.bat_buoc ? <Chip tone="warning">Bắt buộc</Chip> : null}
