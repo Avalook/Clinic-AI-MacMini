@@ -582,18 +582,16 @@ export interface ThuThuatNguon {
   nhom?: string | null;
   /** Câu khoá ô do máy chủ gắn (vd chưa gắn nhóm việc) — 01/10/2026. */
   khoa?: string | null;
-  /** Tên thật trong bảng giá (C21) — xem `MucCls.ten_dich_vu`. */
+  /** Tên thật / tên cũ trong bảng giá — xem `MucCls`. */
   ten_dich_vu?: string | null;
+  ten_cu?: string | null;
 }
 
 /** Nhóm mặc định khi máy chủ (bản cũ) chưa gửi `nhom` của thủ thuật. */
 export const NHOM_THU_THUAT_MAC_DINH = "Thủ thuật / kỹ thuật điều trị";
 
-/**
- * Danh mục khối 3 (thủ thuật · điều trị) theo NHÓM của máy chủ, giữ thứ tự
- * xuất hiện — cùng hình `NhomCls` với khối 2 để dùng chung `DanhMucChiDinh`.
- * Chỉ trình bày: nhóm nào, dòng nào là việc của `tham_chieu_nguon.json`.
- */
+/** Danh mục khối 3 (thủ thuật · điều trị) theo NHÓM của máy chủ, giữ thứ tự —
+ *  cùng hình `NhomCls` với khối 2. Dựng lại mục: cột mới của máy chủ phải chép. */
 export function nhomThuThuat(ds: readonly ThuThuatNguon[] | null | undefined): NhomCls[] {
   const ra: NhomCls[] = [];
   const theoTen = new Map<string, NhomCls>();
@@ -614,6 +612,7 @@ export function nhomThuThuat(ds: readonly ThuThuatNguon[] | null | undefined): N
       gia: t.gia ?? null,
       khoa: t.khoa ?? null,
       ten_dich_vu: t.ten_dich_vu ?? null,
+      ten_cu: t.ten_cu ?? null,
     });
   }
   return ra;
