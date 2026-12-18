@@ -35,8 +35,8 @@ export default function TenDichVuBangGia({
   d: TenDv;
   chiXem: boolean;
   ban: boolean;
-  /** Trả `false` khi máy chủ từ chối — hộp giữ nguyên chữ đã gõ. */
-  onSua: (patch: Record<string, unknown>, xong: string) => Promise<boolean> | void;
+  /** Trả câu lỗi khi máy chủ từ chối — hộp giữ chữ đã gõ và hiện câu đó. */
+  onSua: (patch: Record<string, unknown>, xong: string) => Promise<true | string> | void;
 }) {
   const [neo, setNeo] = useState<HTMLElement | null>(null);
   const [mo, setMo] = useState(false);
@@ -83,13 +83,13 @@ function HopSuaTen({
   d: TenDv;
   neo: HTMLElement | null;
   ban: boolean;
-  onSua: (patch: Record<string, unknown>, xong: string) => Promise<boolean> | void;
+  onSua: (patch: Record<string, unknown>, xong: string) => Promise<true | string> | void;
   onDong: () => void;
 }) {
   const [ten, setTen] = useState(d.name);
   const [tenCu, setTenCu] = useState((d.ten_cu ?? "").split(";").map((t) => t.trim()).join("\n"));
   const [moTa, setMoTa] = useState(d.mo_ta ?? "");
-  const [loi, setLoi] = useState(false);
+  const [loi, setLoi] = useState<string | null>(null);
 
   // Chỉ gửi ô đã đổi: đổi tên thì máy chủ tự thêm tên trước vào "tên cũ".
   const patch: Record<string, unknown> = {};
@@ -100,8 +100,9 @@ function HopSuaTen({
 
   async function luu() {
     const xong = "name" in patch ? `Đã đổi tên “${d.name}” → “${ten.trim()}”.` : `Đã lưu “${d.name}”.`;
-    const ok = await onSua(patch, xong);
-    if (ok === false) setLoi(true);
+    setLoi(null);
+    const kq = await onSua(patch, xong);
+    if (typeof kq === "string") setLoi(kq || "Chưa lưu được — thử lại.");
     else onDong();
   }
 
@@ -127,7 +128,9 @@ function HopSuaTen({
             Đóng
           </Button>
           {loi ? (
-            <p className="text-meta text-danger">Chưa lưu — lý do ở dòng báo đầu bảng (đóng hộp để xem).</p>
+            <p role="alert" className="basis-full text-meta text-danger">
+              Chưa lưu: {loi}
+            </p>
           ) : null}
         </div>
       }

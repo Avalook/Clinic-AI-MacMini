@@ -5,7 +5,6 @@
  *
  * MỌI dịch vụ của phòng khám (nhóm hàng · tên · giá · bên thu · nhóm việc ·
  * PHÒNG LÀM ĐƯỢC) trên một bảng; lọc "Chưa có phòng" và gán / bỏ phòng tại chỗ.
- * Thay phần dịch vụ của `CashierView` (bảng giá thuốc vẫn dùng CashierView).
  *
  * Chỉ vẽ và gửi lệnh: phí khám, cần phòng, phòng nào làm được, thiếu phòng —
  * máy chủ quyết (`danh_muc_dich_vu`, cùng luật `phong_lam_duoc` với xếp phòng).
@@ -15,7 +14,7 @@
  */
 
 import { CircleAlert, Plus, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
@@ -108,6 +107,7 @@ export default function DanhMucDichVuPhong({
   const [tim, setTim] = useState("");
   const [ban, setBan] = useState(false);
   const [loi, setLoi] = useState<string | null>(null);
+  const loiGui = useRef(""); // câu lỗi lần gửi cuối — hộp sửa tên hiện ngay trong hộp
   const [bao, setBao] = useState<string | null>(null);
   const [nhapGia, setNhapGia] = useState<Record<string, string>>({});
   const [moPhong, setMoPhong] = useState<{ dv: DongDichVu; neo: HTMLElement | null } | null>(null);
@@ -151,22 +151,22 @@ export default function DanhMucDichVuPhong({
       });
       if (!r.ok) {
         const kq = (await r.json().catch(() => null)) as { error?: string; detail?: string } | null;
-        setLoi(kq?.error ?? kq?.detail ?? "Không lưu được — thử lại.");
+        setLoi((loiGui.current = kq?.error ?? kq?.detail ?? "Không lưu được — thử lại."));
         return false;
       }
       await taiLai();
       if (xong) setBao(xong);
       return true;
     } catch {
-      setLoi("Không kết nối được máy chủ — chưa lưu.");
+      setLoi((loiGui.current = "Không kết nối được máy chủ — chưa lưu."));
       return false;
     } finally {
       setBan(false);
     }
   }
 
-  const sua = (dv: DongDichVu, patch: Record<string, unknown>, xong: string) =>
-    gui("/api/service-price", "PATCH", { id: dv.id, ...patch }, xong);
+  const sua = async (dv: DongDichVu, patch: Record<string, unknown>, xong: string) =>
+    (await gui("/api/service-price", "PATCH", { id: dv.id, ...patch }, xong)) || loiGui.current;
 
   const ds = useMemo(() => goi?.dich_vu ?? [], [goi]);
   const hien = useMemo(() => {
@@ -319,7 +319,7 @@ export default function DanhMucDichVuPhong({
                       const v = nhapGia[d.id];
                       if (v === undefined) return;
                       const ok = await sua(d, { unit_price: v.trim() === "" ? null : v.trim() }, `Đã lưu giá “${d.name}”.`);
-                      if (ok)
+                      if (ok === true)
                         setNhapGia((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== d.id)));
                     }}
                     onSua={(patch, xong) => sua(d, patch, xong)}
@@ -398,7 +398,7 @@ function DongDv({
   nhapGia: string | undefined;
   onNhapGia: (v: string) => void;
   onLuuGia: () => void;
-  onSua: (patch: Record<string, unknown>, xong: string) => Promise<boolean> | void;
+  onSua: (patch: Record<string, unknown>, xong: string) => Promise<true | string> | void;
   onMoPhong: (neo: HTMLElement | null) => void;
 }) {
   const doiGia = nhapGia !== undefined;
