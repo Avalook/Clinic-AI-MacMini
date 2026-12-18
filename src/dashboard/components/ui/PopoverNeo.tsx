@@ -4,7 +4,8 @@
  * Popover NỔI neo vào một phần tử (29/09/2026 — Đổi lịch tại chỗ, Tuyền chốt).
  *
  * · ≥768px: hộp nổi rộng ~600px, bo `r-modal`, bóng `panel`, mũi tên chỉ về
- *   phần tử neo; mở ngay DƯỚI neo, căn mép phải (thiếu chỗ thì lật lên trên).
+ *   phần tử neo; mở ngay DƯỚI neo, căn mép phải (neo ở mép trái thì căn mép
+ *   trái); thiếu chỗ thì lật lên trên, vẫn thiếu thì đặt bên phải neo.
  * · <768px: thành BOTTOM SHEET dính đáy màn hình, có nền mờ.
  * · Đóng: bấm ra ngoài, Esc, hoặc nút ×.
  * · Thân cuộn trong hộp (cao tối đa ~52vh); `chan` dính đáy hộp.
@@ -47,7 +48,7 @@ export default function PopoverNeo({
 }) {
   const hopRef = useRef<HTMLDivElement>(null);
   const tieuDeId = useId();
-  const [tren, setTren] = useState(false);
+  const [huong, setHuong] = useState<"duoi" | "tren" | "ben">("duoi");
   // Portal chỉ khi đã ở trình duyệt (trang dựng sẵn ở máy chủ không có document).
   const coThe = useSyncExternalStore(khongTheoDoi, () => true, () => false);
 
@@ -57,20 +58,32 @@ export default function PopoverNeo({
     function dat() {
       if (!hop) return;
       const cao = hop.offsetHeight;
+      const rong = hop.offsetWidth;
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const kep = (v: number, a: number, b: number) => Math.min(Math.max(v, a), Math.max(a, b));
       const r = neo?.getBoundingClientRect();
-      const duoi = r ? r.bottom + KHE : KHE * 8;
-      const phai = r ? Math.max(window.innerWidth - r.right, KHE * 2) : KHE * 2;
-      let y = duoi;
-      let lat = false;
-      if (r && duoi + cao > window.innerHeight - KHE && r.top - KHE - cao >= KHE) {
-        y = r.top - KHE - cao;
-        lat = true;
-      } else if (duoi + cao > window.innerHeight - KHE) {
-        y = Math.max(KHE, window.innerHeight - KHE - cao);
+      // x = mép TRÁI hộp. Mặc định căn mép phải hộp theo neo; neo ở nửa trái màn
+      // (nút cột đầu bảng) thì căn mép trái theo neo — không bị đẩy sát mép màn
+      // đè lên thanh menu.
+      let x = W - rong - KHE * 2;
+      let y = KHE * 8;
+      let h: "duoi" | "tren" | "ben" = "duoi";
+      if (r) {
+        const duoi = r.bottom + KHE;
+        const tren = r.top - KHE - cao;
+        if (duoi + cao <= H - KHE) y = duoi;
+        else if (tren >= KHE) [y, h] = [tren, "tren"];
+        // Trên dưới đều thiếu chỗ: đặt BÊN PHẢI neo để không che dòng đang sửa.
+        else if (r.right + KHE + rong <= W - KHE) [y, h] = [kep(r.top - 24, KHE, H - KHE - cao), "ben"];
+        else y = Math.max(KHE, H - KHE - cao);
+        x = h === "ben" ? r.right + KHE : r.right - rong >= KHE * 2 ? r.right - rong : r.left;
+        hop.style.setProperty("--mui-x", `${Math.round(kep(r.left + r.width / 2 - x - 6, 12, rong - 24))}px`);
+        hop.style.setProperty("--mui-y", `${Math.round(kep(r.top + r.height / 2 - y - 6, 12, cao - 24))}px`);
       }
       hop.style.setProperty("--neo-y", `${Math.round(y)}px`);
-      hop.style.setProperty("--neo-x", `${Math.round(phai)}px`);
-      setTren(lat);
+      hop.style.setProperty("--neo-x", `${Math.round(kep(x, KHE * 2, W - rong - KHE * 2))}px`);
+      setHuong(h);
     }
     dat();
     const quan = new ResizeObserver(dat);
@@ -118,7 +131,7 @@ export default function PopoverNeo({
           // Điện thoại: bottom sheet.
           "inset-x-0 bottom-0 max-h-[85vh] rounded-t-2xl " +
           // Máy rộng: hộp nổi neo theo biến CSS.
-          "md:inset-x-auto md:bottom-auto md:top-(--neo-y) md:right-(--neo-x) " +
+          "md:inset-x-auto md:bottom-auto md:top-(--neo-y) md:left-(--neo-x) " +
           "md:w-150 md:max-w-[calc(100vw-2rem)] md:max-h-[80vh] md:rounded-2xl"
         }
       >
@@ -126,8 +139,12 @@ export default function PopoverNeo({
         {neo ? (
           <span
             aria-hidden
-            className={`absolute right-6 hidden size-3 rotate-45 border-hairline bg-surface md:block ${
-              tren ? "-bottom-1.5 border-b border-r" : "-top-1.5 border-l border-t"
+            className={`absolute hidden size-3 rotate-45 border-hairline bg-surface md:block ${
+              huong === "ben"
+                ? "-left-1.5 top-(--mui-y) border-b border-l"
+                : huong === "tren"
+                  ? "-bottom-1.5 left-(--mui-x) border-b border-r"
+                  : "-top-1.5 left-(--mui-x) border-l border-t"
             }`}
           />
         ) : null}

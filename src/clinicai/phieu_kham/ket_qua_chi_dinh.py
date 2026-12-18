@@ -27,6 +27,7 @@ import asyncpg
 from clinicai.phieu_kham.khung import FORM_IDS
 from clinicai.phieu_kham.mau_dieu_tri import MAU_KHONG_HOAN_TAT
 from clinicai.phieu_kham.mau_goi_y import mau_cho_cac_dich_vu
+from clinicai.services.dich_vu_ten import ten_cho_man, ten_hien_hanh_theo_ma
 from clinicai.services.doi_tac_service import (
     LA_VIEC_DOI_TAC_SQL,
     chu_trang_thai_doi_tac,
@@ -190,6 +191,8 @@ async def doc_ket_qua_theo_chi_dinh(
         service_codes=list({r["service_code"] for r in don}),
     )
 
+    ma_don = [r["service_code"] for r in don]
+    ten_ht = await ten_hien_hanh_theo_ma(conn, clinic_id, ma_don)
     theo_don: dict[Any, list[dict[str, Any]]] = {i: [] for i in ids}
     for r in phieu:
         theo_don[r["service_order_id"]].append(_tom_tat_phieu(r))
@@ -206,12 +209,16 @@ async def doc_ket_qua_theo_chi_dinh(
         dang_nhap = any(
             k["loai"] == "PHIEU" and k["trang_thai"] == "DRAFT" for k in cua_no
         )
+        ten = ten_cho_man(r["service_name"], ten_ht.get(r["service_code"]))
         kq.append(
             {
                 "service_order_id": str(r["id"]),
                 "service_code": r["service_code"],
-                # CHỈ ĐỂ HIỂN THỊ. Không đem đi so khớp với gì cả.
+                # CHỈ ĐỂ HIỂN THỊ. Không đem đi so khớp với gì cả. `ten_hien_thi`
+                # = tên chụp (phiếu in dùng); màn hiện tên hiện hành + trước đây.
                 "ten_hien_thi": r["service_name"],
+                "ten_hien_hanh": ten["ten"],
+                "ten_truoc_day": ten["ten_truoc_day"],
                 "thuc_hien": r["execution_status"] or r["exec_status"],
                 "ket_qua_trang_thai": (
                     "CO_KET_QUA" if co else "DANG_NHAP" if dang_nhap else "CHUA_CO"

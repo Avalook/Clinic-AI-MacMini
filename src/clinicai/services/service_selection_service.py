@@ -31,6 +31,7 @@ from clinicai.services.audit import record_event
 from clinicai.services.bac_si_ky import sql_join_bac_si_chi_dinh
 from clinicai.services.bill_service import THU_CU_KHONG_TRUY_DUOC_SQL
 from clinicai.services.day_noi import doc_day
+from clinicai.services.dich_vu_ten import ten_cho_man, ten_hien_hanh_theo_ma
 from clinicai.services.lam_them_tai_quay_service import nhan_lam_them
 from clinicai.services.lenh_kham_core import (
     LuotKhamConflictError,
@@ -385,15 +386,13 @@ async def cho_khach_quyet(
     """
     if not visit_ids:
         return {}
-    # Phòng chọn được cho từng chỉ định (Tuyền 24/09/2026: quầy chọn phòng khách
-    # làm TRƯỚC khi chốt + thu). Đúng tập của dây H4 — cùng cơ sở, còn nhận
-    # khách, làm được bước này. 27/09/2026: phòng VẮNG NHẤT lên đầu, có cờ
-    # `vang_nhat` (ô chọn phòng ghi "— vắng nhất").
+    # Phòng chọn được cho từng chỉ định: đúng tập của dây H4, vắng nhất lên đầu.
     from clinicai.services.quay_thu_service import PhongQuay
 
     pq = PhongQuay(conn, clinic_id)
-
     rows = await conn.fetch(_CHO_QUYET_SQL, clinic_id, visit_ids)
+    ma = [r["service_code"] for r in rows]
+    ten_ht = await ten_hien_hanh_theo_ma(conn, clinic_id, ma)
     tai_phong = await dang_nhan_tai_phong(conn, clinic_id)
     out: dict[str, dict[str, Any]] = {}
     for r in rows:
@@ -415,7 +414,7 @@ async def cho_khach_quyet(
         luot["chi_dinh"].append(
             {
                 "id": r["id"],
-                "ten": r["service_name"],
+                **ten_cho_man(r["service_name"], ten_ht.get(r["service_code"])),
                 "selection_status": r["selection_status"],
                 "gia": int(r["gia"]) if r["gia"] is not None else None,
                 "mang_sang": bool(r["mang_sang"]),

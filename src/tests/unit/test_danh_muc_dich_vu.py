@@ -8,11 +8,7 @@ import unicodedata
 import pytest
 
 from clinicai.api.exceptions import ValidationError
-from clinicai.services.config_service import (
-    _nhom_hang,
-    khoa_ten_dich_vu,
-    ma_dich_vu_theo_ten,
-)
+from clinicai.services.config_service import _nhom_hang, ma_dich_vu_theo_ten
 from clinicai.services.danh_muc_dich_vu_service import (
     KHOA_CHUA_NHOM_VIEC,
     dong_danh_muc,
@@ -20,6 +16,7 @@ from clinicai.services.danh_muc_dich_vu_service import (
     nhom_hang_hien,
     thu_tu_nhom_hang,
 )
+from clinicai.services.dich_vu_ten import khoa_ten_dich_vu
 
 
 def test_nhom_hang_hien_doi_dang_kiotviet_bo_ghi_chu_nhap_lieu() -> None:
