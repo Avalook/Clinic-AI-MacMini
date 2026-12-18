@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-09 17:12. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-10 10:22. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -2113,7 +2113,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `payment_refund` | `20260919000004_tien_thuoc_cp5_hoan_tra.sql` | 1 |
 | `payment_refund_line` | `20260919000004_tien_thuoc_cp5_hoan_tra.sql` | 0 |
 | `phan_hoi_khach` | `20260809000007_hanh_trinh_cskh_bam_duoc_het.sql` | 0 |
-| `phieu_bao_loi` | `20261203400000_phieu_bao_loi.sql` | 0 |
+| `phieu_bao_loi` | `20261203400000_phieu_bao_loi.sql` | 1 |
 | `phieu_bao_loi_day_ra` | `20261209300000_phieu_bao_loi_day_ra.sql` | 0 |
 | `phieu_bao_loi_tep` | `20261203400000_phieu_bao_loi.sql` | 0 |
 | `phieu_bao_loi_tep_notion` | `20261209310000_phieu_bao_loi_tep_notion.sql` | 0 |

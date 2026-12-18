@@ -11,7 +11,7 @@ from clinicai.services.bao_loi_luat import MUC_DO, TRANG_THAI
 
 #: Số khuôn cột Notion — nằm trong dấu đồng bộ (``bao_loi_day_ra._DOC``): tăng nó
 #: thì mọi trang đã ghi bằng khuôn cũ được SỬA lại đúng một lần.
-KHUON_NOTION = 2
+KHUON_NOTION = 3
 #: Notion: một khúc rich_text ≤ 2000 ký tự, ≤ 100 khúc một ô.
 _KHUC = 2000
 _TIN_TOI_DA = 4000  # Telegram trần 4096 ký tự
@@ -33,9 +33,14 @@ def _chu_notion(chu: Any) -> list[dict[str, Any]]:
 
 
 def tieu_de(p: dict[str, Any]) -> str:
-    """Tên dòng trên Notion: câu "khó ở bước" rút gọn — đọc lướt cột là hiểu."""
-    dong = " ".join(str(p.get("kho_o_buoc") or "").split())
-    return dong if len(dong) <= 90 else dong[:89] + "…"
+    """Tên dòng trên Notion theo mẫu Tuyền đặt (10/12): "Báo lỗi số 001 ngày
+    06/12/26 lúc 00:20" — số thứ tự (cột ``so``) + giờ gửi theo giờ Việt Nam.
+    Nội dung lỗi đã có cột riêng "Bạn gặp khó khăn ở bước nào?"."""
+    chu = f"Báo lỗi số {int(p['so']):03d}"
+    moc = p.get("gui_luc")
+    if isinstance(moc, datetime):
+        chu += moc.astimezone(CLINIC_TZ).strftime(" ngày %d/%m/%y lúc %H:%M")
+    return chu
 
 
 def link_phieu(p: dict[str, Any], link_goc: str) -> str:
@@ -66,7 +71,8 @@ def thuoc_tinh_notion(p: dict[str, Any], link_goc: str) -> dict[str, Any]:
     Notion. Tên cột = nhãn ô trên form báo lỗi (Tuyền 09/12). Đổi tên cột trên
     Notion thì sửa ở đây VÀ tăng ``KHUON_NOTION`` để trang cũ được ghi lại."""
     tt = p.get("trang_thai") or "moi"
-    xong = p.get("xu_ly_luc") if tt == "da_sua" else None
+    # Không gửi "Xử lý xong lúc": Tuyền xoá cột đó trên Notion (10/12) — gửi cột
+    # không tồn tại thì Notion từ chối CẢ lần ghi.
     return {
         "Name": {"title": _chu_notion(tieu_de(p))},
         "Người báo lỗi": {"rich_text": _chu_notion(p.get("ho_ten"))},
@@ -79,7 +85,6 @@ def thuoc_tinh_notion(p: dict[str, Any], link_goc: str) -> dict[str, Any]:
         "Mức độ ảnh hưởng": {"select": {"name": MUC_DO.get(p["muc_do"], p["muc_do"])}},
         "Người xử lý": {"rich_text": _chu_notion(p.get("nguoi_xu_ly"))},
         "Trạng thái xử lý": {"select": {"name": _TRANG_THAI_NOTION.get(tt, tt)}},
-        "Xử lý xong lúc": {"date": _ngay_notion(xong)},
         "Gửi lúc": {"date": _ngay_notion(p.get("gui_luc"))},
         "Màn hình": {"rich_text": _chu_notion(p.get("man_hinh"))},
         "Mở trên hệ thống": {"url": link_phieu(p, link_goc)},
