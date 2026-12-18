@@ -27,6 +27,7 @@ from clinicai.core.tran import canh_bao_neu_day
 from clinicai.permissions.can import can
 from clinicai.services import finance_gate
 from clinicai.services.audit_labels import action_label_theo_nguon
+from clinicai.services.dich_vu_ten import ten_cho_man, ten_hien_hanh_theo_ma
 from clinicai.services.gate_rule_service import enforce as gate_enforce
 from clinicai.services.luot_kham_rules import chan_bo_chi_dinh, doi_phong_duoc
 from clinicai.services.nhan_trang_thai_dieu_phoi import (
@@ -342,21 +343,16 @@ class DispatchService:
         visit_id: str,
         identity: StaffIdentity | None = None,
     ) -> list[dict[str, Any]]:
-        """BÁC SĨ ĐÃ CHỈ ĐỊNH GÌ cho lượt khám này — Tuyền chốt 16/09/2026.
-
-        Thay khối "tuyến điều phối" (áp một quy trình mẫu lên cả lượt khám):
-        *"cái tuyến lúc ấn vào hiện tại nó quá cứng, cần mềm để linh hoạt"*.
-
-        Trưởng ca không tự nghĩ ra việc cho bệnh nhân — việc đã có sẵn trong chỉ
-        định của bác sĩ. Thứ ông ấy cần biết là: còn những việc nào chưa làm, và
-        chỗ làm việc ấy có đang tắc không. Cột `dang_cho_buoc` trả lời vế sau,
-        nên quyết định "đổi phòng hay đổi bác sĩ" dựa trên số thật chứ không
-        dựa vào cảm giác.
+        """BÁC SĨ ĐÃ CHỈ ĐỊNH GÌ cho lượt khám này: việc nào chưa làm, và chỗ làm
+        việc ấy có đang tắc không (`dang_cho_buoc` — đổi phòng/bác sĩ theo số
+        thật). Tên dòng = tên hiện hành + "trước đây" (`dich_vu_ten.ten_cho_man`).
         """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 _CHI_DINH_SQL, clinic_id, visit_id, list(LIVE_VISIT_STATUSES)
             )
+            ma = [r["service_code"] for r in rows]
+            ten_ht = await ten_hien_hanh_theo_ma(conn, clinic_id, ma)
             tai_chinh = await finance_gate.states_for_orders(
                 conn, clinic_id, [r["id"] for r in rows]
             )
@@ -368,6 +364,10 @@ class DispatchService:
         return [
             {
                 **dict(r),
+                "service_name": (
+                    t := ten_cho_man(r["service_name"], ten_ht.get(r["service_code"]))
+                )["ten"],
+                "ten_truoc_day": t["ten_truoc_day"],
                 # json_agg về tay asyncpg là chuỗi — giải ra danh sách.
                 "phong_lam_duoc": json.loads(r["phong_lam_duoc"] or "[]"),
                 "xong": r["exec_status"] in _CHI_DINH_XONG,

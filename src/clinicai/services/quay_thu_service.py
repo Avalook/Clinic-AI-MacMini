@@ -309,6 +309,7 @@ def dung_hoa_don_quay(
             "id": cid,
             "loai": "chi_dinh",
             "ten": c.get("ten"),
+            "ten_truoc_day": c.get("ten_truoc_day"),
             "gia": gia,
             "van_de": dong.get("van_de") if dong and chon_c else None,
             "chon": chon_c,
@@ -319,8 +320,7 @@ def dung_hoa_don_quay(
             "trong_lua_chon": True,
             "bat_buoc": bool(c.get("bat_buoc")),
             "mang_sang": bool(c.get("mang_sang")),
-            # Lần chỉ định (06/10/2026) — quầy ghi "Lần 1 / Lần 2"; NULL = mang
-            # sang / làm thêm tại quầy (không thuộc lần bác sĩ chốt).
+            # "Lần 1 / Lần 2"; NULL = mang sang / làm thêm tại quầy.
             "lan": c.get("lan_chi_dinh"),
             # Làm thêm tại quầy (01/10/2026): "Làm thêm tại quầy tiếp đón".
             "lam_them": c.get("lam_them"),

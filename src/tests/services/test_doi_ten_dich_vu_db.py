@@ -22,6 +22,7 @@ from clinicai.services.dich_vu_ten import (
     khoa_ten_chup,
     tach_ten_cu,
     ten_cu_sau_doi,
+    ten_dong_chi_dinh,
 )
 from clinicai.services.phi_kham_service import PhiKhamService
 from tests.services.test_luot_kham_service_db import KichBan
@@ -59,6 +60,30 @@ def test_ten_chup_bo_link_nhu_luc_chup() -> None:
     """Phiếu chụp tên đã bỏ link (`clean_name`); tên cũ lưu nguyên chữ có link."""
     cu = "Khám A (https://zalo.me/abc)"
     assert khoa_ten_chup("Khám  A") in cac_khoa_ten("Khám A mới", cu)
+
+
+@pytest.mark.parametrize(
+    ("chup", "hien_hanh", "mong"),
+    [
+        # Đổi tên sau khi chỉ định: tên mới, kèm tên lúc chỉ định.
+        ("Gắn DCTC", "Đặt DCTC", ("Đặt DCTC", "Gắn DCTC")),
+        # Không đổi / chỉ khác hoa thường, khoảng trắng: không kèm gì.
+        ("Hút BTC", "Hút BTC", ("Hút BTC", None)),
+        ("hút  BTC", "Hút BTC", ("Hút BTC", None)),
+        # Tên chụp còn dính link như lúc chụp: coi là cùng tên.
+        ("Khám A", "Khám A (https://zalo.me/a)", ("Khám A (https://zalo.me/a)", None)),
+        # Dịch vụ đã xoá khỏi bảng giá: giữ tên chụp.
+        ("Siêu âm cũ", None, ("Siêu âm cũ", None)),
+        ("Siêu âm cũ", "  ", ("Siêu âm cũ", None)),
+        # Dòng cũ không chụp tên: dùng tên hiện hành.
+        (None, "Siêu âm", ("Siêu âm", None)),
+        (None, None, ("", None)),
+    ],
+)
+def test_ten_dong_chi_dinh(
+    chup: str | None, hien_hanh: str | None, mong: tuple[str, str | None]
+) -> None:
+    assert ten_dong_chi_dinh(chup, hien_hanh) == mong
 
 
 @pytest.mark.parametrize(
@@ -285,3 +310,87 @@ async def test_doi_ten_dich_vu_kham_van_chan_bo_trong_phieu_gop_cu(kb: KichBan) 
     )
     with pytest.raises(ValidationError, match="phiếu gộp cũ"):
         await svc.chon(visit_id=kb.visit_id, ids=[], identity=kb.bac_si)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_chi_dinh_roi_doi_ten_ba_man_hien_ten_moi_kem_truoc_day(
+    kb: KichBan,
+) -> None:
+    """Đổi tên GIỮA NGÀY khi đã có chỉ định (bấm staging 18/12): quầy thu, thẻ
+    chỉ định bàn khám, Điều phối ca hiện tên MỚI + "trước đây: tên lúc chỉ
+    định"; dịch vụ không đổi tên thì không kèm gì; tên chụp giữ nguyên."""
+    from clinicai.phieu_kham.ket_qua_chi_dinh import doc_ket_qua_theo_chi_dinh
+    from clinicai.services.dispatch_service import DispatchService
+    from clinicai.services.service_selection_service import cho_khach_quyet
+    from tests.services.test_luot_kham_service_db import _vao_kham
+
+    cid = kb.bac_si.clinic_id
+    phien = await _vao_kham(kb)
+    goc = await kb.pool.fetchrow(
+        "SELECT id::text, name FROM service_price"
+        " WHERE clinic_id = $1::uuid AND service_code = $2",
+        cid,
+        kb.ma_sa,
+    )
+    assert goc is not None
+    await kb.svc.authorize_orders(
+        consultation_id=phien,
+        service_codes=[kb.ma_sa, kb.ma_mau],
+        draft_order_ids=None,
+        identity=kb.bac_si,
+    )
+    moi = goc["name"] + " (tên mới)"
+    await PriceListService(kb.pool).update(
+        price_id=goc["id"], identity=kb.bac_si, ten={"name": moi}
+    )
+    # Chỉ mục duy nhất là (clinic_id, group, service_code): cùng mã có thể có
+    # dòng nhóm khác — tên hiện hành vẫn phải là dòng dịch vụ, ở cả ba màn.
+    await kb.pool.execute(
+        "INSERT INTO service_price SELECT (jsonb_populate_record("
+        " NULL::service_price, to_jsonb(s) || jsonb_build_object('id',"
+        " gen_random_uuid(), 'group', 'vat_tu', 'name', 'Tên dòng nhóm khác',"
+        " 'ma_kiotviet', NULL, 'ten_cu', NULL))).* FROM service_price s"
+        " WHERE s.id = $1::uuid",
+        goc["id"],
+    )
+
+    async with kb.pool.acquire() as conn:
+        quay = (await cho_khach_quyet(conn, cid, [kb.visit_id]))[kb.visit_id]
+        ban_kham = await doc_ket_qua_theo_chi_dinh(
+            conn, clinic_id=cid, visit_id=kb.visit_id
+        )
+    dieu_phoi = await DispatchService(kb.pool).chi_dinh(
+        clinic_id=cid, visit_id=kb.visit_id
+    )
+    ma_cua = {
+        str(r["id"]): r["service_code"]
+        for r in await kb.pool.fetch(
+            "SELECT id, service_code FROM service_order WHERE visit_id = $1::uuid",
+            kb.visit_id,
+        )
+    }
+    ten_sa_cu = str(goc["name"])
+    q = {ma_cua[c["id"]]: (c["ten"], c["ten_truoc_day"]) for c in quay["chi_dinh"]}
+    assert q[kb.ma_sa] == (moi, ten_sa_cu)
+    assert q[kb.ma_mau][1] is None
+    b = {
+        d["service_code"]: (d["ten_hien_hanh"], d["ten_truoc_day"], d["ten_hien_thi"])
+        for d in ban_kham
+    }
+    # `ten_hien_thi` = tên chụp (phiếu in dùng) — không đổi nghĩa.
+    assert b[kb.ma_sa] == (moi, ten_sa_cu, ten_sa_cu)
+    assert b[kb.ma_mau][1] is None
+    d = {x["service_code"]: (x["service_name"], x["ten_truoc_day"]) for x in dieu_phoi}
+    assert d[kb.ma_sa] == (moi, ten_sa_cu)
+    assert d[kb.ma_mau][1] is None
+    # Không sửa quá khứ: tên chụp trên chỉ định giữ nguyên.
+    assert (
+        await kb.pool.fetchval(
+            "SELECT service_name FROM service_order"
+            " WHERE visit_id = $1::uuid AND service_code = $2",
+            kb.visit_id,
+            kb.ma_sa,
+        )
+        == ten_sa_cu
+    )

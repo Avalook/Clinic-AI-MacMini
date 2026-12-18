@@ -90,7 +90,7 @@
     "src/clinicai/services/service_execution_service.py": 2487,
     "src/clinicai/services/service_order_service.py": 868,
     "src/clinicai/services/service_routing_service.py": 2533,
-    "src/clinicai/services/service_selection_service.py": 660,
+    "src/clinicai/services/service_selection_service.py": 659,
     "src/clinicai/services/sinh_hieu_service.py": 539,
     "src/clinicai/services/so_no_service.py": 681,
     "src/clinicai/services/so_sua_chi_dinh_service.py": 1068,
