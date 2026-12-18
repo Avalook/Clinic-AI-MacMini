@@ -1,0 +1,254 @@
+"""Đổi tên dịch vụ, giữ tên cũ + mô tả (Tuyền 18/12/2026).
+
+Mã dịch vụ là khoá; tên là nhãn. Đổi tên → tên trước dồn vào `ten_cu`. Những chỗ
+còn nhận ra dịch vụ qua TÊN ĐÃ CHỤP (dòng khám gộp cũ, đồng bộ danh mục từ tệp)
+phải so cả tên cũ — nếu không đổi tên xong là thu tiền khám hai lần hoặc sinh
+dòng trùng.
+"""
+
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal
+
+import asyncpg
+import pytest
+
+from clinicai.api.exceptions import ConflictError, ValidationError
+from clinicai.services.config_service import PriceListService
+from clinicai.services.dich_vu_ten import cac_ten, tach_ten_cu, ten_cu_sau_doi
+from clinicai.services.phi_kham_service import PhiKhamService
+from tests.services.test_luot_kham_service_db import KichBan
+from tests.services.test_phi_kham_chon_db import _dich_vu_kham
+
+pytest_plugins = ["tests.services.test_luot_kham_service_db"]
+
+
+# ── Hàm thuần ───────────────────────────────────────────────────────────────
+def test_tach_ten_cu_bo_rong_bo_trung() -> None:
+    assert tach_ten_cu(" A ;b\n a ;; B  c ") == ["A", "b", "B c"]
+    assert tach_ten_cu(None) == []
+
+
+def test_ten_cu_sau_doi_them_truoc_rut_moi() -> None:
+    assert ten_cu_sau_doi("A", "B", None) == "A"
+    assert ten_cu_sau_doi("B", "C", "A") == "A; B"
+    # Đổi về một tên cũ: nó thôi là tên cũ.
+    assert ten_cu_sau_doi("C", "A", "A; B") == "B; C"
+    # Chỉ khác hoa thường / khoảng trắng: không thêm.
+    assert ten_cu_sau_doi("Siêu  âm", "siêu âm", None) is None
+
+
+def test_ten_cu_qua_dai_bi_422() -> None:
+    with pytest.raises(ValidationError):
+        ten_cu_sau_doi("x" * 300, "y", "z" * 300)
+
+
+def test_cac_ten_gom_ten_hien_tai_va_ten_cu() -> None:
+    assert cac_ten("Khám B", "Khám A; Khám Z") == {"Khám B", "Khám A", "Khám Z"}
+
+
+def test_kham_gop_cu_van_nhan_ra_sau_doi_ten() -> None:
+    """Dòng gộp cũ chụp "Khám A"; dịch vụ nay tên "Khám A mới" → vẫn là đã thu."""
+    from clinicai.services.bill_service import (
+        _nguon_con_duoc_legacy_phu,
+        dong_kham_theo_chon,
+    )
+
+    kham = dong_kham_theo_chon(
+        {"st_id": "x", "name": "Phụ khoa", "khong_hen": False},
+        [
+            {
+                "id": "a",
+                "name": "Khám A mới",
+                "ten_cu": "Khám A",
+                "unit_price": Decimal(100000),
+                "billing_owner": "CLINIC",
+            }
+        ],
+    )
+    assert kham is not None
+    assert _nguon_con_duoc_legacy_phu(
+        kham, [{"name_snapshot": "Khám A", "line_total": Decimal(100000)}]
+    ) == {"selected-a"}
+
+
+# ── Database ────────────────────────────────────────────────────────────────
+
+
+async def _dv(pool: asyncpg.Pool, cid: str, ten: str, group: str = "dich_vu") -> str:
+    return str(
+        await pool.fetchval(
+            'INSERT INTO service_price (clinic_id, service_code, name, "group",'
+            " unit_price) VALUES ($1::uuid, $2, $3, $4, 100000) RETURNING id",
+            cid,
+            f"T_{uuid.uuid4().hex[:10]}",
+            ten,
+            group,
+        )
+    )
+
+
+async def _doc(pool: asyncpg.Pool, pid: str) -> asyncpg.Record:
+    r = await pool.fetchrow(
+        "SELECT name, ten_cu, mo_ta FROM service_price WHERE id = $1::uuid", pid
+    )
+    assert r is not None
+    return r
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_doi_ten_ba_lan_giu_ten_cu_va_ghi_su_kien(kb: KichBan) -> None:
+    ql, cid = kb.bac_si, kb.bac_si.clinic_id
+    svc = PriceListService(kb.pool)
+    a = f"Siêu âm thử {uuid.uuid4().hex[:6]}"
+    pid = await _dv(kb.pool, cid, a)
+    await svc.update(price_id=pid, identity=ql, ten={"name": a + " B"})
+    assert tuple(await _doc(kb.pool, pid)) == (a + " B", a, None)
+    await svc.update(price_id=pid, identity=ql, ten={"name": a + " C"})
+    assert (await _doc(kb.pool, pid))["ten_cu"] == f"{a}; {a} B"
+    await svc.update(price_id=pid, identity=ql, ten={"name": a})
+    assert tuple(await _doc(kb.pool, pid))[:2] == (a, f"{a} B; {a} C")
+    # Chỉ đổi hoa thường: tên đổi, tên cũ giữ, không sự kiện.
+    await svc.update(price_id=pid, identity=ql, ten={"name": a.upper()})
+    assert tuple(await _doc(kb.pool, pid))[:2] == (a.upper(), f"{a} B; {a} C")
+    su_kien = await kb.pool.fetch(
+        "SELECT payload FROM event_log WHERE event_type = 'price.service_renamed'"
+        " AND aggregate_id = $1",
+        pid,
+    )
+    assert len(su_kien) == 3
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_doi_ten_trung_dich_vu_khac_bi_409(kb: KichBan) -> None:
+    cid = kb.bac_si.clinic_id
+    ten = f"Dịch vụ đã có {uuid.uuid4().hex[:6]}"
+    await _dv(kb.pool, cid, ten)
+    pid = await _dv(kb.pool, cid, ten + " khác")
+    with pytest.raises(ConflictError, match="Đã có dịch vụ"):
+        await PriceListService(kb.pool).update(
+            price_id=pid, identity=kb.bac_si, ten={"name": "  " + ten.lower()}
+        )
+    assert (await _doc(kb.pool, pid))["name"] == ten + " khác"
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_doi_nguoc_ve_ten_cu_duoc_du_du_lieu_cu_da_trung(kb: KichBan) -> None:
+    """Dữ liệu cũ có sẵn hai dòng cùng tên (khác mã). Đổi một dòng sang tên mới
+    rồi đổi NGƯỢC về tên cũ = hoàn tác — không được chặn vì dòng kia."""
+    cid = kb.bac_si.clinic_id
+    svc = PriceListService(kb.pool)
+    ten = f"Trùng sẵn {uuid.uuid4().hex[:6]}"
+    await _dv(kb.pool, cid, ten)
+    pid = await _dv(kb.pool, cid, ten)
+    await svc.update(price_id=pid, identity=kb.bac_si, ten={"name": ten + " mới"})
+    await svc.update(price_id=pid, identity=kb.bac_si, ten={"name": ten})
+    assert tuple(await _doc(kb.pool, pid))[:2] == (ten, ten + " mới")
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_khong_doi_ten_thuoc_va_khong_de_trong(kb: KichBan) -> None:
+    cid = kb.bac_si.clinic_id
+    svc = PriceListService(kb.pool)
+    thuoc = await _dv(kb.pool, cid, f"Thuốc thử {uuid.uuid4().hex[:6]}", "thuoc")
+    with pytest.raises(ValidationError, match="Kho thuốc"):
+        await svc.update(price_id=thuoc, identity=kb.bac_si, ten={"name": "Khác"})
+    dv = await _dv(kb.pool, cid, f"Dịch vụ thử {uuid.uuid4().hex[:6]}")
+    with pytest.raises(ValidationError, match="không được để trống"):
+        await svc.update(price_id=dv, identity=kb.bac_si, ten={"name": "   "})
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_sua_tay_ten_cu_va_mo_ta_co_trong_danh_muc(kb: KichBan) -> None:
+    cid = kb.bac_si.clinic_id
+    svc = PriceListService(kb.pool)
+    pid = await _dv(kb.pool, cid, f"Dịch vụ mô tả {uuid.uuid4().hex[:6]}")
+    await svc.update(
+        price_id=pid,
+        identity=kb.bac_si,
+        ten={"ten_cu": " X ;x\n Y ", "mo_ta": "  Làm buổi sáng  "},
+    )
+    assert tuple(await _doc(kb.pool, pid))[1:] == ("X; Y", "Làm buổi sáng")
+    dong = await kb.pool.fetchrow(
+        "SELECT ten_cu, mo_ta FROM public.danh_muc_dich_vu($1::uuid) WHERE id = $2",
+        cid,
+        uuid.UUID(pid),
+    )
+    assert dong is not None and tuple(dong) == ("X; Y", "Làm buổi sáng")
+    await svc.update(price_id=pid, identity=kb.bac_si, ten={"ten_cu": "", "mo_ta": ""})
+    assert tuple(await _doc(kb.pool, pid))[1:] == (None, None)
+    with pytest.raises(ValidationError, match="Mô tả"):
+        await svc.update(price_id=pid, identity=kb.bac_si, ten={"mo_ta": "a" * 2001})
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_dong_bo_danh_muc_khong_mat_ten_moi_khong_sinh_dong_trung(
+    kb: KichBan,
+) -> None:
+    cid = kb.bac_si.clinic_id
+    cu = f"Thủ thuật tên cũ {uuid.uuid4().hex[:6]}"
+    pid = await _dv(kb.pool, cid, cu)
+    await PriceListService(kb.pool).update(
+        price_id=pid, identity=kb.bac_si, ten={"name": cu + " (tên mới)"}
+    )
+    nguon = f"thu_{uuid.uuid4().hex[:8]}"
+    await kb.pool.execute(
+        "INSERT INTO danh_muc_dich_vu_nguon (nguon, thu_tu, nhom, ten, gia)"
+        " VALUES ($1, 1, 'Thủ thuật', $2, 150000)",
+        nguon,
+        cu,
+    )
+    await kb.pool.fetch("SELECT * FROM public.dong_bo_danh_muc_dich_vu($1)", nguon)
+    dong = await kb.pool.fetch(
+        "SELECT id::text, name, unit_price FROM service_price"
+        " WHERE clinic_id = $1::uuid AND public.khoa_ten_dich_vu(name) IN"
+        " (public.khoa_ten_dich_vu($2), public.khoa_ten_dich_vu($2 || ' (tên mới)'))",
+        cid,
+        cu,
+    )
+    assert [(r["id"], r["name"]) for r in dong] == [(pid, cu + " (tên mới)")]
+    assert dong[0]["unit_price"] == 150000  # vẫn nhận giá từ tệp phòng khám
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_doi_ten_dich_vu_kham_van_chan_bo_trong_phieu_gop_cu(kb: KichBan) -> None:
+    ten = f"Khám thử gộp {uuid.uuid4().hex[:6]}"
+    a = await _dich_vu_kham(kb, ten, 100000)
+    svc = PhiKhamService(kb.pool)
+    await svc.chon(visit_id=kb.visit_id, ids=[a], identity=kb.bac_si)
+    cid = kb.bac_si.clinic_id
+    cycle = str(uuid.uuid4())
+    await kb.pool.execute(
+        "INSERT INTO payment_cycle (payment_cycle_id, clinic_id, visit_id, kind,"
+        " amount, status, legacy, paid_at, created_at, created_by, confirmed_by,"
+        " method) VALUES ($1::uuid, $2::uuid, $3::uuid, 'dich_vu', 100000, 'PAID',"
+        " true, now(), now(), $4::uuid, $4::uuid, 'CASH')",
+        cycle,
+        cid,
+        kb.visit_id,
+        kb.bac_si.staff_id,
+    )
+    await kb.pool.execute(
+        "INSERT INTO payment_bill_line (clinic_id, payment_cycle_id, visit_id, kind,"
+        " source_type, source_id, name_snapshot, quantity, unit, unit_price,"
+        " line_total, billing_owner) VALUES ($1::uuid, $2::uuid, $3::uuid,"
+        " 'dich_vu', 'exam', $4, $5, 1, 'Lần', 100000, 100000, 'CLINIC')",
+        cid,
+        cycle,
+        kb.visit_id,
+        f"exam-{kb.visit_id}",
+        ten,
+    )
+    await PriceListService(kb.pool).update(
+        price_id=a, identity=kb.bac_si, ten={"name": ten + " (tên mới)"}
+    )
+    with pytest.raises(ValidationError, match="phiếu gộp cũ"):
+        await svc.chon(visit_id=kb.visit_id, ids=[], identity=kb.bac_si)

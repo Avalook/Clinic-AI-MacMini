@@ -29,7 +29,6 @@ import hashlib
 import json
 import math
 import re
-import unicodedata
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 from uuid import uuid4
@@ -52,6 +51,7 @@ from clinicai.core.shifts import (
 from clinicai.permissions import cache
 from clinicai.permissions.can import can
 from clinicai.services.audit import record_event
+from clinicai.services.dich_vu_ten import khoa_ten_dich_vu, patch_ten
 from clinicai.services.don_vi_thuoc import doi_quyen_sua_gia
 from clinicai.services.lich_truc_co_so import ca_thuoc_co_so
 from clinicai.services.lich_truc_phien_ban_service import (
@@ -1579,12 +1579,6 @@ def _ma_kiotviet(v: str | None) -> str | None:
     return ma
 
 
-def khoa_ten_dich_vu(ten: str) -> str:
-    """Tên chuẩn hoá — y hệt hàm SQL `khoa_ten_dich_vu` (NFC, thường, gộp khoảng
-    trắng). Hàm thuần."""
-    return " ".join(unicodedata.normalize("NFC", ten or "").split()).lower()
-
-
 def ma_dich_vu_theo_ten(ten: str) -> str:
     """Mã nội bộ `DV_<10 ký tự md5 của tên chuẩn hoá>` — hàm thuần."""
     return "DV_" + hashlib.md5(khoa_ten_dich_vu(ten).encode()).hexdigest()[:10].upper()
@@ -1797,7 +1791,8 @@ class PriceListService:
         *,
         price_id: str,
         identity: StaffIdentity,
-        name: str | None = None,
+        # Chỉ khoá người dùng gửi: name / ten_cu / mo_ta (`dich_vu_ten.patch_ten`).
+        ten: dict[str, Any] | None = None,
         unit_price: Any = None,
         unit_price_provided: bool = False,
         active: bool | None = None,
@@ -1822,8 +1817,6 @@ class PriceListService:
             # đổi phòng làm không lật lại lựa chọn này.
             patch["billing_owner"] = ben_chon
             patch["billing_owner_chon_tay"] = True
-        if name is not None and name.strip():
-            patch["name"] = name.strip()
         if unit_price_provided:
             patch["unit_price"] = parse_price(unit_price)
             # GIÁ TẠM (Q2, 27/09/2026): quản lý sửa / lưu lại đơn giá = đã xác
@@ -1834,10 +1827,11 @@ class PriceListService:
         if ma_kiotviet_provided:
             # Rỗng = gỡ mã (dịch vụ chỉ có trên hệ thống).
             patch["ma_kiotviet"] = _ma_kiotviet(ma_kiotviet)
-        if not patch and node_code is None:
+        if not patch and node_code is None and not ten:
             raise ValidationError("Không có gì để sửa")
 
         async with self._pool.acquire() as conn, conn.transaction():
+            patch.update(await patch_ten(conn, identity, price_id, ten or {}))
             gia_thuoc_cu: Any = None
             doi_gia_thuoc = False
             if "unit_price" in patch:

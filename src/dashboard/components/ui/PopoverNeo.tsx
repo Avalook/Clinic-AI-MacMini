@@ -59,7 +59,10 @@ export default function PopoverNeo({
       const cao = hop.offsetHeight;
       const r = neo?.getBoundingClientRect();
       const duoi = r ? r.bottom + KHE : KHE * 8;
-      const phai = r ? Math.max(window.innerWidth - r.right, KHE * 2) : KHE * 2;
+      // Neo sát mép TRÁI (vd nút ở cột đầu bảng): căn mép phải theo neo sẽ đẩy
+      // hộp ra ngoài màn — giữ mép trái hộp trong màn.
+      const tranPhai = Math.max(KHE * 2, window.innerWidth - hop.offsetWidth - KHE * 2);
+      const phai = r ? Math.min(Math.max(window.innerWidth - r.right, KHE * 2), tranPhai) : KHE * 2;
       let y = duoi;
       let lat = false;
       if (r && duoi + cao > window.innerHeight - KHE && r.top - KHE - cao >= KHE) {

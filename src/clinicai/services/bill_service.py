@@ -37,6 +37,7 @@ from typing import Any
 import asyncpg
 
 from clinicai.services.cashier_board_service import clean_name, norm_name
+from clinicai.services.dich_vu_ten import cac_ten
 
 CLINIC = "CLINIC"
 EXTERNAL = "EXTERNAL_PARTNER"
@@ -287,18 +288,15 @@ def _gia_mau_thuan(khac: Sequence[Decimal]) -> str:
 
 KHAM_KHONG_HEN = "chưa xác định loại khám (lượt không có lịch hẹn)"
 KHAM_KHONG_RO_LOAI = "chưa xác định loại khám"
-#: Lượt có loại khám mà chưa ai tick dịch vụ khám (28/09/2026) — tiền khám lấy
-#: từ dịch vụ khám người khám CHỌN theo mã KiotViet, không suy từ tên loại khám.
+#: Tiền khám lấy từ dịch vụ khám người khám CHỌN, không suy từ tên loại khám.
 KHAM_CHUA_CO_GIA = "dịch vụ khám đã chọn chưa có giá — sửa ở Bảng giá"
 
 
 def _nguon_phi_kham(service_price_id: str | None = None) -> str:
     """Định danh nghĩa vụ khám mặc định hoặc MỘT dịch vụ khám con.
 
-    Mỗi dịch vụ con là một nguồn riêng để đã thu A rồi tick thêm B chỉ còn nợ
-    B. Gom cả tập vào một hash sẽ khiến tập ``{A, B}`` là nguồn hoàn toàn mới
-    và thu lại A.
-    """
+    Mỗi dịch vụ con một nguồn: đã thu A rồi tick thêm B chỉ còn nợ B (gom cả tập
+    vào một hash thì ``{A, B}`` thành nguồn mới và thu lại A)."""
     return "default" if service_price_id is None else f"selected-{service_price_id}"
 
 
@@ -321,6 +319,7 @@ def dong_kham_theo_chon(
                 {
                     "source_id": _nguon_phi_kham(str(c["id"])),
                     "ten": clean_name(c["name"]) or "Dịch vụ khám",
+                    "ten_cu": c.get("ten_cu"),  # khám gộp cũ chụp tên lúc thu
                     "gia": []
                     if c["unit_price"] is None
                     else [Decimal(str(c["unit_price"]))],
@@ -538,10 +537,8 @@ def _nguon_con_duoc_legacy_phu(
 ) -> set[str]:
     """Ánh xạ ảnh chụp khám gộp cũ sang các dòng con hiện tại.
 
-    Dòng cũ không lưu id con, chỉ lưu tên ghép và tổng tiền. Chỉ công nhận khi
-    cả tên lẫn tổng khớp chính xác; trường hợp mơ hồ được để lại cho đối soát,
-    không tự suy đoán tiền.
-    """
+    Dòng cũ chỉ lưu tên ghép (tên LÚC THU — so cả tên cũ của dịch vụ) và tổng
+    tiền. Chỉ công nhận khi tên lẫn tổng khớp; mơ hồ thì để đối soát."""
     if not kham:
         return set()
     con = list(kham.get("dong_chon") or [])
@@ -555,7 +552,9 @@ def _nguon_con_duoc_legacy_phu(
                 (
                     i
                     for i, d in enumerate(con)
-                    if i not in da_dung and str(d["ten"]) == part and d.get("gia")
+                    if i not in da_dung
+                    and part in cac_ten(d["ten"], d.get("ten_cu"))
+                    and d.get("gia")
                 ),
                 None,
             )
@@ -788,10 +787,9 @@ SELECT vi.visit_id::text AS visit_id,
  WHERE vi.clinic_id = $1::uuid AND vi.visit_id = ANY($2::uuid[])
 """
 
-# 28/09/2026: tiền khám = dịch vụ khám ĐÃ TICK (luot_phi_kham).
 _PHI_KHAM_CHON_LO_SQL = """
 SELECT l.visit_id::text AS visit_id,
-       sp.id::text AS id, sp.name, sp.unit_price, sp.billing_owner
+       sp.id::text AS id, sp.name, sp.ten_cu, sp.unit_price, sp.billing_owner
   FROM public.luot_phi_kham l
   JOIN public.service_price sp
     ON sp.id = l.service_price_id AND sp.clinic_id = l.clinic_id

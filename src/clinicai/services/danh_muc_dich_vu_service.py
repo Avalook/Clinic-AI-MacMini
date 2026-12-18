@@ -104,6 +104,8 @@ def dong_danh_muc(r: Mapping[str, Any]) -> dict[str, Any]:
         "id": str(r["id"]),
         "service_code": r["service_code"],
         "name": r["name"],
+        "ten_cu": r.get("ten_cu"),
+        "mo_ta": r.get("mo_ta"),
         "nhom": r.get("nhom"),
         "nhom_hien": nhom_hang_hien(r.get("nhom")),
         "unit_price": _so(r.get("unit_price")),
