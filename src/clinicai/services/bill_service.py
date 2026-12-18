@@ -37,7 +37,7 @@ from typing import Any
 import asyncpg
 
 from clinicai.services.cashier_board_service import clean_name, norm_name
-from clinicai.services.dich_vu_ten import cac_ten
+from clinicai.services.dich_vu_ten import cac_khoa_ten, khoa_ten_chup
 
 CLINIC = "CLINIC"
 EXTERNAL = "EXTERNAL_PARTNER"
@@ -553,7 +553,7 @@ def _nguon_con_duoc_legacy_phu(
                     i
                     for i, d in enumerate(con)
                     if i not in da_dung
-                    and part in cac_ten(d["ten"], d.get("ten_cu"))
+                    and khoa_ten_chup(part) in cac_khoa_ten(d["ten"], d.get("ten_cu"))
                     and d.get("gia")
                 ),
                 None,

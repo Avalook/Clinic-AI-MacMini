@@ -5,8 +5,9 @@ Bảng giá → tên trước dồn vào `service_price.ten_cu` ("A; B"), nhân 
 vẫn tìm ra. Chỉ định / hoá đơn đã lập giữ tên đã chụp — không sửa quá khứ.
 
 Chỗ nào còn phải nhận ra một dịch vụ qua TÊN ĐÃ CHỤP (dòng khám gộp cũ chỉ lưu
-chữ) thì so với `cac_ten` — tên hiện tại cộng mọi tên cũ — chứ không chỉ tên
-hiện tại, nếu không đổi tên xong là coi phần đã thu như chưa thu.
+chữ) thì so `khoa_ten_chup(tên chụp)` với `cac_khoa_ten` — tên hiện tại cộng mọi
+tên cũ — chứ không chỉ tên hiện tại, nếu không đổi tên xong là coi phần đã thu
+như chưa thu (thu tiền hai lần).
 """
 
 from __future__ import annotations
@@ -52,9 +53,20 @@ def tach_ten_cu(v: str | None) -> list[str]:
     return ra
 
 
-def cac_ten(ten: str | None, ten_cu: str | None) -> set[str]:
-    """Mọi tên một dịch vụ từng mang (tên hiện tại + tên cũ). Hàm thuần."""
-    return {t for t in [_gop_trang(ten or ""), *tach_ten_cu(ten_cu)] if t}
+def khoa_ten_chup(ten: str | None) -> str:
+    """Khoá so một tên ĐÃ CHỤP (dòng hoá đơn) với tên dịch vụ: bỏ link như lúc
+    chụp (`clean_name`), rồi `khoa_ten_dich_vu`. Hàm thuần."""
+    # Nhập trong hàm: cashier_board_service kéo cả quầy thu — nhập ở đầu tệp thì
+    # config_service → dich_vu_ten → cashier_board_service dễ thành vòng.
+    from clinicai.services.cashier_board_service import clean_name
+
+    return _khoa(clean_name(ten))
+
+
+def cac_khoa_ten(ten: str | None, ten_cu: str | None) -> set[str]:
+    """Khoá của mọi tên một dịch vụ từng mang (tên hiện tại + tên cũ) — so với
+    `khoa_ten_chup(tên trên phiếu cũ)`. Hàm thuần."""
+    return {k for t in [ten, *tach_ten_cu(ten_cu)] if (k := khoa_ten_chup(t))}
 
 
 def _ghep_ten_cu(ds: list[str]) -> str | None:

@@ -46,6 +46,13 @@ THU_TU_NHOM = (
 #: xếp được — `SERVICE_NOT_MAPPED`). Hiện đúng việc cần làm, không im lặng.
 KHOA_CHUA_NHOM_VIEC = "Chưa gắn nhóm việc — quản lý gán ở Bảng giá dịch vụ & phòng"
 
+#: Một câu đọc danh mục cho màn Bảng giá. Tên cũ + mô tả nối theo id: hàm Postgres
+#: giữ kiểu trả về cũ (migration cũ tạo lại nó khi chạy lặp — đổi kiểu là vỡ).
+SQL_DANH_MUC = (
+    "SELECT d.*, sp.ten_cu, sp.mo_ta FROM public.danh_muc_dich_vu($1::uuid) d"
+    " JOIN public.service_price sp ON sp.id = d.id"
+)
+
 
 def nhom_hang_hien(nhom: Any) -> str | None:
     """Nhóm hàng để HIỆN — hàm thuần.
@@ -196,8 +203,7 @@ class DanhMucDichVuService:
         cid = identity.clinic_id
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT * FROM public.danh_muc_dich_vu($1::uuid)"
-                " ORDER BY coalesce(ma_kiotviet, service_code)",
+                SQL_DANH_MUC + " ORDER BY coalesce(d.ma_kiotviet, d.service_code)",
                 cid,
             )
             vat_tu = await doc_vat_tu(conn, cid)

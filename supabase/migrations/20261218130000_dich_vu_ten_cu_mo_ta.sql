@@ -5,7 +5,7 @@
 -- tìm bằng tên cũ vẫn ra. Chỉ định / hoá đơn đã lập giữ tên đã chụp — không sửa.
 --
 --   1. `service_price.ten_cu`, `service_price.mo_ta` (ghi chú tự do).
---   2. `danh_muc_dich_vu(clinic)` trả thêm hai cột (đổi kiểu trả về → DROP rồi tạo).
+--   2. `danh_muc_dich_vu(clinic)` GIỮ NGUYÊN (xem mục 2).
 --   3. Đồng bộ danh mục từ tệp phòng khám: ghép thêm theo tên cũ; dòng đã đổi tên
 --      giữ tên mới (trước đây ghép theo TÊN rồi ghi đè `name` → đổi tên xong chạy
 --      đồng bộ là mất tên mới, hoặc sinh dòng trùng nếu không có mã KiotViet).
@@ -28,59 +28,11 @@ COMMENT ON COLUMN public.service_price.ten_cu IS
 COMMENT ON COLUMN public.service_price.mo_ta IS
 'Mô tả / ghi chú tự do của dịch vụ (Bảng giá dịch vụ & phòng).';
 
--- ── 2. Một chỗ đọc danh mục: thêm tên cũ + mô tả ─────────────────────────────
-DROP FUNCTION IF EXISTS public.danh_muc_dich_vu(uuid);
-
-CREATE FUNCTION public.danh_muc_dich_vu(p_clinic_id uuid)
-RETURNS TABLE (
-    id uuid, service_code text, name text, nhom text, unit_price numeric,
-    active boolean, billing_owner text, billing_owner_chon_tay boolean,
-    node_code text, ten_nhom_viec text, ma_kiotviet text, gia_tam boolean,
-    la_phi_kham boolean, can_phong boolean, gan_rieng boolean, phong jsonb,
-    chua_co_phong boolean, ten_cu text, mo_ta text)
-LANGUAGE sql
-STABLE
-AS $fn$
-    SELECT sp.id, sp.service_code, sp.name, sp.category, sp.unit_price,
-           sp.active, sp.billing_owner, sp.billing_owner_chon_tay,
-           sp.node_code, n.name, sp.ma_kiotviet, sp.gia_tam,
-           pk.la, cp.can,
-           EXISTS (SELECT 1 FROM public.clinic_room_service s
-                    WHERE s.clinic_id = sp.clinic_id
-                      AND s.service_code = sp.service_code),
-           coalesce((
-               SELECT jsonb_agg(jsonb_build_object(
-                          'id', r.id, 'ten', coalesce(r.name, r.code),
-                          'doi_tac', r.la_doi_tac) ORDER BY r.sort, r.code)
-                 FROM public.clinic_room r
-                WHERE r.clinic_id = sp.clinic_id AND r.is_active
-                  AND public.phong_lam_duoc(r.clinic_id, r.id, sp.node_code,
-                                            sp.service_code)), '[]'::jsonb),
-           sp.active AND cp.can AND NOT EXISTS (
-               SELECT 1 FROM public.clinic_room r
-                WHERE r.clinic_id = sp.clinic_id AND r.is_active
-                  AND NOT r.la_doi_tac
-                  AND public.phong_lam_duoc(r.clinic_id, r.id, sp.node_code,
-                                            sp.service_code)),
-           sp.ten_cu, sp.mo_ta
-      FROM public.service_price sp
-      LEFT JOIN public.node_definition n
-        ON n.clinic_id = sp.clinic_id AND n.code = sp.node_code
-     CROSS JOIN LATERAL (
-         SELECT sp.node_code IS NULL AND (
-                    coalesce(sp.category, '') LIKE 'Phí khám%'
-                    OR coalesce(sp.category, '') LIKE 'Tiền khám%'
-                    OR sp.service_code LIKE 'KHAM\_%'
-                    OR EXISTS (SELECT 1 FROM public.loai_kham_phi l
-                                WHERE l.service_price_id = sp.id)) AS la) pk
-     CROSS JOIN LATERAL (
-         SELECT NOT (sp.doi_tac_lay_mau OR coalesce(n.lam_ben_ngoai, false))
-                AS can) cp
-     WHERE sp.clinic_id = p_clinic_id AND sp."group" = 'dich_vu'
-$fn$;
-
-COMMENT ON FUNCTION public.danh_muc_dich_vu(uuid) IS
-'Danh mục dịch vụ + phòng làm được (01/10/2026; 02/10: phí khám cũng cần phòng, chỉ định được; 18/12: thêm ten_cu, mo_ta): la_phi_kham chỉ là NHÃN (phí khám chưa nhóm việc), không lọc. MỘT chỗ cho danh mục chỉ định, Bảng giá dịch vụ & phòng, cảnh báo trang chủ.';
+-- ── 2. KHÔNG đổi kiểu trả về của `danh_muc_dich_vu` ──────────────────────────
+-- CI chạy lại mọi migration lần hai: migration cũ `CREATE OR REPLACE` hàm này với
+-- kiểu cũ sẽ vỡ ("cannot change return type") nếu ở đây thêm cột. Màn Bảng giá
+-- lấy tên cũ + mô tả bằng cách nối `service_price` theo id
+-- (`DanhMucDichVuService.doc`).
 
 -- ── 3. Đồng bộ danh mục: ghép theo tên cũ, không ghi đè tên đã đổi ─────────
 CREATE OR REPLACE FUNCTION public.ghep_danh_muc_dich_vu(p_nguon text)

@@ -1898,6 +1898,8 @@ class PriceListService:
                     patch["billing_owner"] = await self._ben_thu_theo_phong(
                         conn, identity.clinic_id, patch["node_code"]
                     )
+            if not patch:  # gửi lại đúng tên đang có / `name: null` → không đổi gì
+                return
             columns = list(patch)
             assignments = ", ".join(f"{c} = ${i + 3}" for i, c in enumerate(columns))
             try:

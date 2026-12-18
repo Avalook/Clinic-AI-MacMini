@@ -27,7 +27,7 @@ from clinicai.events.emit import emit_event, nguoi
 from clinicai.permissions.can import can
 from clinicai.services.audit import record_event
 from clinicai.services.bill_service import khong_tu_cong_phi_kham
-from clinicai.services.dich_vu_ten import cac_ten
+from clinicai.services.dich_vu_ten import cac_khoa_ten, khoa_ten_chup
 from clinicai.services.lenh_kham_core import khoa_luot
 from clinicai.services.lenh_kham_core import ma_uuid as _uuid
 from clinicai.services.so_sua_chi_dinh_service import (
@@ -196,9 +196,9 @@ async def _chan_bo_dich_vu_da_thu(
     )
     ten = {str(x["id"]): str(x.get("ten") or "") for x in lua_chon}
     # Phiếu gộp cũ chụp tên LÚC THU → so cả tên cũ (dịch vụ đổi tên sau đó).
-    goi = {str(x["id"]): cac_ten(x.get("ten"), x.get("ten_cu")) for x in lua_chon}
+    goi = {str(x["id"]): cac_khoa_ten(x.get("ten"), x.get("ten_cu")) for x in lua_chon}
     ten_gop = [
-        set(str(r["name_snapshot"] or "").split(" + "))
+        {khoa_ten_chup(p) for p in str(r["name_snapshot"] or "").split(" + ")}
         for r in rows
         if str(r["source_id"]) == f"exam-{visit_id}"
     ]

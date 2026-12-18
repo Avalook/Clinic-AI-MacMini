@@ -16,7 +16,13 @@ import pytest
 
 from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.services.config_service import PriceListService
-from clinicai.services.dich_vu_ten import cac_ten, tach_ten_cu, ten_cu_sau_doi
+from clinicai.services.danh_muc_dich_vu_service import DanhMucDichVuService
+from clinicai.services.dich_vu_ten import (
+    cac_khoa_ten,
+    khoa_ten_chup,
+    tach_ten_cu,
+    ten_cu_sau_doi,
+)
 from clinicai.services.phi_kham_service import PhiKhamService
 from tests.services.test_luot_kham_service_db import KichBan
 from tests.services.test_phi_kham_chon_db import _dich_vu_kham
@@ -44,12 +50,24 @@ def test_ten_cu_qua_dai_bi_422() -> None:
         ten_cu_sau_doi("x" * 300, "y", "z" * 300)
 
 
-def test_cac_ten_gom_ten_hien_tai_va_ten_cu() -> None:
-    assert cac_ten("Khám B", "Khám A; Khám Z") == {"Khám B", "Khám A", "Khám Z"}
+def test_cac_khoa_ten_gom_ten_hien_tai_va_ten_cu() -> None:
+    assert cac_khoa_ten("Khám B", "Khám A; Khám Z") == {"khám b", "khám a", "khám z"}
+    assert cac_khoa_ten(None, None) == set()
 
 
-def test_kham_gop_cu_van_nhan_ra_sau_doi_ten() -> None:
-    """Dòng gộp cũ chụp "Khám A"; dịch vụ nay tên "Khám A mới" → vẫn là đã thu."""
+def test_ten_chup_bo_link_nhu_luc_chup() -> None:
+    """Phiếu chụp tên đã bỏ link (`clean_name`); tên cũ lưu nguyên chữ có link."""
+    cu = "Khám A (https://zalo.me/abc)"
+    assert khoa_ten_chup("Khám  A") in cac_khoa_ten("Khám A mới", cu)
+
+
+@pytest.mark.parametrize(
+    "ten_cu",
+    ["Khám A", "Khám A (https://zalo.me/abc)", "khám  a; Khám Z"],
+)
+def test_kham_gop_cu_van_nhan_ra_sau_doi_ten(ten_cu: str) -> None:
+    """Dòng gộp cũ chụp "Khám A"; dịch vụ nay tên "Khám A mới" → vẫn là đã thu
+    (kể cả tên cũ còn dính link, khác hoa thường / khoảng trắng)."""
     from clinicai.services.bill_service import (
         _nguon_con_duoc_legacy_phu,
         dong_kham_theo_chon,
@@ -61,7 +79,7 @@ def test_kham_gop_cu_van_nhan_ra_sau_doi_ten() -> None:
             {
                 "id": "a",
                 "name": "Khám A mới",
-                "ten_cu": "Khám A",
+                "ten_cu": ten_cu,
                 "unit_price": Decimal(100000),
                 "billing_owner": "CLINIC",
             }
@@ -152,6 +170,23 @@ async def test_doi_nguoc_ve_ten_cu_duoc_du_du_lieu_cu_da_trung(kb: KichBan) -> N
 
 @pytest.mark.db
 @pytest.mark.asyncio
+async def test_patch_khong_con_gi_de_ghi_thi_khong_loi(kb: KichBan) -> None:
+    """Gửi lại đúng tên đang có, hoặc `name: null` một mình (JS cũ) → không đổi
+    gì, không 500 (UPDATE rỗng), không sự kiện."""
+    cid = kb.bac_si.clinic_id
+    svc = PriceListService(kb.pool)
+    ten = f"Không đổi {uuid.uuid4().hex[:6]}"
+    pid = await _dv(kb.pool, cid, ten)
+    await svc.update(price_id=pid, identity=kb.bac_si, ten={"name": ten})
+    await svc.update(price_id=pid, identity=kb.bac_si, ten={"name": None})
+    assert tuple(await _doc(kb.pool, pid)) == (ten, None, None)
+    assert not await kb.pool.fetchval(
+        "SELECT count(*) FROM event_log WHERE aggregate_id = $1", pid
+    )
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_khong_doi_ten_thuoc_va_khong_de_trong(kb: KichBan) -> None:
     cid = kb.bac_si.clinic_id
     svc = PriceListService(kb.pool)
@@ -175,12 +210,10 @@ async def test_sua_tay_ten_cu_va_mo_ta_co_trong_danh_muc(kb: KichBan) -> None:
         ten={"ten_cu": " X ;x\n Y ", "mo_ta": "  Làm buổi sáng  "},
     )
     assert tuple(await _doc(kb.pool, pid))[1:] == ("X; Y", "Làm buổi sáng")
-    dong = await kb.pool.fetchrow(
-        "SELECT ten_cu, mo_ta FROM public.danh_muc_dich_vu($1::uuid) WHERE id = $2",
-        cid,
-        uuid.UUID(pid),
-    )
-    assert dong is not None and tuple(dong) == ("X; Y", "Làm buổi sáng")
+    # Màn Bảng giá đọc qua DanhMucDichVuService (nối service_price theo id).
+    goi = await DanhMucDichVuService(kb.pool).doc(identity=kb.bac_si)
+    dong = next(d for d in goi["dich_vu"] if d["id"] == pid)
+    assert (dong["ten_cu"], dong["mo_ta"]) == ("X; Y", "Làm buổi sáng")
     await svc.update(price_id=pid, identity=kb.bac_si, ten={"ten_cu": "", "mo_ta": ""})
     assert tuple(await _doc(kb.pool, pid))[1:] == (None, None)
     with pytest.raises(ValidationError, match="Mô tả"):
