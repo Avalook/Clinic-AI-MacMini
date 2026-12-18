@@ -225,9 +225,8 @@ export default function DanhMucChiDinh({
           />
           <span className="min-w-0">
             <span className={da ? "font-semibold text-brand-700" : "text-ink"}>{ten.chinh}</span>
-            {ten.phieuGiay ? (
-              <span className="block text-meta text-ink-faint">Trên phiếu giấy: {ten.phieuGiay}</span>
-            ) : null}
+            {ten.phieuGiay ? <span className="block text-meta text-ink-faint">Trên phiếu giấy: {ten.phieuGiay}</span> : null}
+            {m.ten_cu ? <span className="block text-meta text-ink-faint">Trước đây: {m.ten_cu}</span> : null}
             {da ? (
               <span className="block text-label font-semibold text-brand-600">
                 {lan ? `đã chỉ định ở lần ${lan}` : "đã chỉ định"}

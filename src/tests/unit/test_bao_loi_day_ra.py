@@ -19,6 +19,7 @@ GOC = "https://dr4women.io.vn"
 def _p(**kw: Any) -> dict[str, Any]:
     return {
         "id": "11111111-1111-1111-1111-111111111111",
+        "so": 5,
         "gui_luc": datetime(2026, 12, 8, 17, 15, tzinfo=UTC),  # 00:15 09/12 giờ VN
         "ho_ten": "Người thử",
         "vai_tro": "Dược sĩ",
@@ -47,13 +48,18 @@ def test_notion_du_cot_va_dung_nhan_tieng_viet() -> None:
     assert t["Mức độ ảnh hưởng"] == {"select": {"name": "Không làm tiếp được"}}
     assert t["Người báo lỗi"]["rich_text"][0]["text"]["content"] == "Người thử"
     assert t["Bạn đang làm việc gì?"] == {"rich_text": []}, "ô trống → mảng rỗng"
-    assert t["Xử lý xong lúc"] == {"date": None}
     # 17:15 UTC = 00:15 giờ VN hôm sau; ghi giờ VN + múi, Notion hiện đúng giờ VN.
     assert t["Gửi lúc"] == {
         "date": {"start": "2026-12-09T00:15:00", "time_zone": "Asia/Ho_Chi_Minh"}
     }
     assert t["Mở trên hệ thống"]["url"].endswith("/ops?tab=bao-loi&phieu=" + _p()["id"])
-    for bo in ("Tài khoản gửi", "Trình duyệt", "Cỡ màn", "Ghi chú xử lý"):
+    for bo in (
+        "Tài khoản gửi",
+        "Trình duyệt",
+        "Cỡ màn",
+        "Ghi chú xử lý",
+        "Xử lý xong lúc",
+    ):
         assert bo not in t, f"cột {bo} Tuyền đã xoá trên Notion — gửi thì Notion 400"
 
 
@@ -64,20 +70,15 @@ def test_sua_trang_khong_dung_o_tep() -> None:
     assert O_TEP not in thuoc_tinh_notion(_p(so_tep=0), GOC)
 
 
-def test_notion_xu_ly_xong_luc_chi_khi_da_sua() -> None:
+def test_notion_da_sua_van_ghi_nguoi_xu_ly() -> None:
     luc = datetime(2026, 12, 9, 3, 0, tzinfo=UTC)
     t = thuoc_tinh_notion(
         _p(trang_thai="da_sua", xu_ly_luc=luc, nguoi_xu_ly="QL"),
         GOC,
     )
     assert t["Trạng thái xử lý"] == {"select": {"name": "Đã sửa"}}
-    assert t["Xử lý xong lúc"] == {
-        "date": {"start": "2026-12-09T10:00:00", "time_zone": "Asia/Ho_Chi_Minh"}
-    }
     assert t["Người xử lý"]["rich_text"][0]["text"]["content"] == "QL"
-    for tt in ("dang_sua", "bo_qua"):
-        t = thuoc_tinh_notion(_p(trang_thai=tt, xu_ly_luc=luc), GOC)
-        assert t["Xử lý xong lúc"] == {"date": None}, f"{tt} chưa xong → trống"
+    assert "Xử lý xong lúc" not in t, "Tuyền xoá cột này trên Notion 10/12"
 
 
 def test_chu_dai_cat_khuc_2000() -> None:
@@ -86,9 +87,15 @@ def test_chu_dai_cat_khuc_2000() -> None:
     assert [len(k["text"]["content"]) for k in khuc] == [2000, 2000, 500]
 
 
-def test_tieu_de_gon_mot_dong() -> None:
-    assert tieu_de(_p(kho_o_buoc="  dòng 1\n\ndòng   2 ")) == "dòng 1 dòng 2"
-    assert len(tieu_de(_p(kho_o_buoc="x" * 300))) == 90
+def test_tieu_de_so_thu_tu_va_gio_gui_viet_nam() -> None:
+    # Mẫu Tuyền đặt trên Notion 10/12: "Báo lỗi số 001 ngày 30/08/26 lúc 00:15".
+    t = thuoc_tinh_notion(_p(so=1), GOC)
+    ten = t["Name"]["title"][0]["text"]["content"]
+    assert ten == "Báo lỗi số 001 ngày 09/12/26 lúc 00:15", "17:15 UTC = 00:15 VN"
+    assert tieu_de(_p(so=42)) == "Báo lỗi số 042 ngày 09/12/26 lúc 00:15"
+    assert tieu_de(_p(so=1234)).startswith("Báo lỗi số 1234 ngày"), "≥1000 đủ số"
+    assert tieu_de(_p(so=7, gui_luc=None)) == "Báo lỗi số 007", "thiếu giờ: không ném"
+    assert t["Bạn gặp khó khăn ở bước nào?"]["rich_text"], "nội dung ở cột riêng"
 
 
 def test_tin_telegram_gio_viet_nam_va_link() -> None:

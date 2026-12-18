@@ -3,7 +3,8 @@
 //   GET    ?xem=danh-muc                                   → Bảng giá dịch vụ & phòng (01/10/2026):
 //          mọi dịch vụ + nhóm hàng + phòng làm được + cờ chưa có phòng (máy chủ quyết)
 //   POST   { service_code?, ma_kiotviet?, name, group, unit_price?, node_code?, billing_owner? }
-//   PATCH  { id, unit_price?, name?, active?, ma_kiotviet?, node_code?, billing_owner? }
+//   PATCH  { id, unit_price?, name?, ten_cu?, mo_ta?, active?, ma_kiotviet?, node_code?, billing_owner? }
+//          đổi `name` → máy chủ dồn tên trước vào `ten_cu` (tìm vẫn ra), ghi sự kiện
 //
 // BÊN THU (29/09/2026): CLINIC | EXTERNAL_PARTNER, chọn tay ở Bảng giá. Tầng này
 // chỉ kiểm HÌNH (một trong hai chữ); máy chủ giữ lựa chọn khỏi bị phòng làm ghi đè.
@@ -181,6 +182,8 @@ interface PatchBody {
   id?: string;
   unit_price?: unknown;
   name?: string;
+  ten_cu?: unknown;
+  mo_ta?: unknown;
   active?: boolean;
   ma_kiotviet?: unknown;
   node_code?: unknown;
@@ -211,13 +214,17 @@ export async function PATCH(request: Request) {
   if (ben === undefined) return sai("Bên thu không hợp lệ.");
   const nhom = "nhom" in body ? parseNhom(body.nhom) : null;
   if (nhom === undefined) return sai("Nhóm hàng không hợp lệ.");
+  for (const k of ["name", "ten_cu", "mo_ta"] as const) {
+    if (k in body && body[k] != null && typeof body[k] !== "string") return sai("Tên / mô tả phải là chữ.");
+  }
 
   return proxyJsonToBackend("PATCH", `/api/v1/service-prices/${id}`, {
     ...Object.fromEntries(([
       "loai_vat_tu", "gia_nhap", "don_vi", "ma_vach", "kinh_doanh",
-      "can_duyet_nhap", "can_ql_duyet", "chon_nhanh",
+      "can_duyet_nhap", "can_ql_duyet", "chon_nhanh", "ten_cu", "mo_ta",
     ] as const).filter((key) => key in body).map((key) => [key, body[key]])),
-    name: body.name ?? null,
+    // Chỉ gửi `name` khi màn có sửa tên — vắng mặt ≠ xoá tên.
+    ...(typeof body.name === "string" ? { name: body.name } : {}),
     ...("unit_price" in body ? { unit_price: body.unit_price ?? null } : {}),
     active: typeof body.active === "boolean" ? body.active : null,
     ...("ma_kiotviet" in body ? { ma_kiotviet: ma } : {}),

@@ -5,19 +5,16 @@
  *
  * MỌI dịch vụ của phòng khám (nhóm hàng · tên · giá · bên thu · nhóm việc ·
  * PHÒNG LÀM ĐƯỢC) trên một bảng; lọc "Chưa có phòng" và gán / bỏ phòng tại chỗ.
- * Thay phần dịch vụ của `CashierView` (bảng giá thuốc vẫn dùng CashierView).
  *
- * Chỉ vẽ và gửi lệnh: phí khám hay không, cần phòng không, phòng nào làm được,
- * thiếu phòng không — máy chủ quyết (hàm Postgres `danh_muc_dich_vu`, cùng luật
- * `phong_lam_duoc` với xếp phòng). Gán phòng là đổi cấu hình phòng: máy chủ trả
- * `sua_phong_duoc` (quyền `config.clinic.manage`) và vẫn hỏi lại quyền khi ghi.
+ * Chỉ vẽ và gửi lệnh: phí khám, cần phòng, phòng nào làm được, thiếu phòng —
+ * máy chủ quyết (`danh_muc_dich_vu`, cùng luật `phong_lam_duoc` với xếp phòng).
+ * Gán phòng = đổi cấu hình phòng: máy chủ trả `sua_phong_duoc` và hỏi lại quyền.
  *
- * Không có nút Xoá: dịch vụ thôi bán thì bỏ tick "Đang bán" (Tuyền: không để
- * cái gì mất hẳn — sửa sai được).
+ * Không có nút Xoá: thôi bán thì bỏ tick "Đang bán" (không để gì mất hẳn).
  */
 
 import { CircleAlert, Plus, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
@@ -25,6 +22,7 @@ import ChipLoc from "@/components/ui/ChipLoc";
 import NganGap from "@/components/ui/NganGap";
 import PopoverNeo from "@/components/ui/PopoverNeo";
 
+import TenDichVuBangGia, { CotTenCuMoTa } from "./TenDichVuBangGia";
 import VatTuBangGia, { type DongVatTu } from "./VatTuBangGia";
 
 export interface PhongDv {
@@ -38,6 +36,9 @@ export interface DongDichVu {
   id: string;
   service_code: string;
   name: string;
+  /** Tên trước đây, "A; B" — máy chủ tự thêm khi đổi tên (tìm vẫn ra). */
+  ten_cu: string | null;
+  mo_ta: string | null;
   nhom: string | null;
   nhom_hien: string | null;
   unit_price: number | null;
@@ -61,8 +62,7 @@ export interface DanhMucGoi {
   phong: PhongDv[];
   nhom_hang: string[];
   sua_phong_duoc: boolean;
-  /** Máy chủ: được SỬA giá (`price.service.manage`). Không phải `true` = chỉ xem
-   *  (kế toán có lego "Xem bảng giá", 11/11/2026) — ô sửa thành chữ. */
+  /** Máy chủ: được SỬA (`price.service.manage`); không thì chỉ xem — ô sửa thành chữ. */
   sua_gia_duoc: boolean;
   so_chua_co_phong: number;
 }
@@ -107,6 +107,7 @@ export default function DanhMucDichVuPhong({
   const [tim, setTim] = useState("");
   const [ban, setBan] = useState(false);
   const [loi, setLoi] = useState<string | null>(null);
+  const loiGui = useRef(""); // câu lỗi lần gửi cuối — hộp sửa tên hiện ngay trong hộp
   const [bao, setBao] = useState<string | null>(null);
   const [nhapGia, setNhapGia] = useState<Record<string, string>>({});
   const [moPhong, setMoPhong] = useState<{ dv: DongDichVu; neo: HTMLElement | null } | null>(null);
@@ -150,22 +151,22 @@ export default function DanhMucDichVuPhong({
       });
       if (!r.ok) {
         const kq = (await r.json().catch(() => null)) as { error?: string; detail?: string } | null;
-        setLoi(kq?.error ?? kq?.detail ?? "Không lưu được — thử lại.");
+        setLoi((loiGui.current = kq?.error ?? kq?.detail ?? "Không lưu được — thử lại."));
         return false;
       }
       await taiLai();
       if (xong) setBao(xong);
       return true;
     } catch {
-      setLoi("Không kết nối được máy chủ — chưa lưu.");
+      setLoi((loiGui.current = "Không kết nối được máy chủ — chưa lưu."));
       return false;
     } finally {
       setBan(false);
     }
   }
 
-  const sua = (dv: DongDichVu, patch: Record<string, unknown>, xong: string) =>
-    gui("/api/service-price", "PATCH", { id: dv.id, ...patch }, xong);
+  const sua = async (dv: DongDichVu, patch: Record<string, unknown>, xong: string) =>
+    (await gui("/api/service-price", "PATCH", { id: dv.id, ...patch }, xong)) || loiGui.current;
 
   const ds = useMemo(() => goi?.dich_vu ?? [], [goi]);
   const hien = useMemo(() => {
@@ -177,9 +178,8 @@ export default function DanhMucDichVuPhong({
       if (loc === "thieu_gia" && !(d.active && d.unit_price === null)) return false;
       if (loc === "tam_ngung" && d.active) return false;
       if (!kim) return true;
-      return [d.name, d.service_code, d.ma_kiotviet ?? "", d.nhom_hien ?? ""].some((x) =>
-        boDau(x).includes(kim),
-      );
+      const o = [d.name, d.ten_cu, d.mo_ta, d.service_code, d.ma_kiotviet, d.nhom_hien];
+      return o.some((x) => boDau(x ?? "").includes(kim));
     });
   }, [ds, tim, loc, nhomLoc]);
 
@@ -288,13 +288,10 @@ export default function DanhMucDichVuPhong({
 
       <section aria-label="Danh mục dịch vụ" className="overflow-hidden rounded-card border border-hairline bg-surface shadow-card">
         {/* Đầu cột — chỉ máy rộng; dưới 1024px mỗi dịch vụ là một thẻ. */}
-        <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,2fr)_auto] gap-3 border-b border-hairline bg-surface-muted px-4 py-2 text-label font-semibold uppercase tracking-wide text-ink-muted lg:grid">
-          <span>Dịch vụ · nhóm hàng</span>
-          <span className="text-right">Đơn giá</span>
-          <span>Bên thu</span>
-          <span>Nhóm việc</span>
-          <span>Phòng làm</span>
-          <span className="text-right">Đang bán</span>
+        <div className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_auto] gap-3 border-b border-hairline bg-surface-muted px-4 py-2 text-label font-semibold uppercase tracking-wide text-ink-muted lg:grid">
+          {["Dịch vụ · nhóm hàng", "Tên cũ", "Mô tả", "Đơn giá", "Bên thu", "Nhóm việc", "Phòng làm", "Đang bán"].map((c) => (
+            <span key={c} className={c === "Đơn giá" || c === "Đang bán" ? "text-right" : undefined}>{c}</span>
+          ))}
         </div>
         {theoNhom.length === 0 ? (
           <p className="px-4 py-12 text-center text-body text-ink-muted">Không có dịch vụ phù hợp.</p>
@@ -319,10 +316,10 @@ export default function DanhMucDichVuPhong({
                       const v = nhapGia[d.id];
                       if (v === undefined) return;
                       const ok = await sua(d, { unit_price: v.trim() === "" ? null : v.trim() }, `Đã lưu giá “${d.name}”.`);
-                      if (ok)
+                      if (ok === true)
                         setNhapGia((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== d.id)));
                     }}
-                    onSua={(patch, xong) => void sua(d, patch, xong)}
+                    onSua={(patch, xong) => sua(d, patch, xong)}
                     onMoPhong={(neo) => setMoPhong({ dv: d, neo })}
                   />
                 ))}
@@ -398,19 +395,19 @@ function DongDv({
   nhapGia: string | undefined;
   onNhapGia: (v: string) => void;
   onLuuGia: () => void;
-  onSua: (patch: Record<string, unknown>, xong: string) => void;
+  onSua: (patch: Record<string, unknown>, xong: string) => Promise<true | string> | void;
   onMoPhong: (neo: HTMLElement | null) => void;
 }) {
   const doiGia = nhapGia !== undefined;
   const nhan = "text-label font-semibold uppercase tracking-wide text-ink-muted lg:hidden";
   return (
     <li
-      className={`grid grid-cols-1 gap-2 border-b border-hairline px-4 py-3 last:border-b-0 sm:grid-cols-2 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,2fr)_auto] lg:items-center lg:gap-3 lg:py-2 ${
+      className={`grid grid-cols-1 gap-2 border-b border-hairline px-4 py-3 last:border-b-0 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_auto] lg:items-center lg:gap-3 lg:py-2 ${
         d.chua_co_phong ? "bg-warning-bg/40" : ""
       } ${d.active ? "" : "opacity-60"}`}
     >
       <div className="min-w-0 sm:col-span-2 lg:col-span-1">
-        <p className="text-emph font-medium text-ink">{d.name}</p>
+        <TenDichVuBangGia d={d} chiXem={chiXem} ban={ban} onSua={onSua} />
         <p className="text-meta text-ink-faint">
           {[d.ma_kiotviet, d.service_code].filter(Boolean).join(" · ")}
         </p>
@@ -435,6 +432,7 @@ function DongDv({
           </label>
         )}
       </div>
+      <CotTenCuMoTa d={d} nhan={nhan} />
 
       <div className="lg:text-right">
         <span className={nhan}>Đơn giá</span>

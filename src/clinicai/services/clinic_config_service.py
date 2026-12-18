@@ -46,7 +46,7 @@ from clinicai.permissions import cache
 from clinicai.permissions.can import doi_quyen
 from clinicai.services.audit import record_event
 from clinicai.services.clinic_floor_service import resolve_floor
-from clinicai.services.danh_muc_dich_vu_service import dong_danh_muc
+from clinicai.services.danh_muc_dich_vu_service import SQL_DANH_MUC, dong_danh_muc
 
 logger = structlog.get_logger()
 
@@ -1246,8 +1246,7 @@ class ClinicConfigService:
                     [(identity.clinic_id, p, ma, identity.staff_id) for p in phong],
                 )
             sau = await conn.fetchrow(
-                "SELECT * FROM public.danh_muc_dich_vu($1::uuid)"
-                " WHERE service_code = $2",
+                SQL_DANH_MUC + " WHERE d.service_code = $2",
                 identity.clinic_id,
                 ma,
             )

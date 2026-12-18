@@ -34,7 +34,10 @@ export interface PhongLamDuoc {
 export interface ChiDinh {
   id: string;
   service_code: string;
+  /** Tên hiện hành của dịch vụ (máy chủ tính, không phải tên chụp). */
   service_name: string;
+  /** Tên lúc chỉ định khi dịch vụ đã đổi tên sau đó. */
+  ten_truoc_day?: string | null;
   node_code: string;
   node_name: string | null;
   exec_status: string;
@@ -188,11 +191,14 @@ export default function ChiDinhCuaBacSi({ visitId }: { visitId: string }) {
             >
               <div className="flex items-start justify-between gap-2">
                 <span
-                  className={`truncate text-body font-semibold ${
+                  className={`min-w-0 break-words text-body font-semibold ${
                     x.xong ? "text-ink-muted line-through" : "text-ink"
                   }`}
                 >
                   {x.service_name}
+                  {x.ten_truoc_day ? (
+                    <span className="font-normal text-meta text-ink-muted"> (trước đây: {x.ten_truoc_day})</span>
+                  ) : null}
                 </span>
                 {x.trang_thai ? (
                   <ChipTrangThai t={x.trang_thai} />
