@@ -111,7 +111,10 @@ export default function ChonThuThuatBanKham({
                     onClick={() => void chon(m)}
                     className="flex min-h-10 w-full items-center gap-2 px-3 py-2 text-left text-body text-ink hover:bg-surface-sunken disabled:text-ink-muted disabled:hover:bg-transparent"
                   >
-                    <span className="min-w-0 flex-1">{tenHienMuc(m).chinh}</span>
+                    <span className="min-w-0 flex-1">
+                      {tenHienMuc(m).chinh}
+                      {m.ten_cu ? <span className="block text-meta text-ink-faint">Trước đây: {m.ten_cu}</span> : null}
+                    </span>
                     <span className="shrink-0 text-meta tabular-nums text-ink-muted">
                       {roi ? "đã chọn" : dang === code ? "đang ghi…" : tienVn(m.gia)}
                     </span>
