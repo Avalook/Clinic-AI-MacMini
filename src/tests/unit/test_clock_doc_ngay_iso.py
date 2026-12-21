@@ -16,7 +16,14 @@ from typing import Any
 
 import pytest
 
-from clinicai.core.clock import doc_ngay, doc_ngay_xem, iso, iso_sau
+from clinicai.core.clock import (
+    CLINIC_TZ,
+    doc_moc_gio,
+    doc_ngay,
+    doc_ngay_xem,
+    iso,
+    iso_sau,
+)
 
 VN = timezone(timedelta(hours=7))
 N = date(2026, 11, 8)
@@ -139,7 +146,24 @@ def test_khong_ban_sao_doc_ngay_iso_ngoai_clock() -> None:
 #: ở PR 24/11; trước PR là 46 gồm ``canh_gac_may_chu._gio`` của #663 — đọc
 #: NGÀY-GIỜ có múi, chờ một ``doc_gio`` ở clock). CHỈ ĐƯỢC GIẢM: chỗ mới đọc
 #: ngày thì gọi ``doc_ngay``; gộp thêm chỗ nào thì hạ số này xuống.
-TRAN_FROMISOFORMAT = 37
+TRAN_FROMISOFORMAT = 36
+
+
+@pytest.mark.parametrize(
+    "rac", [None, "", "   ", "không phải giờ", 42, [], "2026-13-40"]
+)
+def test_doc_moc_gio_rac_ra_none(rac: object) -> None:
+    assert doc_moc_gio(rac) is None
+
+
+def test_doc_moc_gio_co_mui_gio_giu_nguyen_khong_mui_gio_la_gio_vn() -> None:
+    utc = datetime(2026, 12, 1, 3, tzinfo=timezone.utc)
+    assert doc_moc_gio("2026-12-01T03:00:00+00:00") == utc
+    assert doc_moc_gio(utc) is utc
+    assert doc_moc_gio("2026-12-01 10:00:00") == datetime(
+        2026, 12, 1, 10, tzinfo=CLINIC_TZ
+    )
+    assert doc_moc_gio("2026-12-01 10:00:00") == utc, "10h VN = 03h UTC, so được"
 
 
 def test_fromisoformat_ngoai_clock_chi_duoc_giam() -> None:

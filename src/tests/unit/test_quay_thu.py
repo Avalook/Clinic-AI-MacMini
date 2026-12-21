@@ -17,7 +17,6 @@ from clinicai.services.quay_thu_service import (
     ma_phieu,
     so_sanh_chi_dinh,
     tim_theo_ma,
-    tong_lich_su,
     xep_vang_nhat,
 )
 
@@ -346,29 +345,14 @@ def test_gom_theo_khach_co_hoan_va_huy() -> None:
     ds = _so_mau()
     assert [g["visit_id"] for g in ds] == ["v1", "v2"]  # mới nhất lên đầu
     v1, v2 = ds
-    assert (v1["tong_goc"], v1["tong_hoan"], v1["con_lai"]) == (
-        600_000,
-        300_000,
-        300_000,
-    )
+    # Tiền từng dòng do ``quay_thu_tong.ap_tien_lich_su`` điền (test_quay_thu_tong).
+    assert (v1["tong_goc"], v1["tong_hoan"], v1["con_lai"]) == (0, 0, 0)
     assert v1["co_hoan"] and v1["so_phieu"] == 1 and v1["ma_phieu_dau"] == "PT-11111111"
     assert [s["loai"] for s in v1["su_kien"]] == ["thu", "hoan"]
     assert v1["su_kien"][1]["so_tien"] == -300_000
     assert v1["su_kien"][0]["dich_vu"] == ["Khám Sản", "Siêu âm thai"]
     assert v1["phieu"][0]["dong"][0]["thanh_tien"] == 300_000
-    # Phiếu đã huỷ: gốc vẫn tính, hoàn/huỷ trừ hết.
-    assert (v2["tong_goc"], v2["con_lai"]) == (200_000, 0)
     assert [s["loai"] for s in v2["su_kien"]] == ["thu", "huy"]
-
-
-def test_tong_lich_su() -> None:
-    t = tong_lich_su(_so_mau())
-    assert t == {
-        "tong_thu": 800_000,
-        "tien_mat": 200_000,
-        "chuyen_khoan": 600_000,  # QR cũ cộng vào Chuyển khoản (01/10)
-        "hoan": 500_000,
-    }
 
 
 def test_hoan_cho_chuyen_khong_tru() -> None:
@@ -388,8 +372,7 @@ def test_hoan_cho_chuyen_khong_tru() -> None:
         {},
         {},
     )
-    assert ds[0]["tong_hoan"] == 0 and ds[0]["su_kien"][0]["cho"]
-    assert tong_lich_su(ds)["hoan"] == 0
+    assert ds[0]["su_kien"][0]["cho"]
 
 
 def test_loc_khach() -> None:

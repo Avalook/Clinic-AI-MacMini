@@ -8,6 +8,7 @@ kiểm đọc đúng sổ: đổi hình thức qua lệnh thật, CK chờ bị 
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterable
 from datetime import datetime
 
@@ -16,6 +17,7 @@ import pytest
 
 from clinicai.services.doi_hinh_thuc_service import DoiHinhThucService
 from clinicai.services.payment_service import PaymentService
+from clinicai.services.quay_thu_service import QuayThuService
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien, su_viec_tien
 from tests.services.test_check_in_lai_sau_hoan_tac_db import CLINIC, pool  # noqa: F401
 from tests.services.test_mo_phong_dong_tien_db import _thu
@@ -97,3 +99,56 @@ async def test_loc_theo_khach_va_khoang_rong(pool: asyncpg.Pool) -> None:  # noq
     assert await _doc(pool, None, den, den) == []
     assert await _doc(pool, None, den, a.moc[0]) == []
     assert b.pid != a.pid
+
+
+async def test_huy_that_va_o_lich_su_quay(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """Huỷ phiếu qua lệnh thật: dòng tiền +thu −huỷ; màn Lịch sử thu (chặng 1b-B)
+    lấy đúng số đó, và 4 ô tổng = cộng các dòng khách đang hiện."""
+    ca, ma = await _ca(pool, sa=400)
+    v, _, so = await _luot(pool, ca, ma, "dong_tien")
+    cid = await _thu(pool, ca, v)
+    await PaymentService(pool).void_payment(
+        payment_cycle_id=cid,
+        visit_id=v,
+        kind="dich_vu",
+        reason="Thu nhầm khách",
+        identity=ca.thu_ngan,
+    )
+    ds = await _doc(pool, so.pid, so.moc[0], await _gio(pool))
+    assert [(s.loai, s.so_tien) for s in ds] == [("THU", 400_000), ("HUY", -400_000)]
+
+    kq = await QuayThuService(pool).lich_su(identity=ca.thu_ngan, kind="dich_vu")
+    (g,) = [g for g in kq["khach"] if g["visit_id"] == v]
+    assert (g["tong_goc"], g["tong_hoan"], g["con_lai"]) == (400_000, 400_000, 0)
+    t = kq["tong"]
+    assert t["tong_thu"] == sum(g["tong_goc"] for g in kq["khach"])
+    assert t["hoan"] == sum(g["tong_hoan"] for g in kq["khach"])
+    assert t["tien_mat"] + t["chuyen_khoan"] == t["tong_thu"]
+
+
+async def test_loc_co_so_va_cach_ly_phong_kham(pool: asyncpg.Pool) -> None:  # noqa: F811
+    ca, ma = await _ca(pool, sa=300)
+    v, _, so = await _luot(pool, ca, ma, "dong_tien")
+    cid = await _thu(pool, ca, v)
+    den = await _gio(pool)
+    co_so = await pool.fetchval(
+        "SELECT coalesce(v.location_id, a.location_id)::text FROM visit v"
+        " LEFT JOIN appointment a ON a.id = v.appointment_id"
+        " WHERE v.visit_id = $1::uuid",
+        v,
+    )
+    assert co_so is not None, "dựng ca: lượt phải có cơ sở"
+    khac = str(uuid.uuid4())
+
+    async def _ids(clinic: str, cs: str | None) -> set[str]:
+        async with pool.acquire() as conn:
+            return {
+                s.payment_cycle_id
+                for s in await su_viec_tien(
+                    conn, clinic_id=clinic, tu=so.moc[0], den=den, co_so=cs
+                )
+            }
+
+    assert cid in await _ids(CLINIC, co_so)
+    assert cid not in await _ids(CLINIC, khac), "cơ sở khác không thấy"
+    assert await _ids(khac, None) == set(), "phòng khám khác không thấy gì"

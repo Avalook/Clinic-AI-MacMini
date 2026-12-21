@@ -151,6 +151,22 @@ def iso(moc: object) -> str | None:
     return None
 
 
+def doc_moc_gio(moc: object) -> datetime | None:
+    """Mốc giờ (``datetime`` hoặc chuỗi ISO, vd đọc từ jsonb / JSON trả màn) →
+    ``datetime`` CÓ múi giờ; rỗng / rác → None. KHÔNG ném. Không múi giờ → coi là
+    giờ Việt Nam (so với mốc có múi giờ mà không ném ``TypeError``)."""
+    if isinstance(moc, datetime):
+        t = moc
+    elif isinstance(moc, str) and moc:
+        try:
+            t = datetime.fromisoformat(moc)
+        except ValueError:
+            return None
+    else:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=CLINIC_TZ)
+
+
 def iso_sau(gia_tri: Any) -> Any:
     """Đổi MỌI mốc giờ / ngày thành chuỗi ISO, kể cả lồng trong dict / list.
 

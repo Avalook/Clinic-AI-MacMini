@@ -23,6 +23,7 @@ from typing import Any, Literal
 
 import asyncpg
 
+from clinicai.core.clock import doc_moc_gio
 from clinicai.services.phan_thu import (
     chuan_hinh_thuc,
     doc_phan_db,
@@ -68,6 +69,9 @@ def _phien_ban(lan: Mapping[str, Any]) -> list[BanPhan]:
     ]
     ds: list[BanPhan] = [(None, goc, None)]
     for d in _cac_lan_doi_db(lan["doi"]):
+        luc = doc_moc_gio(d.get("luc"))
+        if luc is None:
+            continue  # cột NOT NULL; dòng jsonb hỏng thì bỏ, không ném
         if d.get("tien_mat") is not None:
             moi: Phan = [
                 ("CASH", int(d["tien_mat"])),
@@ -75,7 +79,7 @@ def _phien_ban(lan: Mapping[str, Any]) -> list[BanPhan]:
             ]
         else:
             moi = [(chuan_hinh_thuc(d.get("method_moi")), so)]
-        ds.append((datetime.fromisoformat(str(d["luc"])), moi, d.get("boi")))
+        ds.append((luc, moi, d.get("boi")))
     return ds
 
 

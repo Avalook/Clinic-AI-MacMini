@@ -337,6 +337,14 @@ lớp ấy xong. Việc mang sang:
   mục 7; chặng 1 có thu một phần thì tách lại đúng chữ "làm xong 2.000k, khách trả 1.500k".
 - Khung kiểm bắt `NotImplementedError` cả ở bước chạy bên nhận lẫn bước đọc — khi chặng 2/3 thêm
   bên nhận, chỉ bọc lời gọi hàm đọc để lỗi ở bên nhận không bị coi là "chưa làm".
+- (Soát 1b-B, 21/12) Lịch sử quầy, cách xem "sổ của tôi" (`scope_actor`):
+  - danh sách lọc theo GIỜ TẠO phiếu, còn tiền tính theo giờ tiền về;
+  - ví dụ: chuyển khoản lập trong ca A nhưng xác minh ở ca sau thì vẫn hiện ở ca A, nhưng không vào ô tổng của ca nào.
+  - Việc của 1c: 1c ghi quầy và ca lúc tạo phiếu (`payment_cycle.quay_thu_id`, `gio_ca_hieu_luc`). Khi đó chốt một luật "tiền của ai, ca nào" cho cả danh sách lẫn ô tổng.
+- (Soát 1b-B) `su_viec_trong_khung` đọc dòng tiền của cả phòng khám trong khung, rồi mới lọc phiếu bằng Python.
+  - Khung một ngày thì nhẹ.
+  - 1b-E (báo cáo, khoảng dài) phải đo lại; nếu chậm thì truyền danh sách `payment_cycle_id` xuống SQL.
+- (Soát 1b-B) `LichSuThu.tsx` có nhãn "Còn lại" và số gốc gạch ngang trên dòng khách. Từ 1b-B các số này tính trong khung đang xem (không còn là "mọi lần đã thu"). Đổi chữ trên màn là cổng 3: gom vào bản mẫu màn của chặng 4–5 cho Tuyền duyệt.
 
 ## 8. Không được làm
 
