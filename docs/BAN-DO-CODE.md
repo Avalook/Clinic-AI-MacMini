@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-21 18:07. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-21 18:15. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -478,8 +478,8 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - thành phần: app/(dashboard)/settings/BookingPolicyCard.tsx, app/(dashboard)/settings/GioCaLamViecCard.tsx, app/(dashboard)/settings/LuatBacSiCard.tsx, app/(dashboard)/settings/MeasuredDurationCard.tsx, app/(dashboard)/settings/OverridePolicyCard.tsx, app/(dashboard)/form-ui.ts
 - gọi API Next: `/api/ca-lam-viec`, `/api/booking-rules/doctor`, `/api/booking-rules`, `/api/booking-overrides/doctor/[id]`, `/api/booking-overrides/slot/[id]`, `/api/booking-policy`
 - gọi thẳng backend (server): `/api/v1/booking-rules/thoi-luong-do`, `/api/v1/booking-rules/doctor`, `/api/v1/catalog/locations`, `/api/v1/catalog/service-types`, `/api/v1/staff/bac-si-dat-duoc`
-- service: LuatBacSiService.{xem_thu, danh_sach, luu, xoa} · BookingOverrideService.{save_rule, delete_doctor_override, delete_slot_override} · ClinicSettingsService.update_booking_policy
-- test: test_cua_ngo_ghi_moi.py, test_clinic_settings_service.py
+- service: gio_ca_theo_ngay · LuatBacSiService.{xem_thu, danh_sach, luu, xoa} · BookingOverrideService.{save_rule, delete_doctor_override, delete_slot_override} · ClinicSettingsService.update_booking_policy
+- test: test_cua_ngo_ghi_moi.py, test_clinic_settings_service.py, test_diem_cuoi_ca_lam_viec.py, test_gio_ca_theo_ngay_db.py
 
 ### `/settings/clinic-config` — Cấu trúc phòng khám
 - page: `src/dashboard/app/(dashboard)/settings/clinic-config/page.tsx` · quyền: lego `cai_dat` (Cài đặt phòng khám · mặc định: Quản lý)
@@ -752,7 +752,8 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 
 #### `/api/ca-lam-viec` · `src/dashboard/app/api/ca-lam-viec/route.ts`
 - GET `/api/v1/ca-lam-viec` → `src/clinicai/api/v1/routers/config.py:doc_ca_lam_viec` → (SQL ngay trong router, không qua service)
-- PATCH `/api/v1/ca-lam-viec` → `src/clinicai/api/v1/routers/config.py:sua_ca_lam_viec` → (SQL ngay trong router, không qua service)
+- PATCH `/api/v1/ca-lam-viec` → `src/clinicai/api/v1/routers/config.py:sua_ca_lam_viec` → luu_gio_ca + SQL ngay trong router
+- test: src/tests/services/test_gio_ca_theo_ngay_db.py, src/tests/unit/test_diem_cuoi_ca_lam_viec.py
 - màn dùng: /settings/booking-policy
 
 #### `/api/cashier` · `src/dashboard/app/api/cashier/route.ts`
@@ -1738,7 +1739,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - test: src/tests/services/test_thue_gtgt_db.py, src/tests/services/test_xuat_hoa_don_db.py, src/tests/services/test_hoa_don_misa_db.py
 - màn dùng: /xuat-hoa-don
 
-## 3. Service → màn (210)
+## 3. Service → màn (211)
 
 | Service | Tệp | Màn dùng |
 |---|---|---|
@@ -1818,6 +1819,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 | `FormEngineService` | `src/clinicai/services/form_engine_service.py` | /ban-kham, /ban-kham/[phong], /doi-tac, /patient-list, /phong/[ma], /print/don-thuoc-chua-thu/[visitId], /print/ket-qua-luot/[visitId], /print/ket-qua/[orderId] (+5) |
 | `ghi_chu_luot` | `src/clinicai/services/ghi_chu_luot.py` | /ban-kham, /ban-kham/[phong], /customers, /patient-list, /print/phieu-kham/[visitId], /print/tom-tat-kham/[patientId], /tu-van |
 | `GhiChuKhachService` | `src/clinicai/services/ghi_chu_khach_service.py` | /ban-kham, /ban-kham/[phong], /customers, /patient-list, /tu-van |
+| `gio_ca_theo_ngay` | `src/clinicai/services/gio_ca_theo_ngay.py` | /settings/booking-policy |
 | `go_dong_lech` | `src/clinicai/services/thuoc/go_dong_lech.py` | /pharmacy, /thu-ngan/dich-vu, /thu-ngan/dich-vu/lich-su, /thu-ngan/thuoc, /thu-ngan/thuoc/lich-su |
 | `GuiZaloService` | `src/clinicai/services/tuong_tac_cskh_service.py` | — (chỉ API/worker) |
 | `HanhTrinhKhachService` | `src/clinicai/services/hanh_trinh_khach_service.py` | /ban-kham, /ban-kham/[phong], /do-sinh-hieu, /doi-tac, /duyet-ket-qua, /hanh-trinh, /home, /patient-list (+11) |
@@ -2049,6 +2051,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `form_instance_lich_su` | `20261007630000_form_instance_lich_su.sql` | 0 |
 | `form_result_release` | `20260923000014_sua_ket_qua_giu_ban_cu.sql` | 0 |
 | `ghi_chu_khach` | `20260927000003_ghi_chu_khach.sql` | 0 |
+| `gio_ca_hieu_luc` | `20261221110000_gio_ca_hieu_luc.sql` | 0 |
 | `hen_gio` | `20260923000008_hen_gio.sql` | 1 |
 | `hen_goi_lai` | `20260809000005_trang_thai_cskh_suy_ra.sql` | 1 |
 | `hoa_don_cong_ty` | `20261014156000_hoa_don_cong_ty.sql` | 0 |

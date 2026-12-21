@@ -46,6 +46,7 @@ from clinicai.core.tran import canh_bao_neu_day
 from clinicai.events import emit_event, nguoi
 from clinicai.events.catalogue import KiemKeLech
 from clinicai.services.don_vi_thuoc import chuan
+from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.kiem_ca_ban_sua import kiem_ghi_ban_sua, lech_ban_sua
 from clinicai.services.kiem_ca_theo_lo import (
     ap_lech_dong,
@@ -861,9 +862,7 @@ async def _tinh_lech(
             co_so,
         )
     }
-    settings = await conn.fetchval(
-        "SELECT settings FROM clinic WHERE id = $1::uuid", identity.clinic_id
-    )
+    settings = await settings_ca_ngay(conn, identity.clinic_id, p["ngay"])
     bay_gio = await conn.fetchval("SELECT now()")
     hom_nay = hom_nay_vn()
     moc = {

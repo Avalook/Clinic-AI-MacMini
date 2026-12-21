@@ -14,6 +14,7 @@ from clinicai.core.exceptions import SafetyGateError
 from clinicai.services.bao_cao_cuoi_ngay_service import khung_ca
 from clinicai.services.cashier_board_service import doc_khoang_ngay
 from clinicai.services.co_so_bao_cao import doc_co_so, doc_co_so_ngung, sql_loc_ton
+from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.hoa_don_excel import xlsx_hoa_don as xlsx_hoa_don
 from clinicai.services.hoa_don_projection import gan_phong, gom_viec_ton
 from clinicai.services.hoa_don_projection import gom_hoa_don as gom_hoa_don
@@ -319,9 +320,7 @@ class DanhSachHoaDonService:
         start = datetime.combine(a, time.min, tzinfo=CLINIC_TZ)
         end = datetime.combine(b + timedelta(days=1), time.min, tzinfo=CLINIC_TZ)
         async with self.pool.acquire() as conn:
-            settings = await conn.fetchval(
-                "SELECT settings FROM clinic WHERE id=$1::uuid", identity.clinic_id
-            )
+            settings = await settings_ca_ngay(conn, identity.clinic_id, a)
             shift = khung_ca(a, ca, settings) if a == b else None
             if shift:
                 start, end = shift[:2]

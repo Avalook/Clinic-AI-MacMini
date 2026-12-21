@@ -32,6 +32,7 @@ from clinicai.api.identity import StaffIdentity
 from clinicai.core.exceptions import SafetyGateError
 from clinicai.services.audit import record_event
 from clinicai.services.co_so_bao_cao import KHONG_KHOP, doc_co_so
+from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.report_access_service import (
     ReportAccessService,
     ngay_hop_le,
@@ -184,10 +185,7 @@ class ChotSoCaService:
                 raise ConflictError(
                     "Ca này đã chốt rồi — xem số đã chốt, hoặc nhờ Quản lý mở khoá."
                 )
-            settings = await conn.fetchval(
-                "SELECT settings FROM public.clinic WHERE id = $1::uuid",
-                identity.clinic_id,
-            )
+            settings = await settings_ca_ngay(conn, identity.clinic_id, d)
         khung = khung_ca(d, ma, settings)
         if khung is None:
             raise ValidationError("Phòng khám chưa cài giờ ca này — không chốt được.")

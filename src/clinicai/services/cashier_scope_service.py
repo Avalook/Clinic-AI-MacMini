@@ -14,6 +14,7 @@ from clinicai.core.exceptions import SafetyGateError
 from clinicai.core.ma_vi_tri import ma_mau
 from clinicai.core.shifts import ca_tu_settings, shift_windows
 from clinicai.permissions.can import can
+from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.report_access_service import (
     ROSTER_LOCATION_JOIN,
     SHIFTS,
@@ -386,9 +387,7 @@ class CashierScopeService:
         selected = [ca] if ca else [s for s in SHIFTS if s in shifts]
         if not selected or any(s not in shifts for s in selected):
             raise SafetyGateError("Bạn không được phân công ở quầy, cơ sở và ca này.")
-        settings = await self.pool.fetchval(
-            "SELECT settings FROM clinic WHERE id=$1::uuid", identity.clinic_id
-        )
+        settings = await settings_ca_ngay(self.pool, identity.clinic_id, day)
         head = any(
             ma_mau(str(r["station"])) == "DIEU_PHOI"
             and str(r["location_id"]) == location

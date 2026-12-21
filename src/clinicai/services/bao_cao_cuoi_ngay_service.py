@@ -55,6 +55,7 @@ from clinicai.services.co_so_bao_cao import (
     doc_co_so,
     doc_ds_co_so,
 )
+from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.phan_thu import (
     HINH_THUC_THU,
     chuan_hinh_thuc,
@@ -1180,13 +1181,7 @@ class BaoCaoCuoiNgayService:
         async with self._pool.acquire() as conn:
             khung = None
             if a == b and ca:
-                khung = khung_ca(
-                    a,
-                    ca,
-                    await conn.fetchval(
-                        "SELECT settings FROM clinic WHERE id = $1::uuid", cid
-                    ),
-                )
+                khung = khung_ca(a, ca, await settings_ca_ngay(conn, cid, a))
             k5, k6 = (khung[0], khung[1]) if khung else (None, None)
             lan_thu = await conn.fetch(_LAN_THU_SQL, cid, a, b, cs, k5, k6)
             # Tiền thật của khung (1b-E): một luật cho mọi bảng tiền.

@@ -39,6 +39,7 @@ from clinicai.services.config_service import (
     Shift,
 )
 from clinicai.services.danh_muc_dich_vu_service import DanhMucDichVuService
+from clinicai.services.gio_ca_theo_ngay import luu_gio_ca
 from clinicai.services.lich_truc_phien_ban_service import LichTrucPhienBanService
 from clinicai.services.ngoai_le_ca_truc_service import NgoaiLeCaTrucService
 from clinicai.services.vat_tu_danh_muc_service import dat_co_hang_loat
@@ -998,18 +999,7 @@ async def sua_ca_lam_viec(
             ma: {"bat_dau": khung.bat_dau, "ket_thuc": khung.ket_thuc}
             for ma, khung in body.ca_lam_viec.items()
         }
-        await conn.execute(
-            """
-            UPDATE public.clinic
-               SET settings = jsonb_set(
-                       coalesce(settings, '{}'::jsonb),
-                       '{ca_lam_viec}', $2::jsonb, true),
-                   updated_at = now()
-             WHERE id = $1::uuid
-            """,
-            identity.clinic_id,
-            json.dumps(moi, ensure_ascii=False),
-        )
+        await luu_gio_ca(conn, identity.clinic_id, moi, identity.staff_id)
         if gio_moi is not None:
             await conn.execute(
                 """
