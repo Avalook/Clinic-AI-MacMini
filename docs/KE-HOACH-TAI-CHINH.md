@@ -1,0 +1,340 @@
+# KẾ HOẠCH — Khối tài chính ở tầng code (bản tổng thể, 21/12/2026)
+
+Mức 3 (tiền, migration, đổi màn). Tuyền duyệt 21/12 ("ok giờ code thôi") — chặng 0 đã viết.
+Nguồn: lý thuyết anh Quang (nguyenlytaichinh), concept 0.1 (`01_Concept_Tai_chinh_Avalix.md`),
+Excel "Thống kê cuối ngày" của khách, các câu Tuyền chốt 17/12, và code `main` @4e2f4efc
+(ba bản đồ đọc code 21/12: bảng, đường ghi, đường đọc — mỗi khẳng định ở đây có tệp:dòng).
+
+---
+
+## 0. Một trang để hiểu cả khối
+
+Tài chính trả lời **ba câu hỏi khác nhau**, mỗi câu một sổ:
+
+| Nhánh | Câu hỏi | Sổ (sự việc, chỉ thêm dòng) | Hôm nay |
+|---|---|---|---|
+| **Dòng tiền** | Tiền thật vào, ra bao nhiêu, bằng gì, ở quầy nào | `payment_cycle`, `payment_cycle_phan`, `payment_cycle_doi_hinh_thuc`, `payment_refund(_line)` | Có, nhưng 6 hàm đọc khác luật nhau |
+| **Doanh thu** | Phòng khám tạo ra bao nhiêu giá trị | `so_doanh_thu` (MỚI) | Không có — đang lấy tiền thu làm doanh thu |
+| **Nghĩa vụ** | Ai còn nợ ai: ví khách, tiền nhận trước, chờ hoàn, khách nợ | `so_nghia_vu` (MỚI) | Nửa vời: sổ nợ hai chiều + tiền thừa + giữ lại, 4 chỗ tính |
+
+Ba nhánh **buộc vào nhau bằng một phương trình**, đúng cho mọi ngày, mọi khách:
+
+```
+Thực thu ròng  =  Doanh thu thuần  −  Nợ đã xoá  +  Δ(ví + nhận trước + chờ hoàn)  −  Δ(khách nợ)
+```
+
+"Nợ đã xoá" bằng 0 cho tới khi quản lý xoá một khoản nợ (M14, mục 4.6).
+
+Kịch bản chị A (lý thuyết chương 4): thu 2.700k, hoàn 400k → thực thu 2.300k = doanh thu 1.800k
++ ví 500k. Phương trình này thành **bài test và bộ canh gác chạy mỗi ngày**: lệch = có đường ghi
+tiền nào đó đang sai. Đây là cách cả nhóm (và chị PM) kiểm được khối tiền mà không cần đọc code.
+
+Mọi màn có số tiền (báo cáo cuối ngày, danh sách hoá đơn, lịch sử quầy, xuất MISA, chốt ca, trang
+chủ) chỉ gọi **một lớp đọc** `services/tai_chinh/doc/` — mỗi câu hỏi đúng một hàm (luật 1).
+
+```
+ Sự việc (đã có)                          Sổ                       Lớp đọc (một hàm/câu)     Màn
+ service.completed / undone  ─┐
+ payment.*_collected / undone ─┼─► consumer so_doanh_thu ─► doanh_thu()  ─┐
+ payment.refunded            ─┤                                           ├─► can()  ─► Báo cáo, Hoá đơn,
+ service_order.cancelled ... ─┼─► consumer so_nghia_vu  ─► nghia_vu()  ─┤            Quầy, MISA, Chốt ca,
+ khách trả thuốc (MỚI sự kiện)┘                                           │            canh gác hằng ngày
+ payment_cycle / refund  ──────────────────────────────► dong_tien()  ─┘
+```
+
+---
+
+## 1. Đã chốt — không đổi nếu Tuyền chưa nói lại
+
+| # | Câu | Chốt | Ngày |
+|---|---|---|---|
+| T1 | Doanh thu thuốc | Ghi **lúc thu** (thu = giao từ 16/11, `tu_giao_khi_thu.py`) | 17/12 |
+| T2 | Liệu trình | Trả trước = **nhận trước**, không phải doanh thu; doanh thu **theo buổi làm xong**, đơn giá chốt lúc tạo | 17/12, 08/10 |
+| T6 | Ví | **Làm ví** theo lý thuyết 3.3, 4.5 (sổ nội bộ, không phải ví điện tử) | 17/12 |
+| T8 | Hoá đơn điện tử | Ngoài phạm vi; chỉ chừa chỗ nối | 17/12 |
+| — | Doanh thu dịch vụ | Theo **dịch vụ đã làm xong**, giá sau giảm (R-20) | SKB, 17/12 |
+| — | Thu hộ đối tác | **Không** là doanh thu phòng khám; sổ riêng giữ nguyên | 05/11 |
+| — | Mọi thao tác nhân viên | Hoàn tác được, có lý do, có sự kiện (luật 01/10) | 01/10 |
+| — | `tien_hoan_thuoc` | Là khoản phòng khám **nợ khách**, chưa phải tiền đã chi | 03/12 |
+| M2 | Làm trước – thu sau mà có giảm giá | Ngày làm xong ghi **giá niêm yết**; giảm giá là dòng **giảm trừ ngày thu**, ngày cũ không đổi số. Khớp Thông tư 99/2025 (TK 521: giảm giá phát sinh sau → ghi giảm doanh thu kỳ phát sinh) | 21/12 |
+| M14 | Ai xử lý ví để lâu và nợ quá hạn | **Quản lý** làm. Quản lý **tự đặt số ngày** thì nợ hiện trong danh sách cần nhắc. Quản lý được **hoàn tiền ví** và **xoá nợ** bất cứ lúc nào, không chờ đủ ngày. Lý do: vận hành còn sai nhiều, cần sửa tay được ngay. Chi tiết mục 4.6 | 21/12 |
+| M9 | Gom lên prod | **Lên một lần cả khối** (mọi chặng qua staging cùng một đợt, deploy prod một lần). Đánh đổi đã biết: lỗi thì gỡ nhiều thứ cùng lúc. Tài liệu anh Quang không nói cách đưa lên, chỉ nói thứ tự giai đoạn (nguyên lý ch.11) | 21/12 |
+
+## 2. Câu còn mở — đang theo MẶC ĐỊNH (Tuyền đổi được, không chặn code chặng 0–2)
+
+| # | Câu | Mặc định đang theo | Chặn chặng |
+|---|---|---|---|
+| M1 (T3) | Phí khám ghi doanh thu lúc nào | Phiên khám **đầu tiên** của lượt hoàn tất (`consultation.completed`); không còn phiên hoàn tất nào (`consultation.reopened`) → đảo. Phiên khép bằng bàn giao không tính | 2 |
+| M2 (Q13) | Làm trước – thu sau: giảm giá ghi ngày nào | Ngày làm xong ghi **giá niêm yết**; giảm giá là dòng giảm trừ **ngày thu** | 2 |
+| M3 | Vật tư bán ở quầy ghi doanh thu lúc nào | Như thuốc: **lúc thu** (hàng giao ngay) | 2 |
+| M4 | Sổ mới tính từ đâu | Từ ngày bật; mỗi khách một dòng **số dư đầu kỳ** (như sổ nợ đã làm). Ngày trước mốc: báo cáo ghi rõ "cách tính cũ" | 2, 3 |
+| M5 (T5) | Giảm giá có điều kiện bị thu hồi khi huỷ một dịch vụ | **Không thu hồi** (giữ như hôm nay) | — |
+| M6 (K2, A1) | Đã thu phí khám mặc định rồi BS tick dịch vụ khám | **Tick thay**: phần đã thu cấn sang dịch vụ khám mới, khách chỉ trả chênh | 3 |
+| M7 (Q3) | Hoàn tác lần thu được tới khi nào | **Trong ca chưa chốt**; qua ca thì đi đường hoàn/điều chỉnh, bắt lý do. Đổi luật 01/10 nên Tuyền chốt riêng | 5 |
+| M8 | Trả bằng ví ở quầy | Một **hình thức thu mới `VI`** của lần thu (không phải tiền thật, dòng tiền bỏ qua) | 3 |
+
+---
+
+## 3. Hiện trạng theo lớp — chỗ gãy thật (tóm từ ba bản đồ)
+
+### 3.1 Bảng
+
+- Sự thật tiền: `payment_cycle` (một lần thu một dòng, trạng thái do trigger ép, cấm xoá —
+  bản trigger cuối `20261031120000_tai_khoan_nhan.sql:114-162`) + `payment_bill_line` (ảnh chụp
+  dòng lúc thu, chỉ thêm, `20260919000001:85`) + `payment_refund(_line)` (luỹ kế hoàn ≤ đã thu,
+  `20261013100000:166-222`). **Nền này tốt, giữ.**
+- `payment` là hình chiếu bị UPSERT đè (`payment_service.py:2169-2192`) — vẫn còn hai chỗ đọc
+  (`cashier_board_service.py:435-444`, `xem_luot_service.py:724-753`).
+- Không có bảng hoá đơn lưu sẵn: hoá đơn là hàm tính lại (`bill_service.py:1244`). Chỉ định
+  (`service_order`) **không có cột tiền**.
+- Ghi đè còn sống: `payment_cycle.tai_khoan_nhan_id` (`tai_khoan_nhan_service.py:441`,
+  `doi_hinh_thuc_service.py:357`), `cong_no.so_tien` khi ghi lần hai (`cong_no_service.py:445`),
+  thuế suất (`thue_suat_service.py:150-155`), `luot_vat_tu.don_gia` (`vat_tu_service.py:442`).
+- Bảng tiền không trigger chặn: `tien_thua_giu_lai`, `vat_tu_ban`, `hoa_don_cong_ty` (còn
+  ON DELETE CASCADE từ `payment_cycle`, `20261014156000:67`).
+- Thiếu khoá ngoại: `payment_bill_line.visit_id`, `.source_id` (text đa hình),
+  `tien_hoan_thuoc.payment_bill_line_id`, `vat_tu_ban.payment_cycle_id`.
+
+### 3.2 Đường ghi
+
+- Thu dịch vụ và thu thuốc chung một cửa `POST /payments` nhưng hai cơ chế chống bấm trùng và
+  hai khối INSERT gần giống nhau (`payment_service.py:624` và `:957`).
+- Giảm giá chỉ có lúc thu, cấp phiếu, chia xuống dòng (`bill_service.py:1292,1329`); công thức
+  xem trước chép ở `thu-ngan/GiamGia.tsx:68`.
+- Sự việc tiền **không phát sự kiện** nên không bên nào nghe được: phiếu hoàn chờ (chỉ
+  `event_log`), giữ lại tiền thừa (không gì cả), khách trả thuốc (chỉ `event_log`).
+- `tien_hoan_thuoc` không vào báo cáo, sổ nợ, chốt ca nào — tiền trả khách theo đường phiếu kho
+  không trừ vào ca nào (khớp ghi chú nghi thiếu 740k ngày 08/12).
+- Hoàn tác "làm xong" đưa `completed_at` về trống (`hoan_tac_service.py:1068-1070`) → không
+  dùng cột này làm mốc doanh thu được; phải dùng sự kiện.
+
+### 3.3 Đường đọc
+
+| Câu hỏi | Số hàm đang trả lời | Lệch chính |
+|---|---|---|
+| Hôm nay thu bao nhiêu | 5–6 | Huỷ tính ngày huỷ hay ngày thu; hoàn theo `completed_at` hay `created_at` |
+| Đã hoàn | 4 | Như trên |
+| Khách còn nợ | 3 | CK chờ có tính không; `so_no` hay `cong_no` |
+| Phòng khám nợ khách / tiền thừa | 4 | "Giữ lại" có trừ không |
+| TM / CK | 4 | Đều đọc hình thức **mới nhất** → đổi hôm sau làm đổi số ngày cũ |
+| Doanh thu thuần | 2 công thức trong **cùng một response** | `tom_tat_tai_chinh_service.py:95` khác `:112` |
+| Theo bác sĩ / loại khám | 0 | Không có |
+
+Lỗi tính cụ thể đã thấy: lịch sử quầy trừ hai lần phiếu đã hoàn một phần rồi huỷ
+(`quay_thu_service.py:619-620` + `:642-643`); khối "Việc tiền còn chờ" cộng CK chờ hai lần
+(`bao_cao_viec_tien_service.py:146-152`); cờ `tai_chinh_day_du` chỉ ép ở XLSX, JSON vẫn trả
+(`reports.py:187-192` vs `:341`).
+
+---
+
+## 4. Đích ở tầng code
+
+### 4.1 Module mới `src/clinicai/services/tai_chinh/` (mỗi tệp ≤ 400 dòng, hàm ≤ 60)
+
+| Tệp | Việc | Loại |
+|---|---|---|
+| `gia_tri.py` | Giá trị ghi nhận của **một nguồn** (chỉ định, phí khám, thuốc, vật tư, buổi liệu trình) tại thời điểm hiện tại | hàm thuần + SQL |
+| `nghia_vu.py` | Bốn số dư của **một khách**: ví, nhận trước, chờ hoàn, khách nợ — tính từ sự việc | hàm |
+| `so_doanh_thu.py` | Ghi chênh lệch giá trị nguồn vào sổ (một chỗ ghi) | ghi |
+| `so_nghia_vu.py` | Ghi chênh lệch bốn số dư vào sổ (một chỗ ghi) | ghi |
+| `doc/dong_tien.py` | Thu, huỷ, hoàn, thực thu, TM/CK, theo tài khoản, quầy, người — **theo ngày xảy ra của từng việc** | đọc |
+| `doc/doanh_thu.py` | Doanh thu gộp, giảm trừ, thuần; theo dịch vụ, loại khám, nhóm | đọc |
+| `doc/nghia_vu.py` | Đầu kỳ, phát sinh, cuối kỳ của bốn số dư | đọc |
+| `doc/can.py` | Phương trình cân cho một khoảng ngày, một khách, một cơ sở | đọc |
+| `events/consumers/so_doanh_thu.py`, `so_nghia_vu.py` | Nghe sự kiện, gọi hai chỗ ghi trên | consumer |
+
+Khuôn ghi **dùng lại đúng kiểu sổ nợ đang chạy** (`so_no_service.ghi_chenh_lech`,
+`consumers/so_no.py`): đọc giá trị HIỆN TẠI bằng hàm, so với dòng cuối trong sổ, khác thì thêm
+một dòng chênh; Postgres ép số dư sau = trước + chênh; một sự kiện ghi một lần. Sự kiện tới trễ,
+tới hai lần vẫn ra một kết quả; ngày cũ không bao giờ bị sửa.
+
+### 4.2 Bảng mới (migration — phác, người code chỉnh tên cột được, không đổi ý)
+
+**`so_doanh_thu`** — mỗi dòng là một lần giá trị ghi nhận của một nguồn thay đổi.
+
+| Cột | Kiểu | Việc |
+|---|---|---|
+| `clinic_id`, `clinic_patient_id`, `visit_id` | uuid, có khoá ngoại | khách, lượt |
+| `service_order_id` / `payment_bill_line_id` / `lieu_trinh_buoi_id` | uuid null, khoá ngoại, CHECK đúng một cột có giá trị | nguồn |
+| `nhom` | text CHECK (KHAM, DICH_VU, THUOC, VAT_TU, LIEU_TRINH) | để báo cáo theo nhóm |
+| `loai` | text CHECK (GHI_NHAN, DAO, GIAM_TRU, DIEU_CHINH) | vì sao đổi |
+| `gia_goc`, `giam`, `so_tien` | numeric(12,0); `so_tien` có dấu | phần chênh |
+| `so_du_nguon` | numeric(12,0) ≥ 0 | giá trị hiện tại của nguồn sau dòng này (trigger ép = trước + `so_tien`) |
+| `luc` | timestamptz | giờ sự việc (giờ của sự kiện), dùng để chia ngày |
+| `su_kien_id`, `su_kien_ten`, `boi` | | truy về sự kiện gốc; UNIQUE (su_kien_id, nguồn) |
+| `ghi_luc` | timestamptz default now() | giờ ghi |
+
+Chỉ thêm (trigger cấm UPDATE/DELETE/TRUNCATE). Index (clinic_id, luc).
+
+**`so_nghia_vu`** — mỗi dòng là một lần số dư của một khách thay đổi.
+
+Cột: `clinic_id`, `clinic_patient_id`, `visit_id` (lượt gây ra, có thể null), `loai` (THU, HUY_PHIEU,
+HOAN, BO_DICH_VU, LAM_XONG, TRA_THUOC, DUNG_VI, HOAN_VI, XOA_NO, KHOI_PHUC_NO, DAU_KY, DOI_CHIEU), bốn cặp
+`chenh_*`/`so_du_*` cho `vi`, `nhan_truoc`, `cho_hoan`, `khach_no` (trigger ép từng cặp, `so_du_vi`
+và `so_du_cho_hoan` ≥ 0), `luc`, `su_kien_id`, `ghi_luc`. Chỉ thêm. Index (clinic_id,
+clinic_patient_id, luc).
+
+**Cột / bảng nhỏ (Loại 2, 3 — phải ghi thật):**
+
+| Thêm | Vì sao | Ghi lúc |
+|---|---|---|
+| `payment_cycle.quay_thu_id` + `quay_nguon` (THU_NGAN_CHON, THEO_LICH_TRUC); `payment_refund.quay_chi_id` + nguồn | Quầy đang đoán lại mỗi lần xem (`cashier_scope_service.py:23-26`) | lúc tạo phiếu |
+| `gio_ca_hieu_luc` (giờ ca theo ngày bắt đầu) | Đổi giờ ca làm đổi ca của phiếu cũ | khi quản lý lưu giờ ca |
+| `payment_cycle_doi_hinh_thuc.tai_khoan_cu/moi`; bỏ nhánh trigger cho UPDATE `tai_khoan_nhan_id` | Đổi tài khoản đang ghi đè | khi đổi |
+| `payment_cycle.method` thêm `VI` (M8) | Trả bằng số dư ví | khi thu bằng ví |
+
+### 4.3 Sự kiện
+
+| Sự kiện | Mới / có | Ai nghe thêm |
+|---|---|---|
+| `service.completed`, `service.completion_undone`, `service.not_performed`, `service_order.cancelled/restored/carried_over` | có | so_doanh_thu, so_nghia_vu |
+| `payment.service_collected`, `payment.medicine_collected`, `payment.collection_undone`, `payment.refunded` | có | so_doanh_thu, so_nghia_vu |
+| `consultation.completed`, `consultation.reopened` (M1) | có | so_doanh_thu |
+| `visit.exam_service_changed`, `visit.supply_changed` | có | so_nghia_vu |
+| `payment.refund_requested` (phiếu hoàn chờ được lập) | **mới** | so_nghia_vu (chờ hoàn), so_no |
+| `medicine.returned_by_customer` (khách trả thuốc, thay `event_log` `pharmacy.khach_tra_thuoc`) | **mới** | so_doanh_thu (giảm trừ), so_nghia_vu (ví) |
+| `lieu_trinh.prepay_set` | có, đang **không ai nghe** | so_nghia_vu (nhận trước) |
+
+Bên phát không sửa (luật backend: thêm bên nghe ở catalogue là đủ), trừ hai sự kiện mới.
+
+### 4.4 Luật giá trị ghi nhận (`gia_tri.py`) — trái tim của doanh thu
+
+| Nguồn | Có giá trị khi | Bằng |
+|---|---|---|
+| Chỉ định (gồm phụ thu kèm) | Đã làm xong và chưa bị hoàn tác | Đã thu: Σ `line_total` các dòng còn hiệu lực − phần đã hoàn. Chưa thu: giá niêm yết của dòng trong hoá đơn tính lại |
+| Phí khám (M1) | Lượt có phiên khám hoàn tất | Như trên, theo dòng `exam` |
+| Thuốc, vật tư (T1, M3) | Đã thu | Σ `line_total` − hoàn − khách trả thuốc (`tien_hoan_thuoc`) |
+| Buổi liệu trình (T2) | Buổi làm xong | Đơn giá chốt của liệu trình |
+| Dòng `EXTERNAL_PARTNER` | Không bao giờ | 0 |
+
+Hệ quả (đều tự ra từ khuôn "ghi chênh lệch"): giảm giá lúc thu cho dịch vụ đã làm → dòng
+GIAM_TRU ngày thu; hoàn tác lần thu của dịch vụ đã làm → giá trị quay về niêm yết (khách nợ
+tăng); hoàn tác làm xong → dòng DAO ngày hoàn tác, ngày cũ giữ nguyên.
+
+### 4.5 Luật bốn số dư (`nghia_vu.py`)
+
+| Số dư | Bằng (tính từ sự việc) |
+|---|---|
+| Ví khả dụng | Tiền của dòng đã thu mà **dịch vụ bị bỏ / không làm / thuốc trả lại** (hàm `dong_tien_thua` đang có, mở ra mọi lượt của khách) − đã chuyển chờ hoàn − đã chi hoàn từ khoản ấy − đã dùng bằng hình thức `VI` |
+| Nhận trước | Tiền đã cấn vào dòng mà dịch vụ **chưa làm** (gồm trả trước liệu trình còn buổi) |
+| Chờ hoàn | Phiếu hoàn PENDING |
+| Khách nợ | Giá trị đã ghi nhận − phần đã cấn trừ vào nó |
+
+"Giữ lại tiền thừa" không còn là một bảng: tiền **nằm sẵn trong ví**. Chiều PHAI_TRA của sổ nợ
+= ví + nhận trước + chờ hoàn của lượt đã về → đường cũ phải chết (mục 5).
+
+### 4.6 Quản lý xử lý ví và nợ (M14, Tuyền chốt 21/12)
+
+| Việc | Ai | Khi nào | Ghi gì |
+|---|---|---|---|
+| Đặt số ngày nhắc nợ | Quản lý | Lúc nào cũng đổi được | Một cài đặt theo phòng khám, ví dụ mặc định 30 ngày. Ghi ai đổi, lúc nào, số cũ, số mới |
+| Danh sách "nợ cần nhắc" | Quản lý xem | Mỗi lần mở | Khách có nợ cũ hơn số ngày đã đặt, chia nhóm theo tuổi nợ (0–7, 8–30, 31–60, trên 60). **Tính ra từ sổ**, không lưu cờ "quá hạn" |
+| Hoàn tiền ví | Quản lý | Bất cứ lúc nào | Chuyển ví → chờ hoàn (loại `HOAN_VI`), rồi chi như phiếu hoàn đang có. Bắt lý do |
+| Xoá nợ | Quản lý | Bất cứ lúc nào | Dòng `XOA_NO` trong `so_nghia_vu`: khách nợ giảm, **doanh thu không đổi**. Bắt lý do. Có lệnh bù "khôi phục nợ" (luật 01/10: hoàn tác được) |
+
+- "Nhắc" ở đây nghĩa là **hiện trong danh sách cho quản lý gọi tay**. Máy **không** tự gửi Zalo hay SMS:
+  đó là gửi dữ liệu khách ra ngoài, phải hỏi riêng.
+- Phương trình cân thêm một số hạng. Nợ bị xoá làm khách nợ giảm mà không có tiền vào:
+  `Thực thu ròng = Doanh thu thuần − Nợ đã xoá + Δ(ví + nhận trước + chờ hoàn) − Δ(khách nợ)`.
+  Báo cáo tháng hiện "Nợ đã xoá" thành dòng riêng. Đây là chi phí nợ không thu được, không phải
+  giảm doanh thu. Cách hạch toán cần chị Hoài xác nhận.
+- Hai sự kiện mới: `debt.written_off`, `debt.write_off_undone`. Thêm `wallet.refund_requested`,
+  hoặc dùng lại `payment.refund_requested` có nguồn là ví. Người code chọn, ghi lý do trong PR.
+- Quyền: chỉ vai quản lý. Cắt quyền **ở máy chủ**, trả cờ `co_the_xoa_no` cho màn.
+
+### 4.7 Lớp đọc và cửa API
+
+- Một cửa mới chỉ đọc `GET /api/v1/tai-chinh/tong-hop?tu&den&co_so&ca` trả ba khối + khối
+  `can` (lệch = 0 hay không, lệch ở khách nào). `response_model` Pydantic, cắt khối theo quyền
+  **ở máy chủ**.
+- Các cửa đang có giữ đường dẫn, đổi ruột sang lớp đọc mới: `/reports/cuoi-ngay`, `/hoa-don`,
+  `/cashier/lich-su`, `/hoa-don/xuat…`, chốt ca. Màn không đổi bố cục ở chặng 1–2.
+
+---
+
+## 5. Đường cũ phải chết (luật 2) — mỗi dòng có test đếm "chỉ được giảm"
+
+| Đường cũ | Xử lý | Chặng |
+|---|---|---|
+| 6 hàm "thu trong ngày" (`gom_bao_cao`, `tong_lich_su`/`gom_theo_khach`, tổng tự cộng ở `GiaoDich.tsx:152`, `_period`, `dung_hoa_don`, `tom_tat_tai_chinh`) | gọi `doc/dong_tien` | 1 |
+| Đọc bảng `payment` (`cashier_board_service.py:435`, `xem_luot_service.py:724`) | đọc `payment_cycle`; sau đó ngừng ghi `payment` | 1, 6 |
+| Hai "doanh thu thuần" (`tom_tat_tai_chinh_service.py:95,112`) | `doc/doanh_thu`; xoá cả hai | 2 |
+| 4 hàm "phòng khám nợ khách" + `tien_thua_giu_lai` + `so_no` chiều PHAI_TRA | `nghia_vu()`; bảng giữ lại thành chỉ đọc lịch sử | 3 |
+| 3 hàm "khách còn nợ" | `nghia_vu().khach_no` | 4 |
+| `event_log` làm sự thật tiền (`chot_0d.py:29`, hoàn chờ, khách trả thuốc) | sự kiện bus | 3 |
+| Công thức giảm giá ở `GiamGia.tsx:68` | máy chủ trả số xem trước | 1 |
+| `ket_tien_mat_ca`, nhãn `audit_labels.py:413,502` | xoá (đã tắt từ 03/12) | 6 |
+
+---
+
+## 6. Thứ tự làm — một kế hoạch, sáu chặng theo phụ thuộc
+
+Mỗi chặng một PR (luật ≤ 400 dòng ngoài test/migration), nhưng **cả khối đi theo một bảng
+kiểm này** và nghiệm thu chung bằng phương trình cân.
+
+| Chặng | Làm | Migration | Đổi màn (cổng 3) | Xong khi |
+|---|---|---|---|---|
+| **0 Nền** | Module rỗng + 9 kịch bản mục 7 viết thành test (đỏ có chủ đích ở chỗ chưa làm); đếm prod chỉ đọc: dịch vụ làm xong chưa thu, khách có tiền thừa, `tien_hoan_thuoc` chưa chi | không | không | test chạy, số đo có |
+| **1 Dòng tiền một luật** | `doc/dong_tien` theo ngày xảy ra của từng việc (huỷ theo `closed_at`, hoàn theo `completed_at`, đổi hình thức tính ngày đổi); quầy/ca đóng dấu; `gio_ca_hieu_luc`; tài khoản vào sổ đổi; sửa 3 lỗi tính ở mục 3.3; cắt quyền ở máy chủ | có (cột, bảng nhỏ) | không (số có thể đổi ở chỗ đang sai — kèm bảng đối chiếu cũ/mới) | 6 hàm còn 1; mở lại ngày cũ không đổi số |
+| **2 Sổ doanh thu** | `so_doanh_thu` + `gia_tri.py` + consumer + `doc/doanh_thu`; chạy **song song** với số cũ 7 ngày trên staging/prod, hiện ở cửa mới | có | không | test KB1–KB9 phần doanh thu xanh; chênh với số cũ giải thích được từng dòng |
+| **3 Ví và nghĩa vụ** | `so_nghia_vu` + `nghia_vu.py` + consumer; hai sự kiện mới; hình thức `VI`; "giữ lại" = vào ví; quản lý hoàn ví, xoá nợ, khôi phục nợ (4.6) | có | **có**: hộp check-out ("Giữ trong ví"), quầy hiện số dư ví, nút trả bằng ví | phương trình cân = 0 trên dữ liệu thử; PHAI_TRA chết |
+| **4 Một báo cáo** | Báo cáo cuối ngày, hoá đơn, chốt ca đọc ba khối mới; khối "Khách nợ cuối ngày" (H6); danh sách "nợ cần nhắc" theo số ngày quản lý đặt, chia tuổi nợ (4.6); canh gác phương trình cân mỗi đêm vào kho lỗi | không | **có**: nhãn và số "Doanh thu thuần" đổi nghĩa | chủ phòng khám đọc được KB chị A trên màn |
+| **5 Quầy sửa được việc đi cùng tiền** | Q1 "Khách không làm dịch vụ này" một lệnh (việc + tiền); M7 hạn hoàn tác; Q4 dịch vụ đã về còn chờ | không | **có** | 331/1.077 loại lượt "về rồi còn chờ" có lối xử lý |
+| **6 Dọn** | Ngừng ghi `payment`; khoá ngoại thiếu; `don_khach_thu` khai đủ bảng tiền mới; bỏ `ket_tien_mat_ca` | có | không | test đếm về 0 |
+
+Chặng 0–2 không đổi màn nhân viên → làm ngay khi duyệt. Chặng 3–5 cần Tuyền xem bản mẫu màn
+trước (cổng 3).
+
+**Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
+dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
+
+---
+
+## 7. Chín kịch bản = chín bài test (tên test ghi trong PR)
+
+| # | Diễn biến | Đúng phải ra |
+|---|---|---|
+| KB1 | Chị A: phiếu 3.000k, giảm 300k, CK 2.700k; khám, siêu âm xong; OGTT huỷ; hoàn 400k | DT 1.800k · thực thu 2.300k · ví 500k · nợ 0 · cân |
+| KB2 | Hôm nay CK 1.080k cho siêu âm mai | Hôm nay DT 0, nhận trước 1.080k; mai DT 1.080k, không tiền vào |
+| KB3 | Làm xong 2.000k, khách trả 1.500k | DT 2.000k · tiền 1.500k · nợ 500k |
+| KB4 | Hôm sau trả nợ 500k | DT 0 · tiền 500k · nợ −500k |
+| KB5 | Chuyển 400k sang chờ hoàn hôm nay, mai chi | Hôm nay tiền ra 0, chờ hoàn 400k; mai tiền ra 400k, ví không trừ lần hai |
+| KB6 | Siêu âm xong hôm qua, hôm nay khách trả lại, tiền giữ trong ví | Hôm qua giữ nguyên; hôm nay giảm trừ 1.080k, ví +1.080k |
+| KB7 | Hoàn tác "làm xong" hôm sau | Dòng đảo ngày hoàn tác; ngày làm xong không đổi |
+| KB8 | Thu thuốc 500k, hôm sau khách trả 200k qua phiếu kho | DT thuốc 500k; hôm sau giảm trừ 200k, ví +200k; khi chi thì tiền ra 200k |
+| KB9 | Liệu trình 5 buổi × 600k trả trước; làm 2 buổi; dừng | Ngày trả: DT 0, nhận trước 3.000k; mỗi buổi DT 600k; dừng: 1.800k về ví hoặc hoàn |
+
+Mỗi test kiểm thêm: mở lại ngày cũ số không đổi; phương trình cân = 0.
+
+**Chặng 0 đã viết** (`src/tests/services/test_tai_chinh_kb_*_db.py`, khung `src/tests/tai_chinh_kb.py`):
+mỗi KB chạy ba lần, một lần một lớp đọc (`tai_chinh/doc/`), `xfail(strict=True)` tới khi chặng của
+lớp ấy xong. Việc mang sang:
+- KB1 chưa có bước "hoàn 400k từ ví" (hôm nay chỉ hoàn được theo dòng, không theo số tiền) → thêm
+  khi chặng 3 có lệnh hoàn ví; lúc đó kỳ vọng ví 500k, thực thu 2.300k.
+- KB9 làm buổi bằng SQL đặt trạng thái (khuôn bộ test liệu trình, không phát `service.completed`)
+  → chặng 2 đổi sang lệnh làm xong thật trước khi gỡ `xfail`.
+- Chưa có KB cho phí khám (M1) — các KB để phí khám 0đ → thêm ở chặng 2.
+- KB3 và KB4 gộp một test (`test_kb3_kb4_tra_thieu_roi_hom_sau_tra_no`), dựng là "thu 1.500k rồi
+  BS thêm dịch vụ 500k, ghi nợ" — vì hôm nay không thu thiếu theo số tiền được. Số cuối ngày khớp
+  mục 7; chặng 1 có thu một phần thì tách lại đúng chữ "làm xong 2.000k, khách trả 1.500k".
+- Khung kiểm bắt `NotImplementedError` cả ở bước chạy bên nhận lẫn bước đọc — khi chặng 2/3 thêm
+  bên nhận, chỉ bọc lời gọi hàm đọc để lỗi ở bên nhận không bị coi là "chưa làm".
+
+## 8. Không được làm
+
+- Không sửa dòng sổ cũ, không xoá; sai thì dòng đảo.
+- Không thêm hàm thứ hai cho một câu hỏi tiền "cho màn này".
+- Không lấy `completed_at`, `exam_completed_at` làm mốc doanh thu (bị đưa về trống, không có sự
+  kiện đảo).
+- Không thêm hàm vào tệp đã quá trần (`payment_service.py` 2.503 dòng, `quay_thu_service.py`
+  1.686, `bao_cao_cuoi_ngay_service.py` 1.503, `bill_service.py` 1.351, `hoan_tac_service.py`
+  1.319): viết ở `tai_chinh/`, tệp cũ chỉ thêm một dòng gọi.
+- Không đổi màn nhân viên đang dùng khi Tuyền chưa xem bản mẫu.
+- Không đưa tên, SĐT khách thật vào test.
+
+## 9. Vì sao bản này khác concept cũ (rút kinh nghiệm "khó đọc")
+
+Concept 17/12 đúng nội dung nhưng trộn lý thuyết, số dòng code và câu hỏi trên một trang 15
+mục với 6 bộ mã (NL, R, T, L, Q, S). Bản này: một trang đầu (mục 0) đủ hiểu cả khối; chỉ một
+bộ mã (KB cho kịch bản, M cho câu mở); lý thuyết chỉ còn ở dạng kịch bản có số; tầng code ở
+mục 4–6 cho người code.
