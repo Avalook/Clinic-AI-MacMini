@@ -19,15 +19,15 @@ from datetime import datetime
 import asyncpg
 import pytest
 
-from clinicai.events.catalogue import CONG_NO, SO_NO
+from clinicai.events.catalogue import CONG_NO, SO_DOANH_THU, SO_NO
 from clinicai.services.tai_chinh.doc.doanh_thu import doanh_thu_thuan
 from clinicai.services.tai_chinh.doc.dong_tien import thuc_thu_rong
 from clinicai.services.tai_chinh.doc.nghia_vu import SoDu, so_du
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
 
-# Bên nhận chạy trước mỗi lần đọc, như worker thật. Chặng 2, 3 thêm bên nhận
-# sổ doanh thu, sổ nghĩa vụ vào đây.
-BEN_NHAN: tuple[str, ...] = (CONG_NO, SO_NO)
+# Bên nhận chạy trước mỗi lần đọc, như worker thật. Chặng 3 thêm bên nhận sổ
+# nghĩa vụ vào đây.
+BEN_NHAN: tuple[str, ...] = (CONG_NO, SO_NO, SO_DOANH_THU)
 
 
 def _chua_lam(chang: int) -> pytest.MarkDecorator:
@@ -40,7 +40,7 @@ THEO_LOP = pytest.mark.parametrize(
     "lop",
     [
         pytest.param("dong_tien"),
-        pytest.param("doanh_thu", marks=_chua_lam(2)),
+        pytest.param("doanh_thu"),
         pytest.param("nghia_vu", marks=_chua_lam(3)),
     ],
 )

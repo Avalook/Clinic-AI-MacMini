@@ -29,6 +29,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from clinicai.modules_don_thuoc_quoc_gia import khai_module_don_thuoc_quoc_gia
+from clinicai.modules_tai_chinh import khai_module_so_doanh_thu
 from clinicai.modules_van_hanh import khai_module_van_hanh
 
 
@@ -886,16 +887,14 @@ MODULE: dict[str, Module] = {
                 "medicine.counter_changed",
                 "pharmacy.expiry_checked",
                 "pharmacy.stocktake_mismatch",
-                "drug_unit.base_renamed",
-                "drug_unit.base_rename_undone",
+                *("drug_unit.base_renamed", "drug_unit.base_rename_undone"),
+                # Khách trả thuốc ở Kho → Nhập thuốc (tài chính chặng 2).
+                *("medicine.returned_by_customer", "medicine.customer_return_undone"),
             ],
             bang=["prescription_allocation", "inventory_txn", "drug_catalog_da_xoa"],
             quyen=[
-                "pharmacy.dispense",
-                "pharmacy.view",
-                "price.medicine.manage",
-                "pharmacy.kho.manage",
-                "pharmacy.quay.manage",
+                *("pharmacy.dispense", "pharmacy.view", "price.medicine.manage"),
+                *("pharmacy.kho.manage", "pharmacy.quay.manage"),
             ],
         ),
         # 21 lego (Tuyền 25/09/2026): hai module chỉ-đọc cho lego Báo cáo /
@@ -987,6 +986,7 @@ MODULE: dict[str, Module] = {
         ),
         khai_module_don_thuoc_quoc_gia(),
         khai_module_van_hanh(),
+        khai_module_so_doanh_thu(),
         Module(
             ma="ke_toan",
             ten="Kế toán — xem tài chính đầy đủ, hoá đơn, theo hàng hoá",

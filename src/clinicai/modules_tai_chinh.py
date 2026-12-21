@@ -1,0 +1,60 @@
+"""Bản khai module "Sổ doanh thu" (kế hoạch tài chính chặng 2, 21/12/2026).
+
+Tách khỏi `modules.py` vì tệp ấy đã quá trần kích thước (chỉ được giảm); `modules.py`
+chỉ giữ một dòng gọi. Mẫu: `modules_van_hanh.py`. Chặng 3 thêm sổ nghĩa vụ vào đây.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from clinicai.modules import Module
+
+
+def khai_module_so_doanh_thu() -> Module:
+    """Một chỗ ghi doanh thu: giá trị ghi nhận của từng nguồn đổi → dòng chênh.
+
+    Chỉ ĐỌC luật của các khối khác (làm xong, khám xong, tiền thu, hoàn, khách trả
+    thuốc); không có lệnh của riêng mình."""
+    from clinicai.modules import Module
+
+    return Module(
+        ma="so_doanh_thu",
+        ten="Sổ doanh thu (giá trị ghi nhận theo nguồn)",
+        nghe=[
+            # Làm xong / không làm / bỏ / khôi phục / mang sang chỉ định
+            "service.started",
+            "service.completed",
+            "service.not_performed",
+            "service.start_cancelled",
+            "service.completion_undone",
+            "service_order.cancelled",
+            "service_order.restored",
+            "service_order.carried_over",
+            # Phí khám (M1) — phiên khám hoàn tất / mở lại; dịch vụ khám đã chọn
+            "consultation.completed",
+            "consultation.reopened",
+            "visit.exam_service_changed",
+            "visit.supply_changed",
+            "visit.checked_out",
+            "visit.left_early",
+            "visit.reopened",
+            # Tiền: thu, huỷ, hoàn; thuốc giao / đính chính / khách trả
+            "payment.service_collected",
+            "payment.medicine_collected",
+            "payment.collection_undone",
+            "payment.refunded",
+            "medicine.dispensed",
+            "medicine.dispense_undone",
+            "prescription.saved",
+            "lieu_trinh.session_relinked",
+            "medicine.returned_by_customer",
+            "medicine.customer_return_undone",
+        ],
+        ben_nhan=["so_doanh_thu"],
+        bang=["so_doanh_thu", "so_doanh_thu_moc"],
+    )
+
+
+__all__ = ["khai_module_so_doanh_thu"]

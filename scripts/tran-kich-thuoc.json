@@ -13,7 +13,7 @@
     "src/clinicai/api/v1/routers/payment.py": 629,
     "src/clinicai/api/v1/routers/pharmacy.py": 1502,
     "src/clinicai/api/v1/routers/work_items.py": 719,
-    "src/clinicai/events/catalogue.py": 2574,
+    "src/clinicai/events/catalogue.py": 2560,
     "src/clinicai/events/consumers/hanh_trinh.py": 410,
     "src/clinicai/main.py": 644,
     "src/clinicai/modules.py": 1021,

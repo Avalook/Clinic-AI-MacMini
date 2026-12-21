@@ -16,7 +16,7 @@ import asyncpg
 
 from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationError
 from clinicai.api.identity import StaffIdentity
-from clinicai.services.khach_tra_thuoc.ghi import khoa_cac_luot
+from clinicai.services.khach_tra_thuoc.ghi import khoa_cac_luot, phat_tra_thuoc
 from clinicai.services.khach_tra_thuoc.luat import so_gon
 from clinicai.services.kho_thuoc_service import (
     _chuyen_cac_dong,
@@ -122,6 +122,15 @@ async def _hoan_tac_trong(
         aggregate_type="phieu_kho",
         aggregate_id=hoan_id,
         payload={"ma_phieu": ma, "hoan_tac_cua": goc["ma_phieu"], "ly_do": ly},
+    )
+    await phat_tra_thuoc(
+        conn,
+        identity,
+        hoan_tac=True,
+        phieu_id=hoan_id,
+        khach_id=str(goc["clinic_patient_id"]),
+        luot={str(d["visit_id"]) for d in dong},
+        tong=0,
     )
     return {
         "ok": True,

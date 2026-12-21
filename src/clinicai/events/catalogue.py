@@ -33,18 +33,20 @@ không xoá được.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import date
 
-from pydantic import BaseModel, ConfigDict
-
-
-class PayloadSuKien(BaseModel):
-    """Gốc chung: payload đóng kín, không cho trường lạ."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
+from clinicai.events.catalogue_tai_chinh import (
+    SO_DOANH_THU as SO_DOANH_THU,
+)
+from clinicai.events.catalogue_tai_chinh import (
+    SU_KIEN_TAI_CHINH,
+    them_ben_nhan_tai_chinh,
+)
+from clinicai.events.catalogue_tai_chinh import (
+    KhachTraThuoc as KhachTraThuoc,
+)
+from clinicai.events.khuon import PayloadSuKien as PayloadSuKien
+from clinicai.events.khuon import SuKien as SuKien
 
 # ── Bên nhận (consumer) ─────────────────────────────────────────────────────
 # Tên ở đây là khoá trong `event_delivery.consumer`. Đặt tên theo VIỆC nó làm,
@@ -86,25 +88,7 @@ LIEU_TRINH_SAP_HET = "lieu_trinh_sap_het"
 #: BÁN VẬT TƯ (31/10/2026): chỉ định bắt đầu làm, đổi phòng, bị bỏ, khôi phục →
 #: đồng bộ số trừ kho của đầu dò đi theo (`events/consumers/vat_tu_ban.py`).
 VAT_TU_BAN = "vat_tu_ban"
-
-
-@dataclass(frozen=True)
-class SuKien:
-    """Một mục trong danh mục."""
-
-    ten: str
-    version: int
-    aggregate_type: str
-    source_module: str
-    payload: type[PayloadSuKien]
-    nhan: str
-    # Sequence chứ không phải tuple: tuple một phần tử phải viết kèm dấu phẩy
-    # cuối, và bài kiểm cú pháp SQL quét mọi dòng Python sẽ báo nhầm.
-    consumers: Sequence[str] = ()
-    is_public: bool = True
-    # True khi sự kiện mang thông tin phải xử lý đúng thứ tự trong cùng một
-    # aggregate (ví dụ: xếp phòng rồi mới bắt đầu làm).
-    theo_thu_tu: bool = False
+# SO_DOANH_THU: `catalogue_tai_chinh.py`, gắn theo luật "nghe như SO_NO".
 
 
 # ── service_order ───────────────────────────────────────────────────────────
@@ -2543,8 +2527,10 @@ DANH_MUC: dict[str, SuKien] = {
             nhan="Đã huỷ ngoại lệ ca trực lâm sàng",
             is_public=False,
         ),
+        *SU_KIEN_TAI_CHINH,
     )
 }
+DANH_MUC = {s.ten: s for s in them_ben_nhan_tai_chinh(DANH_MUC.values(), SO_NO)}
 
 
 # ── Luật đặt tên ────────────────────────────────────────────────────────────

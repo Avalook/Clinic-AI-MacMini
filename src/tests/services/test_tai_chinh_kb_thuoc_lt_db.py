@@ -9,14 +9,19 @@ Khung kiểm: ``tests/tai_chinh_kb.py``. Số trong ``Ngay(...)`` là nghìn đ�
 
 from __future__ import annotations
 
+import uuid
+
 import asyncpg
 import pytest
 
+from clinicai.events.catalogue import DichVuDaXong
+from clinicai.events.emit import HE_THONG, emit_event
 from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.pharmacy_service import PharmacyService
 from tests.services.test_khach_tra_thuoc_db import _tra
 from tests.services.test_kho_quay_db import Co, _don, _nhap_kho, co  # noqa: F401
 from tests.services.test_lieu_trinh_db import (
+    LT,
     _khoa,
     chi_dinh,
     doc,
@@ -39,6 +44,26 @@ def _giao_tay(monkeypatch: pytest.MonkeyPatch) -> None:
     # Như bộ test khách trả thuốc: giao tay sau khi thu, không chặn vì kho.
     monkeypatch.setenv("CLINICAI_TU_GIAO_KHI_THU", "0")
     monkeypatch.setenv("CLINICAI_DRUG_PAYMENT_REQUIRES_INVENTORY", "0")
+
+
+async def _xong_buoi(ca: LT, visit: str, order: str) -> None:
+    await lam_xong(ca, order)
+    async with ca.pool.acquire() as conn:
+        await emit_event(
+            conn,
+            ten="service.completed",
+            clinic_id=CLINIC,
+            aggregate_id=order,
+            aggregate_version=1,
+            payload=DichVuDaXong(
+                visit_id=visit,
+                service_order_id=order,
+                attempt_id=str(uuid.uuid4()),
+                attempt_no=1,
+                execution_revision=1,
+            ),
+            boi=HE_THONG,
+        )
 
 
 @THEO_LOP
@@ -88,9 +113,10 @@ async def test_kb9_lieu_trinh_tra_truoc_lam_hai_buoi_roi_dung(
     """5 buổi x 600k trả trước; làm 2 buổi (mỗi buổi một ngày); dừng; hôm sau
     hoàn 3 buổi còn lại.
 
-    Bước "làm xong buổi" dùng ``lam_xong`` của bộ test liệu trình — SQL đặt
-    trạng thái, KHÔNG phát ``service.completed``. Chặng 2 (sổ doanh thu nghe sự
-    kiện) phải đổi bước này sang lệnh làm xong thật trước khi gỡ ``xfail``."""
+    Bước "làm xong buổi": chỉ định của bộ test liệu trình chưa xếp phòng nên lệnh
+    làm xong thật không chạy được; ``_xong_buoi`` đặt trạng thái như ``lam_xong``
+    rồi phát đúng sự kiện ``service.completed`` mà lệnh thật phát — sổ doanh thu
+    nghe sự kiện, không đọc cột lúc ghi."""
     ca = await dung_ca(pool, gia=600_000)
     so = SoKB(ca.pool, lop, CLINIC, ca.khach)
     await so.mo()
@@ -98,7 +124,7 @@ async def test_kb9_lieu_trinh_tra_truoc_lam_hai_buoi_roi_dung(
     await so.het_ngay(Ngay(tien=3000, nt=3000))
     for con in (2400, 1800):
         v = await luot(ca, dieu_tri=True)
-        await lam_xong(ca, await chi_dinh(ca, v))
+        await _xong_buoi(ca, v, await chi_dinh(ca, v))
         await so.het_ngay(Ngay(dt=600, nt=con))
     hien = await doc(ca, lt["id"])
     kq = await ca.svc.dung(

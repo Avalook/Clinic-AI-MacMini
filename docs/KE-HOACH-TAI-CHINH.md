@@ -257,9 +257,9 @@ tăng); hoàn tác làm xong → dòng DAO ngày hoàn tác, ngày cũ giữ ngu
 | Đường cũ | Xử lý | Chặng |
 |---|---|---|
 | 5 hàm "thu trong ngày" (`gom_bao_cao`, `tong_lich_su`/`gom_theo_khach`, tổng tự cộng ở `GiaoDich.tsx:152`, `_period`, `tom_tat_tai_chinh`) | gọi `doc/dong_tien` (`su_viec_tien`, 1a) | 1 |
-| `dung_hoa_don` (xuất hoá đơn MISA) — dựng dòng hàng đã thu, là doanh thu chứ không phải dòng tiền (soát 1b, 21/12) | `doc/doanh_thu` | 2 |
+| `dung_hoa_don` (xuất hoá đơn MISA) — dựng dòng hàng đã thu, là doanh thu chứ không phải dòng tiền (soát 1b, 21/12) | `doc/doanh_thu` | 4 (dời từ 2: đổi số trên tệp xuất) |
 | Đọc bảng `payment` (`cashier_board_service.py:435`, `xem_luot_service.py:724`) | đọc `payment_cycle`; sau đó ngừng ghi `payment` | 1, 6 |
-| Hai "doanh thu thuần" (`tom_tat_tai_chinh_service.py:95,112`) | `doc/doanh_thu`; xoá cả hai | 2 |
+| Hai "doanh thu thuần" (`tom_tat_tai_chinh_service.py:95,112`) + "doanh thu thuần" theo hàng hoá (`bao_cao_cuoi_ngay_service.py:458,470`, màn `BangHangHoa.tsx` — sót ở bản đồ, tìm ra 21/12) | `doc/doanh_thu`; xoá cả ba | 4 (dời từ 2: đổi số trên màn = cổng 3) |
 | 4 hàm "phòng khám nợ khách" + `tien_thua_giu_lai` + `so_no` chiều PHAI_TRA | `nghia_vu()`; bảng giữ lại thành chỉ đọc lịch sử | 3 |
 | 3 hàm "khách còn nợ" | `nghia_vu().khach_no` | 4 |
 | `event_log` làm sự thật tiền (`chot_0d.py:29`, hoàn chờ, khách trả thuốc) | sự kiện bus | 3 |
@@ -314,6 +314,20 @@ trước (cổng 3).
 
 Tệp đã vượt trần (`bao_cao_cuoi_ngay_service.py`, `quay_thu_service.py`, `hoa_don_projection.py`) chỉ được thêm
 dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
+
+**Chặng 2 đã làm (21/12) — khác bản phác ở 4.2:**
+- Khoá nguồn là cặp chữ (`nguon_loai`, `nguon_id`) như `payment_bill_line`, không phải ba cột uuid,
+  vì phí khám có nguồn `exam-{lượt}` / `exam-{lượt}-selected-{giá}` không phải uuid.
+- Bỏ cột `gia_goc` và `giam`: tính được từ dòng GHI_NHAN và GIAM_TRU cùng nguồn.
+- Mốc bật sổ `so_doanh_thu_moc`: lượt tạo trước mốc thì lần ghi đầu là `DAU_KY`, không vào doanh thu
+  kỳ. Giới hạn đã biết: lượt cũ làm xong trước mốc mà bị hoàn tác sau mốc thì dòng đảo vẫn là DAO thật.
+- Chưa hiện số sổ trên báo cáo. `bao_cao_cuoi_ngay_service.py` đã quá trần, và hiện cạnh số cũ cũng là
+  đổi màn, nên chặng 4 thay hẳn. Chặng 2 có `doanh_thu_ky` + `doanh_thu_thuan`, đối chiếu bằng KB.
+- Chưa có việc đối soát định kỳ sổ ↔ `gia_tri` (sổ nợ có). Làm cùng canh gác phương trình cân ở chặng 4.
+- Khách trả thuốc giờ phát `medicine.returned_by_customer` / `medicine.customer_return_undone` trên
+  bus. Dòng `event_log` cũ giữ tới chặng 3 (mục 5, `event_log` làm sự thật tiền).
+- KB9 làm buổi bằng SQL rồi phát `service.completed`, vì lệnh thật không chạy khi chỉ định chưa
+  xếp phòng trong khuôn liệu trình. M1 (phí khám) nằm ở `test_so_doanh_thu_db.py`.
 
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
