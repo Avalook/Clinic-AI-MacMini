@@ -51,6 +51,11 @@ from clinicai.services.phan_thu import (
     phan_mot_hinh_thuc,
     tra_lai,
 )
+from clinicai.services.quay_thu_tong import ap_tien_lich_su
+from clinicai.services.tai_chinh.doc.tong_dong_tien import (
+    khung_ngay,
+    su_viec_trong_khung,
+)
 
 # ---------------------------------------------------------------------------
 # Phòng chọn được
@@ -526,8 +531,9 @@ def gom_theo_khach(
     ``hoan``: khoản hoàn đang chờ / đã hoàn. ``khach``: visit_id → tên, mã,
     số booking / check-in. ``dong``: payment_cycle_id → dòng ảnh chụp hoá đơn.
 
-    Tiền: gốc = mọi lần đã thu; hoàn = khoản hoàn ĐÃ HOÀN + phiếu đã huỷ;
-    còn lại = gốc − hoàn. Khoản hoàn còn chờ chuyển hiện ra nhưng chưa trừ.
+    Tiền (``tong_goc`` / ``tong_hoan`` / ``con_lai``) KHÔNG tính ở đây — để 0,
+    ``quay_thu_tong.ap_tien_lich_su`` điền từ dòng tiền một luật. Khoản hoàn còn
+    chờ chuyển hiện ra (``cho``) nhưng không phải tiền ra.
     """
     nhom: dict[str, dict[str, Any]] = {}
 
@@ -546,6 +552,7 @@ def gom_theo_khach(
                 "phieu": [],
                 "tong_goc": 0,
                 "tong_hoan": 0,
+                "con_lai": 0,
             }
         return nhom[vid]
 
@@ -556,7 +563,6 @@ def gom_theo_khach(
         ma = ma_phieu(c["id"])
         phan = _phan_cua(c)
         ht = chuan_hinh_thuc(c.get("method"))
-        g["tong_goc"] += so_tien
         g["phieu"].append(
             {
                 "id": str(c["id"]),
@@ -617,7 +623,6 @@ def gom_theo_khach(
             }
         )
         if c.get("status") == "VOIDED":
-            g["tong_hoan"] += so_tien
             g["su_kien"].append(
                 {
                     "loai": "huy",
@@ -639,8 +644,6 @@ def gom_theo_khach(
         g = lay(str(r["visit_id"]))
         so_tien = _so(r.get("amount")) or 0
         xong = r.get("status") == "COMPLETED"
-        if xong:
-            g["tong_hoan"] += so_tien
         g["su_kien"].append(
             {
                 "loai": "hoan",
@@ -672,38 +675,11 @@ def gom_theo_khach(
         g["phieu_cuoi_id"] = thu[-1]["id"] if thu else None
         g["hinh_thuc"] = cac_hinh_thuc(p for s in thu for p in s.get("phan") or [])
         g["nguoi_thu"] = sorted({s["nguoi"] for s in thu if s["nguoi"]})
-        g["con_lai"] = g["tong_goc"] - g["tong_hoan"]
         g["co_hoan"] = any(s["loai"] in ("hoan", "huy") for s in g["su_kien"])
         g["so_lan_hoan"] = sum(1 for s in g["su_kien"] if s["loai"] in ("hoan", "huy"))
         out.append(g)
     out.sort(key=lambda g: g["cuoi"] or "", reverse=True)
     return out
-
-
-def tong_lich_su(khach: Iterable[Mapping[str, Any]]) -> dict[str, int]:
-    """4 ô tổng: Tổng thu (mọi lần đã thu) · Tiền mặt · Chuyển khoản (cộng THEO
-    PHẦN — lần thu 200k CK + 500k TM cộng đúng vào hai ô; QR cũ = CK) ·
-    Hoàn/huỷ. Thuần."""
-    t = {"tong_thu": 0, "CASH": 0, "TRANSFER": 0, "hoan": 0}
-    for g in khach:
-        for s in g.get("su_kien") or []:
-            if s["loai"] == "thu":
-                t["tong_thu"] += s["so_tien"]
-                phan = s.get("phan") or phan_mot_hinh_thuc(
-                    s.get("hinh_thuc"), s["so_tien"]
-                )
-                for p in phan:
-                    ht = chuan_hinh_thuc(p.get("hinh_thuc"))
-                    if ht is not None:
-                        t[ht] += int(p.get("so_tien") or 0)
-            elif not s.get("cho"):
-                t["hoan"] += -s["so_tien"]
-    return {
-        "tong_thu": t["tong_thu"],
-        "tien_mat": t["CASH"],
-        "chuyen_khoan": t["TRANSFER"],
-        "hoan": t["hoan"],
-    }
 
 
 def loc_khach(
@@ -1336,6 +1312,18 @@ class QuayThuService:
                 hinh_thuc=ht,
                 nguoi_thu=nt if nt in ds_nguoi else None,
             )
+            # Tiền: dòng tiền một luật trong đúng khung đang xem (tài chính 1b-B).
+            # Không lọc cơ sở ở đây: chỉ phiếu ĐANG HIỆN (đã lọc cơ sở bằng luật
+            # của màn này, giữ cả phiếu chưa gắn cơ sở) mới được cộng.
+            tong = ap_tien_lich_su(
+                loc,
+                await su_viec_trong_khung(
+                    conn,
+                    clinic_id=cid,
+                    khung=khung_ngay(a, b, scope_starts, scope_ends),
+                ),
+                loai,
+            )
             if chi_tiet and loc:
                 await self._chi_tiet(conn, identity, loc, loai)
                 for group in loc:
@@ -1391,7 +1379,7 @@ class QuayThuService:
         return {
             "tu": a.isoformat(),
             "den": b.isoformat(),
-            "tong": tong_lich_su(loc),
+            "tong": tong,
             "nguoi_thu": ds_nguoi_sap,
             "khach": loc,
             "co_quyen_hoan": quyen_hoan,

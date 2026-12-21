@@ -202,7 +202,8 @@ def test_cashier_legacy_discount_metadata_defaults_without_changing_totals() -> 
     row = dict(zip(list(ws.values)[0], list(ws.values)[1]))
     assert row["Trước giảm giá"] == 800000
     assert row["Giảm giá"] == 0
-    assert group[0]["con_lai"] == 800000
+    # Số tiền phiếu giữ nguyên (con_lai của dòng khách nay do quay_thu_tong điền).
+    assert group[0]["phieu"][0]["tong"] == 800000
 
 
 def test_report_discount_metadata_keeps_actual_summary_and_audit_details() -> None:
