@@ -114,6 +114,7 @@ export default function GiaoDich({
     khoa: string;
     ds?: GiaoDichDong[];
     coQuyenHoan?: boolean;
+    thucThu?: number;
     loi?: string;
   } | null>(null);
   const [xem, setXem] = useState<string | null>(null);
@@ -137,6 +138,7 @@ export default function GiaoDich({
                 khoa: `${hoi.tu}|${hoi.den}`,
                 ds: (d as { giao_dich: GiaoDichDong[] }).giao_dich,
                 coQuyenHoan: (d as { co_quyen_hoan?: boolean }).co_quyen_hoan === true,
+                thucThu: (d as { thuc_thu?: number }).thuc_thu ?? 0,
               }
             : { khoa: `${hoi.tu}|${hoi.den}`, loi: (d as { message?: string; error?: string } | null)?.message ?? "Không đọc được giao dịch." },
         );
@@ -148,10 +150,8 @@ export default function GiaoDich({
 
   const ds = kq?.khoa === khoa ? kq.ds : undefined;
   const loi = kq?.khoa === khoa ? kq.loi : undefined;
-  // Chỉ lần thu ĐÃ THU mới cộng — chờ xác minh chưa phải tiền đã nhận.
-  const tong = (ds ?? [])
-    .filter((g) => g.trang_thai === "PAID")
-    .reduce((t, g) => t + (g.so_tien ?? 0), 0);
+  // Máy chủ tính (dòng tiền một luật): thu − huỷ − hoàn, CK chờ chưa phải tiền.
+  const tong = kq?.khoa === khoa ? (kq.thucThu ?? 0) : 0;
 
   return (
     <section className="space-y-3">
@@ -179,7 +179,7 @@ export default function GiaoDich({
       ) : (
         <>
           <p className="text-sm text-ink-soft">
-            {ds.length} giao dịch {quay === "thuoc" ? "thuốc" : "dịch vụ"} · đã thu (không tính dòng huỷ):{" "}
+            {ds.length} giao dịch {quay === "thuoc" ? "thuốc" : "dịch vụ"} · thực thu (đã trừ huỷ và hoàn):{" "}
             <b className="text-ink">{tong.toLocaleString("vi-VN")} đ</b>
           </p>
           <ul className="grid gap-2">

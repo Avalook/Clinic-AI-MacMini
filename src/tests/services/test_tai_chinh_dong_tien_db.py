@@ -15,7 +15,10 @@ from datetime import datetime
 import asyncpg
 import pytest
 
+from clinicai.services.cashier_board_service import CashierBoardService
 from clinicai.services.doi_hinh_thuc_service import DoiHinhThucService
+from clinicai.services.hoan_tac_service import HoanTacService
+from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.quay_thu_service import QuayThuService
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien, su_viec_tien
@@ -123,7 +126,10 @@ async def test_huy_that_va_o_lich_su_quay(pool: asyncpg.Pool) -> None:  # noqa: 
     t = kq["tong"]
     assert t["tong_thu"] == sum(g["tong_goc"] for g in kq["khach"])
     assert t["hoan"] == sum(g["tong_hoan"] for g in kq["khach"])
-    assert t["tien_mat"] + t["chuyen_khoan"] == t["tong_thu"]
+    # ≤ chứ không =: phiếu kiểu cũ (trước CP2, hình thức NULL — vd bài của
+    # test_xem_luot_db chạy cùng worker) vào Tổng thu mà không vào ô nào, như bản
+    # cũ `tong_lich_su`. Khi chạy riêng bài này thì hai vế bằng nhau.
+    assert t["tien_mat"] + t["chuyen_khoan"] <= t["tong_thu"]
 
 
 async def test_loc_co_so_va_cach_ly_phong_kham(pool: asyncpg.Pool) -> None:  # noqa: F811
@@ -152,3 +158,33 @@ async def test_loc_co_so_va_cach_ly_phong_kham(pool: asyncpg.Pool) -> None:  # n
     assert cid in await _ids(CLINIC, co_so)
     assert cid not in await _ids(CLINIC, khac), "cơ sở khác không thấy"
     assert await _ids(khac, None) == set(), "phòng khám khác không thấy gì"
+
+
+async def test_tab_giao_dich_thuc_thu_tru_hoan_qua_lenh_that(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """Tab Giao dịch (1b-C): thu 400k tiền mặt → ô thực thu +400k; bỏ chỉ định rồi
+    hoàn tiền thừa tiền mặt (lệnh thật) → ô về như trước khi thu. Trước 1b-C màn
+    tự cộng mọi lần thu PAID, không trừ hoàn."""
+    ca, ma = await _ca(pool, sa=400)
+    v, don, _so = await _luot(pool, ca, ma, "dong_tien")
+    svc = CashierBoardService(pool)
+
+    async def _thuc() -> int:
+        kq = await svc.giao_dich(
+            identity=ca.thu_ngan, tu=None, den=None, kind="dich_vu"
+        )
+        return int(kq["thuc_thu"])
+
+    truoc = await _thuc()
+    await _thu(pool, ca, v)
+    assert await _thuc() - truoc == 400_000
+    await HoanTacService(pool).huy_chi_dinh(
+        order_id=don["sa"], identity=ca.bac_si, xac_nhan=True, ly_do="Khách đổi ý"
+    )
+    await HoanTienService(pool).hoan_tien_thua(identity=ca.thu_ngan, visit_id=v)
+    trang_thai = await pool.fetchval(
+        "SELECT status FROM payment_refund WHERE visit_id = $1::uuid", v
+    )
+    assert trang_thai == "COMPLETED", "hoàn tiền mặt chi ngay"
+    assert await _thuc() == truoc, "đã hoàn đủ → lượt này góp 0đ vào ô"

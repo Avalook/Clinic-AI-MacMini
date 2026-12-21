@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from clinicai.services.quay_thu_service import gom_theo_khach
-from clinicai.services.quay_thu_tong import ap_tien_lich_su
+from clinicai.services.quay_thu_tong import ap_tien_lich_su, thuc_thu_cua_phieu
 from clinicai.services.tai_chinh.doc.dong_tien import LoaiTien, SuViecTien
 from clinicai.services.tai_chinh.doc.tong_dong_tien import (
     OTien,
@@ -281,3 +281,21 @@ def test_khung_ngay_cat_ca_theo_ngay_va_bo_khung_rong() -> None:
         (datetime(2026, 12, 1, 9, tzinfo=utc), datetime(2026, 12, 1, 12, tzinfo=utc)),
     ]
     assert khung_ngay(ngay, ngay, [], []) == []
+
+
+def test_thuc_thu_tab_giao_dich_tru_huy_va_hoan() -> None:
+    """Ô tổng tab Giao dịch (1b-C, Tuyền đồng ý 21/12): thực thu = thu − huỷ −
+    hoàn TRONG khung, chỉ phiếu đang hiện, đúng loại quầy; đổi hình thức giữ tổng."""
+    ds = [
+        _sv("THU", 1_000_000),
+        _sv("HOAN", -300_000, rid=R1, luc=D1 + GIO),
+        _sv("DOI_HINH_THUC", -200_000, luc=D1 + GIO),
+        _sv("DOI_HINH_THUC", 200_000, "TRANSFER", luc=D1 + GIO),
+        _sv("THU", 500_000, cid=C2, vid="v2"),
+        _sv("HUY", -500_000, cid=C2, vid="v2", luc=D1 + GIO),
+        _sv("THU", 700_000, cid=C3, vid="v3"),  # phiếu không hiện
+        _sv("THU", 900_000, cid=C1, kind="thuoc"),  # quầy khác
+    ]
+    assert thuc_thu_cua_phieu(ds, {C1, C2}, ["dich_vu"]) == 700_000
+    assert thuc_thu_cua_phieu(ds, {C1, C2, C3}, ["dich_vu", "thuoc"]) == 2_300_000
+    assert thuc_thu_cua_phieu([], {C1}, ["dich_vu"]) == 0

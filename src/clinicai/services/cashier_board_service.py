@@ -51,6 +51,7 @@ from clinicai.services.hoan_tac_service import tien_thua_cua_luot
 from clinicai.services.hoan_tien_service import hoan_cua_cac_lan_thu
 from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
+from clinicai.services.quay_thu_tong import thuc_thu_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
 
 if TYPE_CHECKING:
@@ -507,20 +508,13 @@ class CashierBoardService:
         scope_ends: list[datetime] | None = None,
         scope_actor: str | None = None,
     ) -> dict[str, Any]:
-        """Giao dịch đã ghi trong khoảng ngày — CHỈ ĐỌC, kể cả dòng đã huỷ.
-
-        Batch pilot 18/09: "đã thanh toán hôm nay" và "lịch sử giao dịch". Không
-        ghi đè lịch sử: dòng huỷ vẫn hiện, kèm ai huỷ, lúc nào, vì sao. Phương
-        thức thanh toán CHƯA có cột trong `payment` — trả null, không đoán.
-        """
-        # ``kind`` (01/10/2026): thuốc và dịch vụ thu RIÊNG HẲN — mỗi quầy chỉ xem
-        # sổ của loại tiền mình; bỏ trống (hoặc rác) = cả hai, cho script / tích
-        # hợp cũ. Tab của hai quầy luôn gửi ``kind``.
+        """Giao dịch đã ghi trong khoảng ngày — CHỈ ĐỌC, kể cả dòng đã huỷ (kèm ai
+        huỷ, lúc nào, vì sao). ``thuc_thu``: ô tổng tab, theo dòng tiền một luật."""
+        # Mỗi quầy chỉ xem sổ loại tiền mình; ``kind`` rỗng / rác = cả hai.
         loai = [kind] if kind in ("dich_vu", "thuoc") else ["dich_vu", "thuoc"]
         a, b = doc_khoang_ngay(tu, den)
-        # SỔ CÁC LẦN THU (contract tiền–thuốc CP2): một dòng mỗi lần thu, kể cả
-        # lần đã huỷ và lần chuyển khoản chờ xác minh/đã huỷ chờ. Bản trước đọc
-        # `payment` — dòng hiện tại, bị tái dùng sau khi huỷ → mất lần thu cũ.
+        # Một dòng mỗi lần thu (payment_cycle), kể cả huỷ và CK chờ — không đọc
+        # `payment` (bị tái dùng sau khi huỷ → mất lần thu cũ).
         rows = await self._pool.fetch(
             """
             SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id,
@@ -595,12 +589,15 @@ class CashierBoardService:
                 conn, identity.clinic_id, [r["id"] for r in rows]
             )
             quyen = await quyen_thu_theo_loai(conn, identity)
-            # Hoàn tiền theo lego thu (Tuyền 06/10/2026, thay HOLD J4 chỉ Quản lý).
-            co_hoan = any(quyen[k] for k in loai)
+            co_hoan = any(quyen[k] for k in loai)  # hoàn theo quyền thu của quầy
+            thuc_thu = await thuc_thu_giao_dich(
+                conn, identity, a, b, scope_starts, scope_ends, rows, loai
+            )
         return {
             "tu": a.isoformat(),
             "den": b.isoformat(),
             "co_quyen_hoan": co_hoan,
+            "thuc_thu": thuc_thu,
             "giao_dich": [
                 {
                     "id": r["id"],

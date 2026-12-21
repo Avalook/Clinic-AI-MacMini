@@ -1,4 +1,5 @@
-"""Số tiền của màn Lịch sử thu ở quầy — lấy từ dòng tiền một luật (chặng 1b-B).
+"""Số tiền của màn Lịch sử thu và ô tổng tab Giao dịch ở quầy — lấy từ dòng tiền
+một luật (chặng 1b-B, 1b-C).
 
 Trước đây ``quay_thu_service.gom_theo_khach`` tự cộng: phiếu huỷ trừ CẢ phiếu,
 khoản hoàn đã chi cũng trừ — phiếu hoàn một phần rồi huỷ bị trừ hai lần (kế hoạch
@@ -12,9 +13,13 @@ danh sách (sau lọc tìm, hình thức, người thu) mới vào ô.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from datetime import date, datetime
 from typing import Any
 
+import asyncpg
+
+from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import doc_moc_gio
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
 from clinicai.services.tai_chinh.doc.tong_dong_tien import (
@@ -22,6 +27,8 @@ from clinicai.services.tai_chinh.doc.tong_dong_tien import (
     OTien,
     gom,
     gom_theo,
+    khung_ngay,
+    su_viec_trong_khung,
 )
 
 
@@ -78,3 +85,33 @@ def ap_tien_lich_su(
         "chuyen_khoan": _theo_hinh_thuc(ht.get("TRANSFER")),
         "hoan": tong.ra,
     }
+
+
+def thuc_thu_cua_phieu(
+    ds: Iterable[SuViecTien], phieu: Collection[str], kinds: Collection[str]
+) -> int:
+    """Thực thu của các phiếu ``phieu`` (đúng quầy ``kinds``): thu − huỷ − hoàn
+    trong khung ``ds`` đã đọc; đổi hình thức không đổi tổng. Thuần."""
+    return gom(
+        s for s in ds if s.kind in kinds and s.payment_cycle_id in phieu
+    ).thuc_thu
+
+
+async def thuc_thu_giao_dich(
+    conn: asyncpg.Connection,
+    identity: StaffIdentity,
+    tu: date,
+    den: date,
+    starts: list[datetime] | None,
+    ends: list[datetime] | None,
+    rows: Iterable[Mapping[str, Any]],
+    kinds: Collection[str],
+) -> int:
+    """Ô tổng tab Giao dịch (chặng 1b-C, Tuyền đồng ý 21/12): trước đây màn tự cộng
+    mọi lần thu ``PAID``, không trừ hoàn. Chỉ phiếu đang hiện trên tab mới cộng —
+    tab lọc phiếu theo ngày thu, nên hoàn/huỷ hôm nay của phiếu ngày khác nằm ở
+    ngày của phiếu đó, không ở đây."""
+    ds = await su_viec_trong_khung(
+        conn, clinic_id=identity.clinic_id, khung=khung_ngay(tu, den, starts, ends)
+    )
+    return thuc_thu_cua_phieu(ds, {str(r["id"]) for r in rows}, kinds)
