@@ -12,11 +12,17 @@ danh sách (sau lọc tìm, hình thức, người thu) mới vào ô.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from datetime import datetime
 from typing import Any
 
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
-from clinicai.services.tai_chinh.doc.tong_dong_tien import OTien, gom, gom_theo
+from clinicai.services.tai_chinh.doc.tong_dong_tien import (
+    Khung,
+    OTien,
+    gom,
+    gom_theo,
+)
 
 
 def _theo_hinh_thuc(o: OTien | None) -> int:
@@ -24,15 +30,30 @@ def _theo_hinh_thuc(o: OTien | None) -> int:
     return 0 if o is None else o.thu + o.doi
 
 
+def _trong_khung(luc: object, khung: Sequence[Khung]) -> bool:
+    if not isinstance(luc, str) or not luc:
+        return False
+    try:
+        t = datetime.fromisoformat(luc)
+    except ValueError:
+        return False
+    return any(tu <= t < den for tu, den in khung)
+
+
 def ap_tien_lich_su(
-    khach: list[dict[str, Any]], ds: Iterable[SuViecTien], kind: str
+    khach: list[dict[str, Any]],
+    ds: Iterable[SuViecTien],
+    kind: str,
+    khung: Sequence[Khung] = (),
 ) -> dict[str, int]:
     """Điền ``tong_goc`` / ``tong_hoan`` / ``con_lai`` từng dòng khách, số trên dòng
     huỷ, và trả 4 ô tổng (Tổng thu · Tiền mặt · Chuyển khoản · Hoàn/huỷ). Thuần.
 
     ``khach``: nhóm khách đã lọc (``gom_theo_khach`` → ``loc_khach``), sửa tại chỗ.
-    ``ds``: ``su_viec_tien`` trong khung đang xem. Dòng huỷ ngoài khung vẫn hiện
-    (lịch sử) với số cả phiếu nhưng không vào ô — tiền ra ngày khác.
+    ``ds``: ``su_viec_tien`` trong ``khung`` đang xem. Dòng huỷ ngoài khung vẫn
+    hiện (lịch sử) với số cả phiếu nhưng không vào ô — tiền ra ngày khác; huỷ
+    trong khung hiện đúng phần chưa hoàn (0 khi đã hoàn đủ). Hoàn lập trong khung
+    mà chi xong sau khung: dòng hiện, chưa vào ô.
     """
     phieu = {p["id"] for g in khach for p in g["phieu"]}
     hoan = {e["id"] for g in khach for e in g["su_kien"] if e["loai"] == "hoan"}
@@ -47,8 +68,13 @@ def ap_tien_lich_su(
         o = theo_luot.get(g["visit_id"], OTien())
         g["tong_goc"], g["tong_hoan"], g["con_lai"] = o.thu, o.ra, o.thuc_thu
         for e in g["su_kien"]:
-            if e["loai"] == "huy" and e["id"] in huy:
+            if e["loai"] != "huy":
+                continue
+            if e["id"] in huy:
                 e["so_tien"] = huy[e["id"]].huy
+            elif _trong_khung(e.get("luc"), khung):
+                # Huỷ trong khung mà không có tiền rời két: đã hoàn đủ trước đó.
+                e["so_tien"] = 0
     tong = gom(thay)
     ht = gom_theo(thay, lambda s: s.hinh_thuc)
     return {

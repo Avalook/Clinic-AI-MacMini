@@ -1315,14 +1315,12 @@ class QuayThuService:
             # Tiền: dòng tiền một luật trong đúng khung đang xem (tài chính 1b-B).
             # Không lọc cơ sở ở đây: chỉ phiếu ĐANG HIỆN (đã lọc cơ sở bằng luật
             # của màn này, giữ cả phiếu chưa gắn cơ sở) mới được cộng.
+            khung = khung_ngay(a, b, scope_starts, scope_ends)
             tong = ap_tien_lich_su(
                 loc,
-                await su_viec_trong_khung(
-                    conn,
-                    clinic_id=cid,
-                    khung=khung_ngay(a, b, scope_starts, scope_ends),
-                ),
+                await su_viec_trong_khung(conn, clinic_id=cid, khung=khung),
                 loai,
+                khung,
             )
             if chi_tiet and loc:
                 await self._chi_tiet(conn, identity, loc, loai)

@@ -126,6 +126,45 @@ def test_hoan_mot_phan_roi_huy_khong_tru_hai_lan() -> None:
     assert huy["so_tien"] == -700_000, "dòng huỷ hiện đúng phần chưa hoàn"
 
 
+KHUNG_D1 = [(D1 - 10 * GIO, D1 + 14 * GIO)]
+
+
+def test_hoan_du_roi_huy_dong_huy_hien_0() -> None:
+    """Phiếu thuốc hoàn ĐỦ rồi mới huỷ (dịch vụ bị chặn huỷ khi đã có hoàn):
+    huỷ không còn tiền nào rời két → dòng huỷ trong khung hiện 0, không −cả phiếu."""
+    khach = gom_theo_khach(
+        [
+            _lan(
+                C1,
+                "v1",
+                1_000_000,
+                status="VOIDED",
+                closed_at=(D1 + 2 * GIO).isoformat(),
+            )
+        ],
+        [_hoan(R1, "v1", 1_000_000)],
+        {},
+        {},
+    )
+    ds = [_sv("THU", 1_000_000), _sv("HOAN", -1_000_000, rid=R1, luc=D1 + GIO)]
+    tong = ap_tien_lich_su(khach, ds, "dich_vu", KHUNG_D1)
+    assert tong["hoan"] == 1_000_000
+    (g,) = khach
+    assert g["con_lai"] == 0
+    huy = next(e for e in g["su_kien"] if e["loai"] == "huy")
+    assert huy["so_tien"] == 0
+
+
+def test_hoan_chi_xong_sau_khung_khong_vao_o() -> None:
+    """Hoàn lập trong khung (dòng hiện) nhưng chi xong sau khung: chưa phải tiền
+    ra của khung này — ô Hoàn/huỷ không trừ."""
+    khach = gom_theo_khach(
+        [_lan(C1, "v1", 500_000)], [_hoan(R1, "v1", 200_000)], {}, {}
+    )
+    tong = ap_tien_lich_su(khach, [_sv("THU", 500_000)], "dich_vu", KHUNG_D1)
+    assert (tong["hoan"], khach[0]["con_lai"]) == (0, 500_000)
+
+
 def test_doi_hinh_thuc_trong_khung_chuyen_o_giu_tong() -> None:
     khach = gom_theo_khach([_lan(C1, "v1", 500_000)], [], {}, {})
     ds = [
