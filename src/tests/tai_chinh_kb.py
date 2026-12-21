@@ -39,7 +39,7 @@ def _chua_lam(chang: int) -> pytest.MarkDecorator:
 THEO_LOP = pytest.mark.parametrize(
     "lop",
     [
-        pytest.param("dong_tien", marks=_chua_lam(1)),
+        pytest.param("dong_tien"),
         pytest.param("doanh_thu", marks=_chua_lam(2)),
         pytest.param("nghia_vu", marks=_chua_lam(3)),
     ],
