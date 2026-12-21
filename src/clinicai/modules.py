@@ -624,8 +624,8 @@ MODULE: dict[str, Module] = {
                 "payment_cycle",
                 "payment_bill_line",
                 "payment_cycle_doi_hinh_thuc",
-                "payment_cycle_phan",
-                "anh_chuyen_khoan",
+                "payment_cycle_doi_tai_khoan",  # tài chính 1c — trigger ghi
+                *("payment_cycle_phan", "anh_chuyen_khoan"),
             ],
             quyen=["payment.service.collect", "payment.medicine.collect"],
         ),

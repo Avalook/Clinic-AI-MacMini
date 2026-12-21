@@ -30,7 +30,9 @@ from clinicai.services.phan_thu import (
     huy_rong_theo_phan,
 )
 
-LoaiTien = Literal["THU", "DOI_HINH_THUC", "HUY", "HOAN"]
+#: DOI_TAI_KHOAN (1c): cùng chuyển khoản, tiền dời từ tài khoản cũ sang mới — cặp
+#: −/+ cùng giờ, tổng 0; vào ô ``doi`` như đổi hình thức.
+LoaiTien = Literal["THU", "DOI_HINH_THUC", "DOI_TAI_KHOAN", "HUY", "HOAN"]
 
 
 @dataclass(frozen=True)
@@ -85,8 +87,27 @@ def _phien_ban(lan: Mapping[str, Any]) -> list[BanPhan]:
     return ds
 
 
-def _ban_luc(ds: Sequence[BanPhan], t: datetime) -> Phan:
-    return [p for luc, p, _ in ds if luc is None or luc <= t][-1]
+def _ban_luc(ds: Sequence[BanPhan], t: datetime, *, ca_t: bool = True) -> Phan:
+    return [p for luc, p, _ in ds if luc is None or luc < t or (ca_t and luc == t)][-1]
+
+
+#: (lúc đổi, tài khoản cũ, tài khoản mới) — sổ ``payment_cycle_doi_tai_khoan``.
+DoiTk = tuple[datetime, str | None, str | None]
+
+
+def _doi_tai_khoan(raw: object) -> list[DoiTk]:
+    out: list[DoiTk] = []
+    for d in _cac_lan_doi_db(raw):
+        luc = doc_moc_gio(d.get("luc"))
+        if luc is not None:  # cột NOT NULL; jsonb hỏng thì bỏ, không ném
+            out.append((luc, d.get("cu"), d.get("moi")))
+    return out
+
+
+def _tai_khoan_luc(lan: Mapping[str, Any], ds: Sequence[DoiTk], t: datetime) -> Any:
+    """Tài khoản nhận LÚC ``t``: lần đổi đầu tiên SAU ``t`` giữ tài khoản cũ; không
+    có thì là tài khoản hiện tại. Đổi đúng giờ ``t`` (cùng giao dịch) đã có hiệu lực."""
+    return next((cu for luc, cu, _ in ds if luc > t), lan.get("tai_khoan_id"))
 
 
 def _tien_theo_hinh_thuc(p: Phan) -> dict[str | None, int]:
@@ -101,11 +122,20 @@ def su_viec_cua_lan_thu(
 ) -> list[SuViecTien]:
     """Tiền của MỘT lần thu rơi vào ``[tu, den)``. Thuần — chỉ đọc ``lan``."""
     ds = _phien_ban(lan)
+    doi_tk = _doi_tai_khoan(lan.get("doi_tk"))
     tra: list[SuViecTien] = []
 
-    def ghi(loai: LoaiTien, luc: datetime, ht: str | None, so: int, boi: Any) -> None:
+    def ghi(
+        loai: LoaiTien,
+        luc: datetime,
+        ht: str | None,
+        so: int,
+        boi: Any,
+        tk: Any = None,
+    ) -> None:
         if so and tu <= luc < den:
-            tk = lan["tai_khoan_id"] if ht == "TRANSFER" else None
+            if ht == "TRANSFER" and loai != "DOI_TAI_KHOAN":
+                tk = _tai_khoan_luc(lan, doi_tk, luc)
             tra.append(
                 SuViecTien(
                     loai,
@@ -137,6 +167,15 @@ def su_viec_cua_lan_thu(
         moi = _tien_theo_hinh_thuc(ds[i][1])
         for ht in {*cu, *moi}:
             ghi("DOI_HINH_THUC", luc, ht, moi.get(ht, 0) - cu.get(ht, 0), ds[i][2])
+    for luc, tk_cu, tk_moi in doi_tk:
+        if luc <= thu or (huy is not None and luc > huy):
+            continue
+        # Phần CK NGAY TRƯỚC lúc đổi: đổi hình thức sang CK kèm chọn tài khoản (cùng
+        # giao dịch, cùng giờ) chưa có CK trước đó → không dời gì, tránh trừ tài
+        # khoản cũ một khoản nó chưa từng nhận.
+        ck = _tien_theo_hinh_thuc(_ban_luc(ds, luc, ca_t=False)).get("TRANSFER", 0)
+        ghi("DOI_TAI_KHOAN", luc, "TRANSFER", -ck, None, tk_cu)
+        ghi("DOI_TAI_KHOAN", luc, "TRANSFER", ck, None, tk_moi)
     if huy is not None:
         phan = _ban_luc(ds, huy)
         _, ra = huy_rong_theo_phan(
@@ -173,6 +212,12 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
                    'chuyen_khoan', d.chuyen_khoan, 'boi', d.boi) ORDER BY d.id), '[]')
           FROM payment_cycle_doi_hinh_thuc d
          WHERE d.clinic_id = pc.clinic_id AND d.cycle_id = pc.payment_cycle_id) AS doi,
+       (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                   'luc', t.luc, 'cu', t.tai_khoan_cu, 'moi', t.tai_khoan_moi)
+                   ORDER BY t.id), '[]')
+          FROM payment_cycle_doi_tai_khoan t
+         WHERE t.clinic_id = pc.clinic_id
+           AND t.cycle_id = pc.payment_cycle_id) AS doi_tk,
        -- Hoàn xong TRƯỚC giờ huỷ: phần đó đã rời két, huỷ không trừ lần hai.
        -- Hoàn SAU giờ huỷ không còn tạo được (trigger payment_refund_guard từ
        -- 31/10/2026; lệnh huỷ từ chối khi còn hoàn chờ); dữ liệu cũ có ca ấy là
@@ -192,7 +237,11 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
         OR EXISTS (SELECT 1 FROM payment_cycle_doi_hinh_thuc d
                     WHERE d.clinic_id = pc.clinic_id
                       AND d.cycle_id = pc.payment_cycle_id
-                      AND d.luc >= $2 AND d.luc < $3))
+                      AND d.luc >= $2 AND d.luc < $3)
+        OR EXISTS (SELECT 1 FROM payment_cycle_doi_tai_khoan t
+                    WHERE t.clinic_id = pc.clinic_id
+                      AND t.cycle_id = pc.payment_cycle_id
+                      AND t.luc >= $2 AND t.luc < $3))
 """
 
 _HOAN_SQL = f"""
