@@ -24,7 +24,8 @@ async def ghi_so_nghia_vu(conn: asyncpg.Connection, su_kien: SuKienDaNhan) -> No
     if su_kien.la_phat_lai:
         return
     luot = await cac_luot(conn, su_kien)
-    khach = [str(k) for k in (su_kien.payload.get("clinic_patient_id"),) if k]
+    kh = su_kien.payload.get("clinic_patient_id")
+    khach = [str(kh)] if kh else []
     if not luot and not khach:
         return
     luc = su_kien.occurred_at

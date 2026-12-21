@@ -94,7 +94,7 @@ async def khong_tien_thua(ca: LT, visit: str) -> None:
         thua = await tien_thua_cua_luot(conn, CLINIC, [visit])
         ve = await tien_thua_khi_ve(conn, CLINIC, visit)
     assert visit not in thua
-    assert (ve["tong"], ve["chan"]) == (0, False)
+    assert ve["tong"] == 0
     i = await quay(ca, visit)
     assert i is None or not i.get("tien_thua")
 

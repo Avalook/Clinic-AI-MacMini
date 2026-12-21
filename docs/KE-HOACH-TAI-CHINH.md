@@ -260,7 +260,7 @@ tăng); hoàn tác làm xong → dòng DAO ngày hoàn tác, ngày cũ giữ ngu
 | `dung_hoa_don` (xuất hoá đơn MISA) — dựng dòng hàng đã thu, là doanh thu chứ không phải dòng tiền (soát 1b, 21/12) | `doc/doanh_thu` | 4 (dời từ 2: đổi số trên tệp xuất) |
 | Đọc bảng `payment` (`cashier_board_service.py:435`, `xem_luot_service.py:724`) | đọc `payment_cycle`; sau đó ngừng ghi `payment` | 1, 6 |
 | Hai "doanh thu thuần" (`tom_tat_tai_chinh_service.py:95,112`) + "doanh thu thuần" theo hàng hoá (`bao_cao_cuoi_ngay_service.py:458,470`, màn `BangHangHoa.tsx` — sót ở bản đồ, tìm ra 21/12) | `doc/doanh_thu`; xoá cả ba | 4 (dời từ 2: đổi số trên màn = cổng 3) |
-| 4 hàm "phòng khám nợ khách" + `tien_thua_giu_lai` + `so_no` chiều PHAI_TRA | `nghia_vu()`; bảng giữ lại thành chỉ đọc lịch sử | 3 |
+| 4 hàm "phòng khám nợ khách" + `tien_thua_giu_lai` + `so_no` chiều PHAI_TRA | `nghia_vu()`; bảng giữ lại thành chỉ đọc lịch sử | 3 (3d: giữ lại xoá, quầy + việc tồn đọc ví — test `test_duong_giu_lai_da_xoa.py`); báo cáo + ngừng ghi PHAI_TRA ở 4 |
 | 3 hàm "khách còn nợ" | `nghia_vu().khach_no` | 4 |
 | `event_log` làm sự thật tiền (`chot_0d.py:29`, hoàn chờ, khách trả thuốc) | sự kiện bus | 3 |
 | Công thức giảm giá ở `GiamGia.tsx:68` | máy chủ trả số xem trước | 1 |
@@ -393,6 +393,40 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
     phần. Cần thì thêm ô số tiền ở chặng sau.
   - Khôi phục một dịch vụ đã bỏ sau khi tiền thừa của nó đã dùng trả lượt khác có thể làm ví âm
     (đường khôi phục chưa gọi `chan_vi_am`). Chặng 4 có bộ canh số dư đêm bắt ví âm.
+
+**Chặng 3d đã làm (21/12) — bỏ "giữ lại", việc tồn đọc ví:**
+- Tuyền chốt hai câu:
+  - check-out còn tiền thừa: **không chặn, tự vào ví**. Khối khi về chỉ báo "Tiền thừa X — đã vào ví
+    khách" kèm [Hoàn cho khách];
+  - việc tồn "phòng khám nợ khách": **chỉ ví khách > 0**. Dịch vụ đã thu chưa làm và thuốc đã thu chưa
+    giao là nhận trước: không còn là việc tồn, quầy không kéo lượt cũ vì chúng.
+- Đường cũ đã xoá:
+  - `TienThuaService` (giữ lại / huỷ giữ lại), hai cửa `/reception/checkout/giu-lai-tien-thua` và
+    `huy-giu-lai-tien-thua`, nhánh proxy và nút ở `KhoanNoKhiVe.tsx`;
+  - cờ chặn tiền thừa ở `checkout_service`;
+  - việc tồn CHUA_LAM (`_mo_ta_chua_lam`);
+  - quầy và việc tồn đọc chiều PHAI_TRA của sổ nợ → đọc `VI_LUOT_MO_SQL` / `vi_luot_mo` (sổ nghĩa vụ).
+- Bảng `tien_thua_giu_lai` chỉ còn lịch sử: Postgres cấm INSERT/UPDATE/DELETE/TRUNCATE (migration
+  `20261221170000_giu_lai_chi_doc.sql`). Báo cáo cũ vẫn đọc được tới chặng 4.
+- Test đếm `test_duong_giu_lai_da_xoa.py`: dấu "giữ lại" ở mốc 0; chiều PHAI_TRA ra ngoài `so_no_service.py`
+  ở mốc 0.
+- **Sửa lỗi tìm thấy khi làm:** CK đang chờ xác minh ở dịch vụ đã bỏ / gói đã dừng từng thành **ví**, nên khách
+  trả "bằng ví" được bằng tiền chưa về. Nay ví chỉ tính tiền đã về (`DongNguon.cho_ck`, `Goi.cho_ck`).
+  CK chờ vẫn coi là đã trả (không thành khách nợ), cùng luật quầy.
+- Dọn dữ liệu thử khai thêm năm bảng mới (`quay_lap_phieu`, `payment_cycle_doi_tai_khoan`,
+  `so_doanh_thu`, `so_nghia_vu`, `xoa_no`) — migration `20261221180000_don_khach_thu_tai_chinh.sql`.
+  Thiếu thì "Dọn dữ liệu thử" hỏng với mọi khách thử đã thu tiền từ 1c-4.
+- Lỗi có từ trước tìm ra khi chạy cả bộ test, đã sửa:
+  - nhãn `xoa_no` thiếu trong `audit_labels`;
+  - `LIMIT` cắt im ở danh sách xoá nợ (thêm `canh_bao_neu_day`);
+  - SQL `SELECT true` ở `xu_ly_no`;
+  - lego "Nợ và ví" đứng sau Đối tác (Đối tác phải cuối);
+  - bộ tuple dư dấu phẩy ở consumer sổ nghĩa vụ.
+- Giới hạn đã biết — làm ở chặng 4:
+  - khách về rồi mới trả CK (chờ xác minh) thì **sổ nợ** cũ của lượt đứng yên, vì CK chờ không phát sự kiện
+    (`payment_service`, `if not dien_tu`). Ghim bằng `test_so_no_ck_cho_sau_ve_db.py` (xfail strict);
+  - báo cáo tiền thừa (`bao_cao_tien_thua`, `bao_cao_viec_tien`) và chiều PHAI_TRA của `so_no` vẫn ghi /
+    đọc như cũ. Chặng 4 đổi báo cáo rồi ngừng ghi.
 
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.

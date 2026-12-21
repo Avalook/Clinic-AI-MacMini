@@ -112,8 +112,10 @@ async def test_chi_con_thuoc_chua_giao_khong_vao_quay_thuoc_ma_o_nha_thuoc(
     # Đi đâu xem: màn Nhà thuốc — đã thu, chờ giao.
     g = next(g for g in (await _man(q))["luot"] if g["visit_id"] == q.visit_id)
     assert g["giai_doan"] == bt.DA_THU
-    # Quầy gộp hai ô (CASHIER) không đổi.
-    assert q.visit_id in await _tren_quay(q, ["dich_vu", "thuoc"])
+    # Quầy gộp hai ô cũng không kéo lượt vào: quầy chỉ kéo lượt cũ còn tiền
+    # trong VÍ khách (Tuyền chốt 21/12, tài chính 3d) — thuốc chờ giao là nhận
+    # trước, xử lý ở màn Nhà thuốc.
+    assert q.visit_id not in await _tren_quay(q, ["dich_vu", "thuoc"])
 
 
 # ── Quầy thuốc theo NGÀY (Tuyền 16/11) ─────────────────────────────────────

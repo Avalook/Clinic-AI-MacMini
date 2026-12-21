@@ -461,8 +461,7 @@ SOURCE_PREFIXES: tuple[tuple[str, str], ...] = (
 )
 
 
-#: Loại đối tượng (`aggregate_type`) → tên tiếng Việt. Cái chip ở đầu ô chi tiết
-#: đang in tên BẢNG trong database: "roster tuần" hiện ra là "roster_week".
+#: Loại đối tượng (`aggregate_type`) → tên tiếng Việt cho chip đầu ô chi tiết.
 AGGREGATE_LABELS: dict[str, str] = {
     "tep_ket_qua": "Tệp kết quả",
     "appointment": "Lịch hẹn",
@@ -504,6 +503,7 @@ AGGREGATE_LABELS: dict[str, str] = {
     "khach_cong_ty": "Công ty của khách",
     "hoa_don_misa_xuat": "Lần xuất hoá đơn sang MISA",
     "cong_no": "Khoản ghi nợ",
+    "xoa_no": "Lần xoá nợ",
     "payment_refund": "Hoàn tiền",
     "service_log": "Dịch vụ đã dùng",
     "clinical_record": "Bệnh án",

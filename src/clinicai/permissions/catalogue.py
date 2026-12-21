@@ -1171,6 +1171,7 @@ MAN: dict[str, Man] = {
             ["van_hanh", "lich_su_thao_tac"],
             "Quản lý",
         ),
+        *MAN_TAI_CHINH,  # tài chính: màn Nợ và ví khách của quản lý
         # Kho email kết quả (tạm) — Gmail G2b 09/11/2026: dữ liệu sức khoẻ, KHÔNG nhóm
         # mẫu nào (KHOI_CAP_RIENG); chỉ bật cho từng người ở màn Phân quyền.
         _lego(
@@ -1188,7 +1189,6 @@ MAN: dict[str, Man] = {
             ["doi_tac"],
             "Đối tác",
         ),
-        *MAN_TAI_CHINH,
     )
 }
 

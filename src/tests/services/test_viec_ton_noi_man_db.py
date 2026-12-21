@@ -14,13 +14,12 @@ from typing import Any
 import asyncpg
 import pytest
 
-from clinicai.events.catalogue import CONG_NO, SO_NO
+from clinicai.events.catalogue import CONG_NO, SO_NGHIA_VU, SO_NO
 from clinicai.services.cashier_board_service import CashierBoardService
 from clinicai.services.checkout_service import CheckoutService
 from clinicai.services.cong_no_service import CongNoService
 from clinicai.services.danh_sach_hoa_don_service import DanhSachHoaDonService
 from clinicai.services.hoan_tac_service import HoanTacService
-from clinicai.services.tien_thua_service import TienThuaService
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
@@ -110,12 +109,9 @@ async def test_tien_thua_lan_da_dong_mo_o_quay_va_len_quay_du_cu(
     await HoanTacService(pool).huy_chi_dinh(
         order_id=o, identity=ca.bac_si, xac_nhan=True, ly_do="Khách đổi ý"
     )
-    # Máy chặn check-out khi còn tiền thừa chưa xử lý; "Giữ lại" vẫn là nợ khách.
-    await TienThuaService(pool).giu_lai(
-        identity=ca.thu_ngan, visit_id=v, ly_do="Khách để lại"
-    )
+    # 3d (21/12): tiền thừa không chặn check-out, nằm trong ví khách.
     await _ve(pool, ca, v)
-    await chay_ben_nhan(pool, CONG_NO, SO_NO)
+    await chay_ben_nhan(pool, CONG_NO, SO_NO, SO_NGHIA_VU)
     await _lui_luot(pool, v, 40)
     t = (await _ton(pool, v))["CHUA_TRA_LAI"]
     assert _dich(t) == {
@@ -158,11 +154,11 @@ async def test_quay_khong_keo_moi_luot_cu_chi_viec_ton_that(pool: asyncpg.Pool) 
     assert v not in await _tren_quay(pool, ca)
 
 
-async def test_chua_lam_luot_hom_truoc_chua_dong_noi_dung_va_dan_check_out(
+async def test_da_thu_chua_lam_luot_hom_truoc_khong_con_la_viec_ton(
     pool: asyncpg.Pool,  # noqa: F811
 ) -> None:
-    """Bấm thật: "lượt đã đóng" trong khi Check-out liệt kê chính khách ấy là
-    lượt hôm trước CÒN MỞ. Chữ theo trạng thái lượt + nút sang Check-out."""
+    """Lượt hôm trước đã thu, chưa làm, chưa đóng: tiền là NHẬN TRƯỚC, không phải
+    ví khách → không lên việc tồn (trước 3d từng hiện dòng "chưa làm")."""
     ca = await _dung(pool)
     v, _o = await _luot(pool, ca)
     await _thu(pool, ca, v)  # đã thu, chưa làm, chưa đóng lượt
@@ -171,13 +167,12 @@ async def test_chua_lam_luot_hom_truoc_chua_dong_noi_dung_va_dan_check_out(
         " WHERE visit_id = $1::uuid",
         v,
     )
-    await chay_ben_nhan(pool, CONG_NO, SO_NO)  # sổ đọc trạng thái hiện tại
-    t = (await _ton(pool, v)).get("CHUA_LAM")
-    assert t is not None, "lượt hôm trước đã thu chưa làm phải là việc tồn"
-    assert t["luot_con_mo"] is True
-    assert "lượt hôm trước" in t["mo_ta"] and "chưa đóng" in t["mo_ta"]
-    assert "lượt đã đóng" not in t["mo_ta"]
-    assert t["xu_ly"]["href"] == f"/reception/checkout?luot={v}"
+    await chay_ben_nhan(pool, CONG_NO, SO_NO, SO_NGHIA_VU)
+    # Tuyền chốt 21/12 (tài chính 3d): việc tồn "phòng khám nợ khách" chỉ còn
+    # tiền trong VÍ khách. Đã thu chưa làm = nhận trước, không phải ví — không
+    # lên việc tồn; lượt còn mở vẫn nằm ở màn Check-out.
+    assert "CHUA_LAM" not in await _ton(pool, v)
+    assert "CHUA_TRA_LAI" not in await _ton(pool, v)
 
 
 async def test_luot_cu_13_ngay_con_mo_xem_va_dong_duoc_qua_lien_ket(

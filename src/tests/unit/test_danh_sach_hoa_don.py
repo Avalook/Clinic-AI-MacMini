@@ -444,38 +444,16 @@ def test_duong_xu_ly_theo_loai_viec_ton() -> None:
     assert duong_xu_ly(dict(base, loai="LA_HOAC")) is None
 
 
-def test_mo_ta_chua_lam_noi_dung_trang_thai_luot() -> None:
-    """Bấm thật 14/10: việc tồn nói "lượt đã đóng" trong khi Check-out liệt kê
-    chính khách ấy là lượt hôm trước CÒN MỞ. Chữ phải theo trạng thái lượt."""
+def test_tien_thua_trong_vi_la_mot_viec_ton_cua_luot() -> None:
+    """3d (Tuyền 21/12): phòng khám nợ khách = tiền thừa trong ví — mỗi lượt một
+    dòng "Chưa trả lại khách", số = phần còn trong ví (sổ nghĩa vụ)."""
     from clinicai.services.hoa_don_projection import gom_viec_ton
 
-    dong = [dict(ten="Ghế điện từ trường", so_tien=3_000_000, loai="CHUA_LAM")]
-    mo = gom_viec_ton(
+    ton = gom_viec_ton(
         hoan=[],
         ck=[],
         no=[],
-        tien_thua={"v1": dict(tong=3_000_000, dong=dong)},
-        luot={
-            "v1": dict(
-                patient_id="p",
-                ten="A",
-                ma_bn="A1",
-                luc=_tg(12),
-                luot_tao_luc=_tg(12),
-                luot_dong_luc=None,
-            )
-        },
-    )
-    assert "lượt hôm trước (12/10) chưa đóng" in mo[0]["mo_ta"]
-    assert "đóng lượt hoặc làm tiếp" in mo[0]["mo_ta"]
-    assert "đã đóng, khách đã về" not in mo[0]["mo_ta"]
-    assert mo[0]["luot_con_mo"] is True and mo[0]["luot_ngay"] == "2026-10-12"
-    assert mo[0]["xu_ly"]["href"] == "/reception/checkout?luot=v1"
-    da_dong = gom_viec_ton(
-        hoan=[],
-        ck=[],
-        no=[],
-        tien_thua={"v1": dict(tong=3_000_000, dong=dong)},
+        tien_thua={"v1": dict(tong=480_000)},
         luot={
             "v1": dict(
                 patient_id="p",
@@ -487,10 +465,11 @@ def test_mo_ta_chua_lam_noi_dung_trang_thai_luot() -> None:
             )
         },
     )
-    assert "lượt đã đóng, khách đã về" in da_dong[0]["mo_ta"]
-    assert (
-        da_dong[0]["luot_con_mo"] is False and da_dong[0]["luot_ngay"] == "2026-10-13"
-    )
+    assert len(ton) == 1
+    assert ton[0]["loai"] == "CHUA_TRA_LAI" and ton[0]["so_tien"] == 480_000
+    assert ton[0]["kind"] == "dich_vu" and ton[0]["nhom_no"] == "no_phong_kham"
+    assert "ví khách" in ton[0]["mo_ta"]
+    assert ton[0]["luot_con_mo"] is False and ton[0]["luot_ngay"] == "2026-10-13"
 
 
 def test_luc_that_dau_ky_lay_ngay_that_cua_luot() -> None:

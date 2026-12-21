@@ -12,6 +12,7 @@ from typing import Any
 import asyncpg
 
 from clinicai.api.identity import StaffIdentity
+from clinicai.core.tran import canh_bao_neu_day
 from clinicai.permissions.can import doi_quyen
 from clinicai.services.cong_no_service import tien_vn
 from clinicai.services.tai_chinh.ghi.xu_ly_no import QUYEN_XU_LY, so_ngay_nhac
@@ -68,6 +69,7 @@ SELECT x.id::text AS id, x.visit_id::text AS visit_id, x.so_tien, x.ly_do, x.luc
  ORDER BY x.luc DESC
  LIMIT 200
 """
+_TRAN_XOA = 200  # chỉ hiện 200 lần xoá gần nhất; chạm trần thì log kêu
 
 
 #: Ví theo PHẦN (lượt / liệu trình) còn > 0, kèm ví cả khách — gồm phần ``vi`` (âm
@@ -171,6 +173,7 @@ async def no_va_vi(pool: asyncpg.Pool, identity: StaffIdentity) -> dict[str, Any
         so_ngay = await so_ngay_nhac(conn, cid)
         no = [dong_no(r, so_ngay, co_the_xu_ly) for r in await conn.fetch(_NO_SQL, cid)]
         xoa = [dong_xoa(r, co_the_xu_ly) for r in await conn.fetch(_XOA_SQL, cid)]
+        canh_bao_neu_day("xoa_no.da_xoa", len(xoa), _TRAN_XOA)
         vi = [dong_vi(r, co_the_xu_ly) for r in await conn.fetch(_VI_SQL, cid)]
     return {
         "so_ngay_nhac": so_ngay,
@@ -182,4 +185,11 @@ async def no_va_vi(pool: asyncpg.Pool, identity: StaffIdentity) -> dict[str, Any
     }
 
 
-__all__ = ["NHOM_TUOI", "dong_no", "dong_vi", "dong_xoa", "nhom_tuoi", "no_va_vi"]
+__all__ = [
+    "NHOM_TUOI",
+    "dong_no",
+    "dong_vi",
+    "dong_xoa",
+    "nhom_tuoi",
+    "no_va_vi",
+]

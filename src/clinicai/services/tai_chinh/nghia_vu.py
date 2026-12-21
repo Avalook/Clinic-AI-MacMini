@@ -53,11 +53,13 @@ def so_du_nguon(d: DongNguon, gia: int) -> SoDu:
     ch = d.cho_hoan
     if d.giu_trong_goi:
         return SoDu(0, 0, ch, 0)  # tiền nằm ở phần gói (``_GOI_SQL``)
+    # Ví chỉ từ tiền ĐÃ VỀ: CK chờ xác minh coi là đã trả (không phải khách nợ)
+    # nhưng chưa thành ví — xác minh xong mới vào ví.
+    da_ve = d.giu - d.cho_ck
     if d.ghi_nhan:
-        du = d.giu - gia
-        return SoDu(max(du, 0), 0, ch, max(-du, 0))
+        return SoDu(max(da_ve - gia, 0), 0, ch, max(gia - d.giu, 0))
     if d.bo:
-        return SoDu(d.giu, 0, ch, 0)
+        return SoDu(max(da_ve, 0), 0, ch, 0)
     return SoDu(0, d.giu, ch, 0)
 
 
@@ -78,12 +80,16 @@ class Goi:
     cho_hoan: int
     da_dung: int
     het: bool
+    #: phần ``giu`` ở lần thu CK chờ xác minh — chưa về, không thành ví
+    cho_ck: int = 0
 
 
 def so_du_goi(g: Goi) -> SoDu:
     con = g.giu - g.da_dung
     du, no = max(con, 0), max(-con, 0)
-    return SoDu(du if g.het else 0, 0 if g.het else du, g.cho_hoan, no)
+    if g.het:
+        return SoDu(max(con - g.cho_ck, 0), 0, g.cho_hoan, no)
+    return SoDu(0, du, g.cho_hoan, no)
 
 
 #: Liệu trình của các khách: tiền trả trước (dòng ``lieu_trinh`` của lần thu còn
@@ -94,7 +100,7 @@ SELECT lt.id::text AS lieu_trinh_id, lt.clinic_patient_id::text AS khach,
        coalesce(t.giu, 0) + coalesce((
            SELECT sum(g.giu_con * g.giu_don_gia)
              FROM public.lieu_trinh_dong_giu(lt.clinic_id, lt.id) g), 0) AS giu,
-       coalesce(t.cho, 0) AS cho,
+       coalesce(t.cho, 0) AS cho, coalesce(t.cho_ck, 0) AS cho_ck,
        lt.don_gia * (
            SELECT count(*) FROM public.lieu_trinh_buoi b
              JOIN public.service_order o
@@ -114,7 +120,9 @@ SELECT lt.id::text AS lieu_trinh_id, lt.clinic_patient_id::text AS khach,
        ) AS da_dung
   FROM public.lieu_trinh lt
   LEFT JOIN LATERAL (
-       SELECT sum(bl.line_total - coalesce(h.hoan, 0)) AS giu, sum(h.cho) AS cho
+       SELECT sum(bl.line_total - coalesce(h.hoan, 0)) AS giu, sum(h.cho) AS cho,
+              sum(bl.line_total - coalesce(h.hoan, 0))
+                  FILTER (WHERE c.status = 'PENDING_VERIFICATION') AS cho_ck
          FROM public.payment_bill_line bl
          JOIN public.payment_cycle c
            ON c.clinic_id = bl.clinic_id AND c.payment_cycle_id = bl.payment_cycle_id
@@ -150,6 +158,7 @@ async def so_du_cac_goi(
             int(r["cho"]),
             int(r["da_dung"] or 0),
             bool(r["het"]),
+            int(r["cho_ck"] or 0),
         )
         out[f"lieu_trinh:{g.lieu_trinh_id}"] = (str(r["khach"]), so_du_goi(g))
     return out

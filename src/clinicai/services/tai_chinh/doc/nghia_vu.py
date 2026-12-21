@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import dataclasses
 from datetime import datetime
+from typing import Any
 
 import asyncpg
+
+from clinicai.services.co_so_bao_cao import sql_cua_co_so_ngung
 
 
 @dataclasses.dataclass(frozen=True)
@@ -79,3 +82,45 @@ async def vi_cac_khach(
     ids = sorted({str(k) for k in khach_ids if k})
     rows = await conn.fetch(_VI_CAC_KHACH_SQL, clinic_id, ids) if ids else []
     return {str(r["khach"]): int(r["vi"]) for r in rows if int(r["vi"]) > 0}
+
+
+#: Lượt còn TIỀN THỪA TRONG VÍ (3d — thay sổ nợ chiều PHAI_TRA): phần lượt có ví
+#: > 0, tính tới phần khách đã tiêu (không quá ví cả khách). Một câu hỏi — một
+#: truy vấn, dùng chung cho quầy thu (kéo lượt cũ về) và việc tồn ở /hoa-don.
+#: Tham số $1 = phòng khám; ghép vào truy vấn khác thì giữ $1 là phòng khám.
+VI_LUOT_MO_SQL = """
+SELECT w.visit_id, w.clinic_patient_id, w.loai, w.luc,
+       least(w.so_du_vi, w.vi_khach) AS so_tien
+  FROM (SELECT c.*,
+               sum(c.so_du_vi) OVER (PARTITION BY c.clinic_patient_id) AS vi_khach
+          FROM (SELECT DISTINCT ON (clinic_patient_id, phan)
+                       clinic_patient_id, phan, visit_id, so_du_vi, loai, luc
+                  FROM public.so_nghia_vu
+                 WHERE clinic_id = $1::uuid
+                 ORDER BY clinic_patient_id, phan, seq DESC) c) w
+ WHERE w.phan LIKE 'luot:%' AND least(w.so_du_vi, w.vi_khach) > 0
+"""
+
+_VI_LUOT_MO_DOC_SQL = (
+    "SELECT w.visit_id::text AS visit_id, w.clinic_patient_id::text AS patient_id,"
+    " w.loai, w.luc, w.so_tien, p.full_name AS ten, p.patient_code AS ma_bn,"
+    " v.created_at AS luot_tao_luc, v.closed_at AS luot_dong_luc"
+    " FROM (" + VI_LUOT_MO_SQL + ") w"
+    " JOIN public.patient p ON p.clinic_patient_id = w.clinic_patient_id"
+    " LEFT JOIN public.visit v ON v.clinic_id = $1::uuid AND v.visit_id = w.visit_id"
+    " WHERE ($2::uuid IS NULL"
+    "        OR public.co_so_cua_luot($1::uuid, w.visit_id) = $2::uuid)"
+    # Không chọn cơ sở → không đếm lượt của cơ sở NGỪNG (như sổ nợ cũ).
+    "   AND ($2::uuid IS NOT NULL OR NOT "
+    + sql_cua_co_so_ngung("$1", "public.co_so_cua_luot($1::uuid, w.visit_id)")
+    + ") ORDER BY w.luc DESC"
+)
+
+
+async def vi_luot_mo(
+    conn: asyncpg.Connection, clinic_id: str, co_so: str | None = None
+) -> list[dict[str, Any]]:
+    """Các lượt còn tiền thừa trong ví (mọi ngày): lượt, khách, ``so_tien``,
+    ``luc`` (giờ dòng sổ), ngày thật của lượt."""
+    rows = await conn.fetch(_VI_LUOT_MO_DOC_SQL, clinic_id, co_so)
+    return [{**dict(r), "so_tien": int(r["so_tien"])} for r in rows]

@@ -33,24 +33,22 @@ export interface DongNo {
   so_tien: number | null;
 }
 
-/** Tiền thừa lúc về (06/10/2026, E2a) — máy chủ tính, màn chỉ vẽ. */
+/** Tiền thừa lúc về — máy chủ tính, màn chỉ vẽ. Chỉ BÁO, không chặn check-out
+ *  (21/12, tài chính 3d): tiền thừa đã vào ví khách, hoàn ngay nếu khách muốn. */
 export interface TienThuaKhiVe {
   tong: number;
   /** Số thừa theo hình thức khách đã trả — mặc định hoàn theo đó (G4d, R6). */
   theo_hinh_thuc?: Record<string, number>;
   dong: { ten: string | null; so_tien: number; loai: string; ly_do: string | null }[];
-  giu_lai: { id: string; so_tien: number; ly_do: string; boi: string | null; luc: string | null } | null;
-  /** Còn tiền thừa chưa hoàn / chưa giữ lại phủ đủ → chặn check-out. */
-  chan: boolean;
 }
 
 /** Hình dạng `no_khi_ve` của `GET /api/v1/reception/checkout*`. */
 export interface NoKhiVe {
   tong: number;
   dong: DongNo[];
-  /** Còn nợ (hoặc tiền thừa chưa xử lý) → máy chủ chặn check-out. */
+  /** Còn nợ → máy chủ chặn check-out. */
   chan: boolean;
-  /** Chỉ phần NỢ chặn (06/10/2026); thiếu = dữ liệu cũ, dùng `chan`. */
+  /** Như `chan` (giữ cho dữ liệu cũ). */
   chan_no?: boolean;
   tien_thua?: TienThuaKhiVe | null;
   /** Quầy thu nhận lượt này ngay chưa, theo loại — máy chủ quyết. */
@@ -91,7 +89,7 @@ export default function KhoanNoKhiVe({
   onDoi: () => void;
 }) {
   const quyen = useQuyen();
-  const [mo, setMo] = useState<"ghi" | "huy" | "giu" | null>(null);
+  const [mo, setMo] = useState<"ghi" | "huy" | null>(null);
   const [lyDo, setLyDo] = useState("");
   const [dangGui, setDangGui] = useState(false);
   const [loi, setLoi] = useState<string | null>(null);
@@ -106,17 +104,10 @@ export default function KhoanNoKhiVe({
       : null,
   ]).filter((x): x is { href: string; nhan: string } => x !== null);
 
-  // Nợ chặn riêng (tiền thừa có hộp riêng bên dưới).
   const chanNo = no.chan_no ?? no.chan;
   const tt = no.tien_thua ?? null;
 
-  async function gui(
-    hanhDong:
-      | "ghi_no"
-      | "huy_ghi_no"
-      | "giu_lai_tien_thua"
-      | "huy_giu_lai_tien_thua",
-  ) {
+  async function gui(hanhDong: "ghi_no" | "huy_ghi_no") {
     setLoi(null);
     setDangGui(true);
     try {
@@ -179,9 +170,11 @@ export default function KhoanNoKhiVe({
 
       {tt && tt.tong > 0 ? (
         <div className="space-y-1 border-t border-line pt-2">
-          <p className={`text-body font-semibold ${tt.chan ? "text-danger" : "text-ink"}`}>
-            Tiền thừa {tien(tt.tong)}
-            {tt.chan ? " — hoàn cho khách hoặc giữ lại (ghi lý do) rồi mới check-out" : ""}
+          <p className="text-body font-semibold text-ink">
+            Tiền thừa {tien(tt.tong)} — đã vào ví khách
+          </p>
+          <p className="text-meta text-ink-muted">
+            Khách muốn lấy lại ngay thì bấm hoàn; không thì để trong ví, lần sau trả bằng ví.
           </p>
           <ul className="space-y-0.5 text-meta text-ink">
             {tt.dong.map((d, i) => (
@@ -193,37 +186,14 @@ export default function KhoanNoKhiVe({
               </li>
             ))}
           </ul>
-          {tt.giu_lai ? (
-            <p className="text-meta text-ink-muted">
-              Đã giữ lại {tien(tt.giu_lai.so_tien)}
-              {tt.giu_lai.boi ? ` · ${tt.giu_lai.boi}` : ""} — “{tt.giu_lai.ly_do}”
-            </p>
-          ) : null}
           {mo === null ? (
             <div className="flex flex-wrap items-center gap-2">
-              {tt.chan ? (
-                <NutHoanTienThua
-                  visitId={visitId}
-                  tong={tt.tong}
-                  theoHinhThuc={tt.theo_hinh_thuc}
-                  onDoi={onDoi}
-                />
-              ) : null}
-              {tt.chan ? (
-                <Button size="sm" variant="secondary" onClick={() => setMo("giu")}>
-                  Giữ lại
-                </Button>
-              ) : null}
-              {tt.giu_lai ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={dangGui}
-                  onClick={() => void gui("huy_giu_lai_tien_thua")}
-                >
-                  Huỷ giữ lại
-                </Button>
-              ) : null}
+              <NutHoanTienThua
+                visitId={visitId}
+                tong={tt.tong}
+                theoHinhThuc={tt.theo_hinh_thuc}
+                onDoi={onDoi}
+              />
             </div>
           ) : null}
         </div>
@@ -234,9 +204,7 @@ export default function KhoanNoKhiVe({
           <label className="block text-meta text-ink-muted">
             {mo === "ghi"
               ? "Lý do ghi nợ (bắt buộc) — vd: khách quên ví, hẹn mai chuyển khoản"
-              : mo === "giu"
-                ? "Lý do giữ lại tiền thừa (bắt buộc) — vd: khách để lại trừ lần sau"
-                : "Lý do huỷ ghi nợ (bắt buộc)"}
+              : "Lý do huỷ ghi nợ (bắt buộc)"}
             <input
               value={lyDo}
               onChange={(e) => setLyDo(e.target.value)}
@@ -250,17 +218,9 @@ export default function KhoanNoKhiVe({
               size="sm"
               variant={mo === "huy" ? "danger" : "primary"}
               disabled={dangGui || lyDo.trim().length < 3}
-              onClick={() =>
-                void gui(mo === "ghi" ? "ghi_no" : mo === "giu" ? "giu_lai_tien_thua" : "huy_ghi_no")
-              }
+              onClick={() => void gui(mo === "ghi" ? "ghi_no" : "huy_ghi_no")}
             >
-              {dangGui
-                ? "Đang lưu…"
-                : mo === "ghi"
-                  ? `Ghi nợ ${tien(no.tong)}`
-                  : mo === "giu"
-                    ? `Giữ lại ${tien(tt?.tong ?? 0)}`
-                    : "Huỷ ghi nợ"}
+              {dangGui ? "Đang lưu…" : mo === "ghi" ? `Ghi nợ ${tien(no.tong)}` : "Huỷ ghi nợ"}
             </Button>
             <Button
               size="sm"

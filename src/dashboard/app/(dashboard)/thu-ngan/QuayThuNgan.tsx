@@ -1101,8 +1101,8 @@ function TienThuaKhoi({
         <NutHoanTienThua visitId={visitId} tong={tt.tong} nhan="Hoàn tiền thừa" onDoi={onDoi} />
       </div>
       <p className="mt-1 text-meta text-ink-muted">
-        Máy hoàn đúng số còn thừa của từng dòng. Khách không lấy lại: lúc check-out chọn “Giữ lại” và ghi lý do. Máy không tự trừ tiền
-        thừa vào dịch vụ khác — thu dịch vụ mới đủ số, rồi hoàn khoản thừa.
+        Máy hoàn đúng số còn thừa của từng dòng. Khách không lấy lại: tiền nằm trong ví khách, lần sau
+        chọn “Ví” khi thu.
       </p>
     </div>
   );

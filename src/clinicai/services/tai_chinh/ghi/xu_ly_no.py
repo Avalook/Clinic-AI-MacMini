@@ -107,8 +107,8 @@ async def khoi_phuc_no(
         r = await conn.fetchrow(_DONG_XOA_SQL, cid, xid, identity.staff_id, s)
         if r is None:
             co = await conn.fetchval(
-                "SELECT true FROM public.xoa_no WHERE clinic_id = $1::uuid"
-                " AND id = $2::uuid",
+                "SELECT EXISTS (SELECT 1 FROM public.xoa_no"
+                " WHERE clinic_id = $1::uuid AND id = $2::uuid)",
                 cid,
                 xid,
             )

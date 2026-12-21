@@ -750,17 +750,6 @@ def duong_xu_ly(v: Mapping[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def _mo_ta_chua_lam(ten: Any, luot: Mapping[str, Any]) -> str:
-    """ "Đã thu – khách về chưa làm": nói đúng trạng thái lượt. Sổ coi "đã về" =
-    đã đóng HOẶC tạo trước hôm nay (cố ý, R14) — lượt hôm trước CHƯA đóng vẫn có
-    thể hiện ở "Lượt tồn đọng" của màn Check-out, nên không được viết "đã đóng"."""
-    if isinstance(luot.get("luot_dong_luc"), datetime):
-        return f"{ten} chưa làm — lượt đã đóng, khách đã về"
-    ngay = _ngay_vn(luot.get("luot_tao_luc"))
-    hom = f" ({ngay[8:10]}/{ngay[5:7]})" if ngay else ""
-    return f"{ten} chưa làm — lượt hôm trước{hom} chưa đóng; đóng lượt hoặc làm tiếp"
-
-
 def gom_viec_ton(
     *,
     hoan: Sequence[Mapping[str, Any]],
@@ -842,28 +831,16 @@ def gom_viec_ton(
         )
     for vid, t in tien_thua.items():
         k = luot.get(vid) or {}
-        for d in t.get("dong", []):
-            chua_lam = d.get("loai") == "CHUA_LAM"
-            thuoc = d.get("loai") == "THUOC"
-            them(
-                "CHUA_LAM" if chua_lam else "CHUA_TRA_LAI",
-                k.get("luc"),
-                k,
-                so_tien=int(d["so_tien"]),
-                ma=None,
-                visit_id=vid,
-                kind="thuoc" if thuoc else "dich_vu",
-                mo_ta=(
-                    _mo_ta_chua_lam(d["ten"], k)
-                    if chua_lam
-                    else f"Thuốc {d['ten']}: đã thu mà chưa giao / khách trả lại"
-                    " — phải trả khách"
-                    if thuoc
-                    else f"Bỏ {d['ten']} sau khi đã thu"
-                    if d.get("loai") != "KHONG_LAM"
-                    else f"Không làm {d['ten']} sau khi đã thu"
-                ),
-                nguoi=None,
-            )
+        them(
+            "CHUA_TRA_LAI",
+            k.get("luc"),
+            k,
+            so_tien=int(t["tong"]),
+            ma=None,
+            visit_id=vid,
+            kind="dich_vu",
+            mo_ta="Tiền thừa trong ví khách — hoàn cho khách hoặc để dùng lần sau",
+            nguoi=None,
+        )
     out.sort(key=lambda v: v["luc"] or "")
     return out

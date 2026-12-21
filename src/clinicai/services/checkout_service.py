@@ -1085,15 +1085,11 @@ async def _gan_doi_tac_tu_thu(
                     conn, clinic_id=clinic_id, visit_id=visit_id, hd_dich_vu=dich_vu
                 )
             ).cho_api()
-            # TIỀN THỪA (Tuyền chốt 06/10/2026, E2a): còn tiền thừa chưa hoàn /
-            # chưa "giữ lại" (kèm lý do) → chặn check-out, nhưng hai lối qua
-            # ngay trong hộp. `chan` của no_khi_ve gộp cả hai để mọi nút
-            # Check-out khoá đúng; `chan_no` giữ nghĩa cũ (chỉ nợ).
-            tt = await tien_thua_khi_ve(conn, clinic_id, visit_id)
+            # TIỀN THỪA: chỉ BÁO (đã vào ví khách) + cho hoàn ngay — không chặn
+            # check-out (Tuyền chốt 21/12, tài chính 3d; thay luật chặn 06/10).
             nkv = d["no_khi_ve"]
             nkv["chan_no"] = bool(nkv.get("chan"))
-            nkv["tien_thua"] = tt
-            nkv["chan"] = bool(nkv.get("chan")) or bool(tt["chan"])
+            nkv["tien_thua"] = await tien_thua_khi_ve(conn, clinic_id, visit_id)
             if d.get("has_drug") and not d.get("paid_drug"):
                 thuoc = await tinh_hoa_don(
                     conn, clinic_id=clinic_id, visit_id=visit_id, kind="thuoc"
@@ -1130,22 +1126,6 @@ def build_blockers(row: dict[str, Any]) -> list[dict[str, Any]]:
                     f"Khách còn nợ {tien_vn(no.get('tong'))}đ"
                     + (f" (+{chua_gia} khoản chưa có giá)" if chua_gia else "")
                     + " — thu ngay hoặc ghi nợ (kèm lý do) mới check-out được"
-                ),
-            }
-        )
-
-    tt = no.get("tien_thua") or {}
-    if tt.get("chan"):
-        from clinicai.services.cong_no_service import tien_vn
-
-        out.append(
-            {
-                "type": "tien_thua",
-                "chan": True,
-                "message": (
-                    f"Còn tiền thừa {tien_vn(tt.get('tong'))}đ chưa xử lý — bấm"
-                    " “Đã hoàn cho khách” (máy hoàn đúng số) hoặc “Giữ lại” (ghi"
-                    " lý do) rồi mới check-out được"
                 ),
             }
         )

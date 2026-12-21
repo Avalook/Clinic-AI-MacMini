@@ -118,12 +118,16 @@ async def test_thu_thuoc_chua_giao_luot_dang_mo_khong_ra_viec_ton(q: Quay) -> No
     assert await _viec_ton_thuoc(q) == []
 
 
-async def test_thu_thuoc_chua_giao_khach_ve_truoc_moi_la_viec_ton(q: Quay) -> None:
+async def test_thu_thuoc_chua_giao_khach_ve_la_nhan_truoc_khong_len_viec_ton(
+    q: Quay,
+) -> None:
+    """Tuyền chốt 21/12 (tài chính 3d): thuốc đã thu chưa giao = NHẬN TRƯỚC (còn
+    giao được, chờ ở màn Nhà thuốc), không phải ví khách → không lên việc tồn."""
     rx, _, lo = await _san_sang(q, 10, 100)
     await _thu(q)
     await _ve(q)
     await chay_ben_nhan(q.pool, CONG_NO, SO_NO)
-    assert await _viec_ton_thuoc(q) == [("CHUA_TRA_LAI", 10 * GIA)]
+    assert await _viec_ton_thuoc(q) == []
     await _giao(q, rx, lo, 10)
     await chay_ben_nhan(q.pool, CONG_NO, SO_NO)
     assert await _viec_ton_thuoc(q) == []

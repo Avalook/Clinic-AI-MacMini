@@ -49,7 +49,9 @@ def test_21_lego_theo_thu_tu_thanh_ben() -> None:
     # tài chính M14, 21/12/2026) = 28.
     assert len(MAN) == 28
     assert list(MAN)[:3] == ["tiep_don", "do_sinh_hieu", "tu_van"]
-    assert list(MAN)[-2:] == ["doi_tac", "xu_ly_no_vi"]
+    # Đối tác luôn là lego cuối; "Nợ và ví" đứng sau màn Vận hành của quản lý.
+    assert list(MAN)[-1] == "doi_tac"
+    assert list(MAN).index("xu_ly_no_vi") == list(MAN).index("van_hanh") + 1
     assert [v for v, ks in PRESET.items() if "xu_ly_no_vi" in ks] == ["MANAGEMENT"]
     # Lego 19 chỉ nằm trong gói mẫu Quản lý.
     assert [v for v, ks in PRESET.items() if "nhan_su" in ks] == ["MANAGEMENT"]

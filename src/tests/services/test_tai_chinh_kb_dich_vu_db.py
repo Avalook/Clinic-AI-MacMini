@@ -29,7 +29,6 @@ from clinicai.services.service_selection_service import (
     ServiceSelectionService,
     cho_khach_quyet,
 )
-from clinicai.services.tien_thua_service import TienThuaService
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
@@ -316,10 +315,7 @@ async def test_kb6_hom_nay_tra_lai_dich_vu_da_lam_tien_vao_vi(
     await so.het_ngay(Ngay(tien=1080, dt=1080))
     await _hoan_tac_xong(pool, ca, o["sa"])
     await _huy_bat_dau(pool, ca, o["sa"])
-    await _bo(pool, ca, o["sa"])
-    await TienThuaService(pool).giu_lai(
-        identity=ca.thu_ngan, visit_id=v, ly_do="Khách để lại lần sau dùng"
-    )
+    await _bo(pool, ca, o["sa"])  # khách để lại lần sau dùng — tự vào ví (3d)
     await so.het_ngay(Ngay(dt=-1080, vi=1080))
     await so.ket_thuc()
 

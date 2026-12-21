@@ -142,20 +142,17 @@ async def test_da_thu_khach_ve_chua_lam_la_chua_tra_lai(pool: asyncpg.Pool) -> N
     assert not [v for v in _cua_luot(mo, q.visit_id) if v["loai"] == "CHUA_LAM"]
     assert mo["khach"][0]["chua_tra_lai"] == 0
 
-    # Check-out, khách về: SÂ 250k đã thu mà chưa làm → nợ khách.
+    # Check-out, khách về: SÂ 250k đã thu mà chưa làm. Cột hoá đơn của khách vẫn
+    # ghi 250k chưa trả lại; nhưng tiền ấy là NHẬN TRƯỚC (SÂ còn làm được), không
+    # phải ví → không lên việc tồn (Tuyền chốt 21/12, tài chính 3d).
     await pool.execute(
         "UPDATE visit SET closed_at=now() WHERE visit_id=$1::uuid", q.visit_id
     )
     await so_lai(pool, q.visit_id)
     ve = await svc.xem(identity=ql, tu=ngay, den=ngay, tim=f"TT-{q.duoi}")
-    ton = [v for v in _cua_luot(ve, q.visit_id) if v["loai"] == "CHUA_LAM"]
-    assert [(v["so_tien"], v["ten_loai"]) for v in ton] == [
-        (250_000, "Đã thu – khách về chưa làm")
-    ]
-    assert "chưa làm" in ton[0]["mo_ta"]
+    assert _cua_luot(ve, q.visit_id) == []
     [khach] = ve["khach"]
     assert khach["chua_tra_lai"] == 250_000
-    assert khach["viec_ton"] == _cua_luot(ve, q.visit_id)
     # Chi tiết khách liệt kê TỪNG khoản chưa trả lại: tên · số tiền · loại · ngày lượt
     # (lượt khác ngày vẫn ghi rõ nó thuộc lượt nào) — tổng = các khoản + hoàn chờ.
     [muc] = khach["tien_thua"]

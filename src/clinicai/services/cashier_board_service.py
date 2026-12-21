@@ -53,7 +53,7 @@ from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
 from clinicai.services.quay_thu_tong import thuc_thu_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
-from clinicai.services.tai_chinh.doc.nghia_vu import vi_cac_khach
+from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL, vi_cac_khach
 
 if TYPE_CHECKING:
     from clinicai.services.bill_service import HoaDon
@@ -270,8 +270,8 @@ WITH v AS (
             -- /hoa-don mở đúng khách tại đây, nên mọi khoản việc tồn phải có chỗ
             -- xử lý, không bị cắt bởi hạn ngày của vế "đã về" bên dưới:
             --  · chuyển khoản CHỜ xác minh bất kể tuổi lượt ("Đã nhận tiền");
-            --  · tiền phòng khám còn nợ khách (sổ nợ, chiều PHAI_TRA còn số dư)
-            --    — khối "Tiền thừa" có nút hoàn.
+            --  · tiền thừa còn trong ví khách (sổ nghĩa vụ) — khối "Tiền thừa"
+            --    có nút hoàn.
             SELECT pc.visit_id FROM public.payment_cycle pc
              WHERE $4::boolean AND pc.clinic_id = $1::uuid
                AND pc.status = 'PENDING_VERIFICATION'
@@ -279,16 +279,11 @@ WITH v AS (
     + _chua_ngung("pc.visit_id")
     + """
             UNION ALL
-            SELECT n.visit_id FROM public.so_no n
-             WHERE $4::boolean AND n.clinic_id = $1::uuid
-               AND n.chieu = 'PHAI_TRA' AND n.so_du > 0
-               AND """
-    + _chua_ngung("n.visit_id")
+            SELECT w.visit_id FROM ("""
+    + VI_LUOT_MO_SQL
+    + """) w WHERE $4::boolean AND """
+    + _chua_ngung("w.visit_id")
     + """
-               AND NOT EXISTS (SELECT 1 FROM public.so_no m
-                                WHERE m.clinic_id = n.clinic_id
-                                  AND m.visit_id = n.visit_id
-                                  AND m.chieu = n.chieu AND m.seq > n.seq)
             UNION ALL
             SELECT old.visit_id FROM public.visit old
              WHERE $4::boolean AND old.clinic_id=$1::uuid AND old.created_at<$2

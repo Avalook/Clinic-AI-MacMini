@@ -63,6 +63,9 @@ class DongNguon:
     giu: int = 0
     #: phiếu hoàn đang chờ chi của nguồn này
     cho_hoan: int = 0
+    #: phần ``giu`` nằm ở lần thu CHUYỂN KHOẢN đang chờ xác minh — tiền chưa về,
+    #: không được thành ví (cùng luật quầy ``dong_tien_thua``)
+    cho_ck: int = 0
     #: liệu trình mà tiền trả trước trả cho buổi này (buổi ``tra_truoc``)
     goi_tra_truoc: str | None = None
     #: buổi lẻ đã thu rồi huỷ: tiền GIỮ TRONG GÓI (``lieu_trinh_dong_giu``) — phần
@@ -121,6 +124,7 @@ WITH dong AS (
     SELECT bl.source_type, bl.source_id, bl.visit_id, bl.line_total,
            bl.unit_price * bl.quantity AS gia, pc.created_at,
            pc.status IN ('PAID', 'PENDING_VERIFICATION') AS song,
+           pc.status = 'PENDING_VERIFICATION' AS cho_xm,
            coalesce(h.hoan, 0) AS hoan, coalesce(h.cho, 0) AS cho,
            coalesce((SELECT sum(t.so_tien) FROM public.tien_hoan_thuoc t
                       WHERE t.clinic_id = bl.clinic_id
@@ -148,6 +152,7 @@ SELECT source_type, source_id, min(visit_id::text) AS visit_id,
            AS tien_thu,
        coalesce(sum(line_total - hoan) FILTER (WHERE song), 0) AS giu,
        coalesce(sum(cho) FILTER (WHERE song), 0) AS cho,
+       coalesce(sum(line_total - hoan) FILTER (WHERE cho_xm), 0) AS cho_ck,
        (array_agg(gia ORDER BY created_at DESC))[1] AS gia_cu
   FROM dong GROUP BY source_type, source_id
 """
@@ -203,6 +208,7 @@ def dung_nguon(
                 bo=bool(r["bo"]),
                 giu=int(x.get("giu") or 0),
                 cho_hoan=int(x.get("cho") or 0),
+                cho_ck=int(x.get("cho_ck") or 0),
                 goi_tra_truoc=r["goi"],
                 giu_trong_goi=bool(r.get("giu_goi")),
             )
@@ -228,6 +234,7 @@ def dung_nguon(
                 bo=st == "exam" and bool(chon) and gia not in song,
                 giu=int(x["giu"] or 0),
                 cho_hoan=int(x["cho"] or 0),
+                cho_ck=int(x.get("cho_ck") or 0),
             )
         )
     return out

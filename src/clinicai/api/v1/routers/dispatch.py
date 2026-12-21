@@ -510,42 +510,6 @@ async def checkout_hoan_tien_thua(
     )
 
 
-@router.post("/reception/checkout/giu-lai-tien-thua")
-async def checkout_giu_lai_tien_thua(
-    body: TienThuaRequest,
-    identity: StaffIdentity = Depends(get_current_identity),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-) -> dict[str, Any]:
-    """Khách không lấy lại tiền thừa — ghi lý do (bắt buộc), ai, lúc nào."""
-    from clinicai.services.payment_access_service import authorize_payment
-    from clinicai.services.tien_thua_service import TienThuaService
-
-    identity = await authorize_payment(
-        pool, identity, visit_id=str(body.visit_id), kind="dich_vu"
-    )
-    return await TienThuaService(pool).giu_lai(
-        identity=identity, visit_id=str(body.visit_id), ly_do=body.ly_do
-    )
-
-
-@router.post("/reception/checkout/huy-giu-lai-tien-thua")
-async def checkout_huy_giu_lai_tien_thua(
-    body: TienThuaRequest,
-    identity: StaffIdentity = Depends(get_current_identity),
-    pool: asyncpg.Pool = Depends(get_db_pool),
-) -> dict[str, Any]:
-    """Hoàn tác "giữ lại tiền thừa" — chỉ khi khách chưa check-out."""
-    from clinicai.services.payment_access_service import authorize_payment
-    from clinicai.services.tien_thua_service import TienThuaService
-
-    identity = await authorize_payment(
-        pool, identity, visit_id=str(body.visit_id), kind="dich_vu"
-    )
-    return await TienThuaService(pool).huy_giu_lai(
-        identity=identity, visit_id=str(body.visit_id), ly_do=body.ly_do
-    )
-
-
 class ThresholdRequest(BaseModel):
     """``room_id`` để trống = ngưỡng mặc định của phòng khám."""
 
