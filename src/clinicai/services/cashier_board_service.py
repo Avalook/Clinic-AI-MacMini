@@ -53,6 +53,7 @@ from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
 from clinicai.services.quay_thu_tong import thuc_thu_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
+from clinicai.services.tai_chinh.doc.nghia_vu import vi_cac_khach
 
 if TYPE_CHECKING:
     from clinicai.services.bill_service import HoaDon
@@ -899,26 +900,22 @@ class CashierBoardService:
                 want_svc=want_svc,
                 no_theo_chi_dinh=no_theo_chi_dinh,
             )
-            # Tiền thừa (hoàn tác 01/10/2026): đã thu cho chỉ định nay đã bỏ /
-            # không làm — quầy hoàn cho khách hoặc trừ vào dịch vụ khác.
+            # Tiền thừa: đã thu cho chỉ định nay bỏ / không làm (hoàn hoặc trừ).
             thua = await tien_thua_cua_luot(conn, identity.clinic_id, vids)
-            # Chỉ định đã xoá (06/10/2026): vẫn hiện ở quầy dịch vụ — gạch
-            # ngang, ai xoá, lúc nào, lần mấy — không biến mất im lặng.
+            # Chỉ định đã xoá: vẫn hiện, gạch ngang, ai / lúc nào / lần mấy.
             da_bo = (
                 await da_bo_cua_cac_luot(conn, identity.clinic_id, vids)
                 if want_svc
                 else {}
             )
-            # Công ty trong hồ sơ khách (16/10/2026): quầy hiện ô tick "xuất hoá
-            # đơn về công ty" nếu khách có; tick theo LƯỢT thu, không theo hồ sơ.
-            cong_ty = await cong_ty_cua_khach(
-                conn,
-                identity.clinic_id,
-                [i.get("clinic_patient_id") for i in out["items"]],
-            )
+            # Công ty trong hồ sơ (ô "xuất hoá đơn về công ty") + ví khách (3c).
+            khach = [i.get("clinic_patient_id") for i in out["items"]]
+            cong_ty = await cong_ty_cua_khach(conn, identity.clinic_id, khach)
+            vi = await vi_cac_khach(conn, identity.clinic_id, khach)
             for item in out["items"]:
                 item["tien_thua"] = thua.get(item["visit_id"])
                 item["cong_ty"] = cong_ty.get(str(item.get("clinic_patient_id")), [])
+                item["vi"] = vi.get(str(item.get("clinic_patient_id")), 0)
                 if want_svc:
                     item["da_bo_chi_dinh"] = da_bo.get(item["visit_id"], [])
         if want_svc:

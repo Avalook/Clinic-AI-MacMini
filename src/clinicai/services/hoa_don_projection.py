@@ -7,6 +7,7 @@ from typing import Any
 from clinicai.core.clock import CLINIC_TZ, iso
 from clinicai.services.phan_thu import (
     CHUYEN_KHOAN,
+    TEN_HINH_THUC,
     TIEN_MAT,
     chuan_hinh_thuc,
     doc_phan_db,
@@ -35,8 +36,6 @@ TEN_VIEC_TON: dict[str, str] = {
     "GHI_NO": "Ghi nợ chưa thu",
 }
 
-_TEN_HINH_THUC = {"CASH": "Tiền mặt", "TRANSFER": "Chuyển khoản", "QR": "Chuyển khoản"}
-
 
 def _su_kien(
     row: dict[str, Any],
@@ -47,8 +46,8 @@ def _su_kien(
     """Những gì làm tiền của phiếu thay đổi SAU khi bấm thu, theo giờ. Thuần."""
     ev: list[dict[str, Any]] = []
     for d in doi_ht:
-        cu = _TEN_HINH_THUC.get(str(d.get("method_cu") or ""), "Không rõ")
-        moi = _TEN_HINH_THUC.get(str(d.get("method_moi") or ""), "Không rõ")
+        cu = TEN_HINH_THUC.get(str(d.get("method_cu") or ""), "Không rõ")
+        moi = TEN_HINH_THUC.get(str(d.get("method_moi") or ""), "Không rõ")
         ev.append(
             {
                 "luc": iso(d.get("luc")),
@@ -77,7 +76,7 @@ def _su_kien(
                 "luc": r["hoan_luc"] or r["huy_luc"] or r["lap_luc"],
                 "loai": "HOAN_TIEN",
                 "nguoi": r["nguoi_hoan"] or r["nguoi_lap"],
-                "mo_ta": _TEN_HINH_THUC.get(str(r.get("hinh_thuc") or ""), ""),
+                "mo_ta": TEN_HINH_THUC.get(str(r.get("hinh_thuc") or ""), ""),
                 "ly_do": r["ly_do"],
                 "so_tien": -int(r["so_tien"]),
                 "trang_thai": r["trang_thai"],

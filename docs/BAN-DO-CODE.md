@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-21 19:17. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-21 19:46. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -255,9 +255,9 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 ### `/no-va-vi` — Nợ và ví khách
 - page: `src/dashboard/app/(dashboard)/no-va-vi/page.tsx` · quyền: ?
 - thành phần: NoVaVi.tsx
-- gọi API Next: `/api/tai-chinh/no-va-vi`, `/api/tai-chinh/xoa-no`, `/api/tai-chinh/xoa-no/[id]/khoi-phuc`, `/api/tai-chinh/so-ngay-nhac-no`
+- gọi API Next: `/api/tai-chinh/no-va-vi`, `/api/tai-chinh/xoa-no`, `/api/tai-chinh/hoan-vi`, `/api/tai-chinh/xoa-no/[id]/khoi-phuc`, `/api/tai-chinh/so-ngay-nhac-no`
 - service: no_va_vi · xu_ly_no
-- test: test_xu_ly_no.py, test_xu_ly_no_db.py
+- test: test_tra_bang_vi_db.py, test_xu_ly_no_db.py
 
 ### `/ops` — Vận hành hệ thống
 - page: `src/dashboard/app/(dashboard)/ops/page.tsx` · quyền: lego `van_hanh` (Vận hành hệ thống · mặc định: Quản lý)
@@ -643,7 +643,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - service: XuatHoaDonService.xem · HoaDonMisaService.gan_trang_thai · xuat_hoa_don_service
 - test: test_thue_gtgt_db.py, test_xuat_hoa_don_db.py, test_hoa_don_misa_db.py
 
-## 2. API Next → backend (138)
+## 2. API Next → backend (139)
 
 Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastAPI → service.
 
@@ -1592,24 +1592,29 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - test: src/tests/unit/test_staff_service.py, src/tests/services/test_quyen_khoi_dong_db.py, src/tests/services/test_vai_doi_tac_nhan_su_db.py
 - màn dùng: /nhan-su
 
+#### `/api/tai-chinh/hoan-vi` · `src/dashboard/app/api/tai-chinh/hoan-vi/route.ts`
+- POST `/api/v1/tai-chinh/hoan-vi` → `src/clinicai/api/v1/routers/no_va_vi.py:hoan_vi_cua_luot` → hoan_vi
+- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
+- màn dùng: /no-va-vi
+
 #### `/api/tai-chinh/no-va-vi` · `src/dashboard/app/api/tai-chinh/no-va-vi/route.ts`
 - GET `/api/v1/tai-chinh/no-va-vi` → `src/clinicai/api/v1/routers/no_va_vi.py:xem_no_va_vi` → no_va_vi
-- test: src/tests/services/test_xu_ly_no_db.py, src/tests/unit/test_xu_ly_no.py
+- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/so-ngay-nhac-no` · `src/dashboard/app/api/tai-chinh/so-ngay-nhac-no/route.ts`
 - PUT `/api/v1/tai-chinh/so-ngay-nhac-no` → `src/clinicai/api/v1/routers/no_va_vi.py:dat_so_ngay_nhac_no` → dat_so_ngay_nhac
-- test: src/tests/services/test_xu_ly_no_db.py, src/tests/unit/test_xu_ly_no.py
+- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/xoa-no` · `src/dashboard/app/api/tai-chinh/xoa-no/route.ts`
 - POST `/api/v1/tai-chinh/xoa-no` → `src/clinicai/api/v1/routers/no_va_vi.py:xoa_no_cua_luot` → xoa_no
-- test: src/tests/services/test_xu_ly_no_db.py, src/tests/unit/test_xu_ly_no.py
+- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/xoa-no/[id]/khoi-phuc` · `src/dashboard/app/api/tai-chinh/xoa-no/[id]/khoi-phuc/route.ts`
 - POST `/api/v1/tai-chinh/xoa-no/{xoa_no_id}/khoi-phuc` → `src/clinicai/api/v1/routers/no_va_vi.py:khoi_phuc_no_da_xoa` → khoi_phuc_no
-- test: src/tests/services/test_xu_ly_no_db.py, src/tests/unit/test_xu_ly_no.py
+- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-khoan-nhan` · `src/dashboard/app/api/tai-khoan-nhan/route.ts`
@@ -2142,7 +2147,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `patient_sdt_them` | `20260815000002_nhieu_so_dien_thoai.sql` | 0 |
 | `payment` | `20260714000001_baseline_schema.sql` | 5 |
 | `payment_bill_line` | `20260919000001_tien_thuoc_cp1_hoa_don.sql` | 9 |
-| `payment_cycle` | `20260919000002_tien_thuoc_cp2_payment_cycle.sql` | 6 |
+| `payment_cycle` | `20260919000002_tien_thuoc_cp2_payment_cycle.sql` | 7 |
 | `payment_cycle_doi_hinh_thuc` | `20260930500000_doi_hinh_thuc_thu.sql` | 1 |
 | `payment_cycle_doi_tai_khoan` | `20261221100000_so_doi_tai_khoan_nhan.sql` | 0 |
 | `payment_cycle_phan` | `20261002300000_thu_nhieu_hinh_thuc.sql` | 0 |

@@ -64,6 +64,14 @@ def test_khong_gui_phan_la_mot_hinh_thuc_qr_cu_thanh_chuyen_khoan() -> None:
         ap_phan(None, "THE", 150_000)
 
 
+def test_tra_bang_vi_khong_chia_phan_va_khong_la_hinh_thuc_thu_tien_that() -> None:
+    # Ví (3c) không có phần TM/CK; gửi kèm phần chia thì vẫn bị luật chia chặn.
+    assert ap_phan(None, "VI", 600_000) == []
+    assert chuan_hinh_thuc("VI") is None
+    with pytest.raises(ValidationError, match="Trả bằng ví thì không chia"):
+        ap_phan([PhanThu("CASH", 600_000)], "VI", 600_000)
+
+
 @pytest.mark.parametrize(
     "rac",
     [

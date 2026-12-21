@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import asyncpg
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -11,6 +13,7 @@ from clinicai.core.database import get_db_pool
 from clinicai.services.tai_chinh.doc.no_va_vi import no_va_vi
 from clinicai.services.tai_chinh.ghi.xu_ly_no import (
     dat_so_ngay_nhac,
+    hoan_vi,
     khoi_phuc_no,
     xoa_no,
 )
@@ -49,12 +52,39 @@ class DongXoaNo(BaseModel):
     co_the_khoi_phuc: bool
 
 
+class DongVi(BaseModel):
+    khach_id: str
+    ten_khach: str | None
+    ma_khach: str | None
+    so_dien_thoai: str | None
+    visit_id: str | None
+    ngay_kham: str | None
+    nguon: str
+    so_tien: int
+    vi_khach: int
+    co_the_hoan: bool
+    ly_do_khong: str | None
+
+
 class NoVaVi(BaseModel):
     so_ngay_nhac: int
     co_the_xu_ly: bool
     nhom_tuoi: list[str]
     no: list[DongNo]
     da_xoa: list[DongXoaNo]
+    vi: list[DongVi]
+
+
+class HoanViVao(BaseModel):
+    visit_id: str = Field(max_length=64)
+    ly_do: str = Field(max_length=500)
+    #: Bỏ trống = theo hình thức lần thu gốc.
+    method: Literal["CASH", "TRANSFER"] | None = None
+
+
+class HoanViRa(BaseModel):
+    so_tien: int
+    refund_ids: list[str]
 
 
 class XoaNoVao(BaseModel):
@@ -107,6 +137,18 @@ async def khoi_phuc_no_da_xoa(
 ) -> XoaNoRa:
     r = await khoi_phuc_no(pool, identity, xoa_no_id=xoa_no_id, ly_do=body.ly_do)
     return XoaNoRa.model_validate(r)
+
+
+@router.post("/tai-chinh/hoan-vi", response_model=HoanViRa)
+async def hoan_vi_cua_luot(
+    body: HoanViVao,
+    identity: StaffIdentity = Depends(get_current_identity),
+    pool: asyncpg.Pool = Depends(get_db_pool),
+) -> HoanViRa:
+    r = await hoan_vi(
+        pool, identity, visit_id=body.visit_id, ly_do=body.ly_do, method=body.method
+    )
+    return HoanViRa.model_validate(r)
 
 
 @router.put("/tai-chinh/so-ngay-nhac-no", response_model=SoNgayRa)

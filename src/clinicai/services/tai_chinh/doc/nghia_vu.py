@@ -59,3 +59,23 @@ async def so_du(
         int(r["khach_no"]),
         int(r["no_da_xoa"]),
     )
+
+
+_VI_CAC_KHACH_SQL = """
+SELECT clinic_patient_id::text AS khach, sum(so_du_vi) AS vi
+  FROM (SELECT DISTINCT ON (clinic_patient_id, phan) clinic_patient_id, so_du_vi
+          FROM public.so_nghia_vu
+         WHERE clinic_id = $1::uuid AND clinic_patient_id::text = ANY($2::text[])
+         ORDER BY clinic_patient_id, phan, seq DESC) cuoi
+ GROUP BY clinic_patient_id
+"""
+
+
+async def vi_cac_khach(
+    conn: asyncpg.Connection, clinic_id: str, khach_ids: list[str | None]
+) -> dict[str, int]:
+    """Ví hiện tại theo sổ của nhiều khách (để HIỂN THỊ ở quầy; > 0 mới có mặt).
+    Lệnh trả bằng ví tự tính lại từ sự việc (``tai_chinh/vi.py``)."""
+    ids = sorted({str(k) for k in khach_ids if k})
+    rows = await conn.fetch(_VI_CAC_KHACH_SQL, clinic_id, ids) if ids else []
+    return {str(r["khach"]): int(r["vi"]) for r in rows if int(r["vi"]) > 0}

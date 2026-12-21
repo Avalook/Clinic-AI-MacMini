@@ -44,6 +44,7 @@ from clinicai.services.doi_hinh_thuc_service import gan_vao_lich_su, trang_thai_
 from clinicai.services.lan_bac_si import ten_bac_si
 from clinicai.services.phan_thu import (
     HINH_THUC_THU,
+    TEN_HINH_THUC,
     cac_hinh_thuc,
     chuan_hinh_thuc,
     doc_phan_db,
@@ -489,7 +490,6 @@ def tim_theo_ma(tim: str) -> str | None:
 
 #: QR gộp vào Chuyển khoản (01/10/2026): lọc / cộng chỉ còn hai hình thức.
 HINH_THUC = HINH_THUC_THU
-TEN_HINH_THUC = {"CASH": "Tiền mặt", "TRANSFER": "Chuyển khoản", "QR": "Chuyển khoản"}
 
 
 def doc_hinh_thuc(v: Any) -> str | None:

@@ -29,6 +29,7 @@ export const TEN_HINH_THUC: Record<string, string> = {
   CASH: "Tiền mặt",
   TRANSFER: "Chuyển khoản",
   QR: "Chuyển khoản",
+  VI: "Ví",
 };
 
 export function tenHinhThuc(ma: string | null | undefined): string {

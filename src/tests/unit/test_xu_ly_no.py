@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 
 from clinicai.services.tai_chinh.doc.nghia_vu import SoDu
-from clinicai.services.tai_chinh.doc.no_va_vi import dong_no, nhom_tuoi
+from clinicai.services.tai_chinh.doc.no_va_vi import dong_no, dong_vi, nhom_tuoi
 from clinicai.services.tai_chinh.ghi.xu_ly_no import doc_so_ngay_nhac_no
 from clinicai.services.tai_chinh.nghia_vu import ap_xoa_no
 
@@ -65,6 +65,33 @@ def test_dong_no_can_nhac_va_co_the_xoa() -> None:
     assert not dong_no(_r("luot:v", 99), 30, False)["co_the_xoa"], "kế toán chỉ xem"
     lt = dong_no(_r("lieu_trinh:x", 99), 30, True)
     assert lt["nguon"] == "Liệu trình" and not lt["co_the_xoa"]
+
+
+def _v(phan: str, so: int, vi_khach: int) -> dict[str, object]:
+    return {
+        "khach": "k",
+        "phan": phan,
+        "visit_id": "v",
+        "so_tien": so,
+        "vi_khach": vi_khach,
+        "full_name": "A",
+        "patient_code": "BN1",
+        "phone_primary": None,
+        "ngay_kham": date(2026, 12, 1),
+    }
+
+
+def test_dong_vi_hoan_duoc_khi_ca_khoan_con_trong_vi() -> None:
+    d = dong_vi(_v("luot:v", 1080, 1080), co_the_xu_ly=True)
+    assert d["co_the_hoan"] and d["ly_do_khong"] is None and d["nguon"] == "Lượt khám"
+    assert not dong_vi(_v("luot:v", 1080, 1080), False)["co_the_hoan"]
+    da_dung = dong_vi(_v("luot:v", 1_080_000, 480_000), True)
+    assert not da_dung["co_the_hoan"]
+    assert da_dung["ly_do_khong"] == (
+        "Khách đã dùng một phần trả lượt khác — ví còn 480.000đ."
+    )
+    lt = dong_vi(_v("lieu_trinh:x", 500, 500), True)
+    assert not lt["co_the_hoan"] and "màn liệu trình" in str(lt["ly_do_khong"])
 
 
 @pytest.mark.parametrize(

@@ -34,6 +34,7 @@ from clinicai.permissions.can import can
 from clinicai.services.lieu_trinh_tien import loi_tien_lieu_trinh
 from clinicai.services.payment_access_service import head_money_grant
 from clinicai.services.phan_lo_service import so
+from clinicai.services.phan_thu import chuan_hinh_thuc
 from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
 from clinicai.services.tai_chinh.ghi.su_kien_hoan import phat_hoan
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu, doc_id
@@ -187,7 +188,7 @@ class HoanTienService:
                 for d in dong:
                     if d["con_sl"] <= 0 or d["so_tien"] <= 0:
                         continue
-                    ht = str(method or d.get("hinh_thuc") or "CASH")
+                    ht = chuan_hinh_thuc(method or d.get("hinh_thuc")) or "CASH"
                     k = (d["line_visit_id"], d["payment_cycle_id"], ht)
                     nhom.setdefault(k, {})[d["line_id"]] = d["con_sl"]
                 if not nhom:
@@ -418,8 +419,7 @@ async def _tao_trong(
         tong += tien
     refund_id = str(uuid.uuid4())
     tien_mat = method == "CASH"
-    # Hoàn chuyển khoản ghi tài khoản chuyển trả (31/10/2026): chọn > tài khoản
-    # đã nhận lần thu gốc > mặc định của cơ sở.
+    # Hoàn CK ghi tài khoản trả: chọn > tài khoản nhận lần thu gốc > mặc định.
     tk_hoan: str | None = None
     if not tien_mat:
         tk_hoan = (
@@ -470,7 +470,7 @@ async def _tao_trong(
     await phat_hoan(
         conn,
         identity,
-        buoc="chi" if tien_mat else "cho",
+        buoc="chi_ngay" if tien_mat else "cho",
         visit_id=visit_id,
         refund_id=refund_id,
         so_tien=int(tong),

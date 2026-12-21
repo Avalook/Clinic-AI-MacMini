@@ -24,9 +24,17 @@ from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
 )
-from tests.services.test_mo_phong_dong_tien_db import _thu
-from tests.services.test_tai_chinh_kb_dich_vu_db import _bo, _ca, _luot, _xac_minh
-from tests.services.test_thu_tien_xep_phong_mang_sang_db import Ca
+from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _thu
+from tests.services.test_tai_chinh_kb_dich_vu_db import (
+    _bo,
+    _ca,
+    _chi_dinh,
+    _luot,
+    _xac_minh,
+)
+from tests.services.test_thu_tien_xep_phong_mang_sang_db import Ca, _check_in
+from tests.services.test_thu_truoc_lam_truoc_tick_db import day_thu_truoc
+from tests.services.test_tra_bang_vi_db import _tra_vi
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
@@ -77,16 +85,28 @@ async def test_phieu_hoan_cho_roi_dong_doi_so_ngay_luc_bam(pool: asyncpg.Pool) -
 
 
 async def test_mot_su_kien_ghi_mot_lan_va_so_chi_them(pool: asyncpg.Pool) -> None:  # noqa: F811
-    v, khach, _ = await _dung_vi_400(pool)
-    luot = f"luot:{v}"
+    ca, ma = await _ca(pool, sa=400, sb=100)
+    v, o, so = await _luot(pool, ca, {"sa": ma["sa"]}, "nghia_vu")
+    await _xac_minh(pool, ca, v, await _thu(pool, ca, v, method="TRANSFER"))
+    await _bo(pool, ca, o["sa"])
+    khach, luot = so.pid, f"luot:{v}"
+    assert await _so(pool, khach) == SoDu(400 * K, 0, 0, 0)
+    # Chênh THẬT chưa ai ghi: lượt mới 100k trả bằng ví, làm xong → chỉ phần "vi"
+    # đổi (−100k); bên nhận chưa chạy nên sổ chưa có.
+    # Làm trước thu sau: phòng xếp lúc chọn, khỏi chạy bên nhận xếp phòng (nó ghi
+    # luôn sổ nghĩa vụ — mất chênh cần đo).
+    async with day_thu_truoc(pool, False):
+        v2 = await _check_in(pool, ca, khach, ca.loai_kham)
+        o2 = (await _chi_dinh(pool, ca, v2, [ma["sb"]]))[ma["sb"]]
+        await _tra_vi(pool, ca, v2)
+        await _lam_xong(pool, ca, o2)
     sk = str(uuid.uuid4())
     async with pool.acquire() as conn:
-        # Khách đã có dòng của lượt; tạo chênh bằng một phần "vi" giả để ghi được.
         kw = {
             "clinic_id": CLINIC,
+            "khach_ids": [khach],
             "luc": await conn.fetchval("SELECT now()"),
             "su_kien_id": sk,
-            "them": {(khach, "vi"): SoDu(-100 * K, 0, 0, 0)},
         }
         assert await ghi_chenh_nghia_vu(conn, **kw) == 1
         assert await ghi_chenh_nghia_vu(conn, **kw) == 0, "tới lần hai: không ghi"

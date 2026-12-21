@@ -90,3 +90,8 @@ def test_loai_dong_theo_su_kien() -> None:
     assert loai_dong("lieu_trinh.revised", dau_ky=False) == "LIEU_TRINH"
     assert loai_dong("visit.reopened", dau_ky=False) == "DOI_CHIEU"
     assert loai_dong(None, dau_ky=True) == "DAU_KY"
+    # Phần "vi" đổi vì trả bằng ví / huỷ phiếu ví → DUNG_VI (3c); phần lượt vẫn THU.
+    thu, huy = "payment.service_collected", "payment.collection_undone"
+    assert loai_dong(thu, dau_ky=False, phan="vi") == "DUNG_VI"
+    assert loai_dong(huy, dau_ky=False, phan="vi") == "DUNG_VI"
+    assert loai_dong(thu, dau_ky=False, phan="luot:v") == "THU"

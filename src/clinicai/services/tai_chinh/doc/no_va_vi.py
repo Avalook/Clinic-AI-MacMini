@@ -13,6 +13,7 @@ import asyncpg
 
 from clinicai.api.identity import StaffIdentity
 from clinicai.permissions.can import doi_quyen
+from clinicai.services.cong_no_service import tien_vn
 from clinicai.services.tai_chinh.ghi.xu_ly_no import QUYEN_XU_LY, so_ngay_nhac
 
 NHOM_TUOI = ("0–7 ngày", "8–30 ngày", "31–60 ngày", "Trên 60 ngày")
@@ -69,6 +70,58 @@ SELECT x.id::text AS id, x.visit_id::text AS visit_id, x.so_tien, x.ly_do, x.luc
 """
 
 
+#: Ví theo PHẦN (lượt / liệu trình) còn > 0, kèm ví cả khách — gồm phần ``vi`` (âm
+#: bằng số đã trả bằng ví). Tiền thừa nằm ở phần sinh ra nó (3c).
+_VI_SQL = """
+WITH cuoi AS (
+    SELECT DISTINCT ON (clinic_patient_id, phan)
+           clinic_patient_id, phan, visit_id, so_du_vi
+      FROM public.so_nghia_vu
+     WHERE clinic_id = $1::uuid
+     ORDER BY clinic_patient_id, phan, seq DESC
+), tong AS (
+    SELECT clinic_patient_id, sum(so_du_vi) AS vi_khach FROM cuoi GROUP BY 1
+)
+SELECT c.clinic_patient_id::text AS khach, c.phan, c.visit_id::text AS visit_id,
+       c.so_du_vi AS so_tien, t.vi_khach, p.full_name, p.patient_code,
+       p.phone_primary,
+       (v.checked_in_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS ngay_kham
+  FROM cuoi c
+  JOIN tong t ON t.clinic_patient_id = c.clinic_patient_id
+  JOIN public.patient p ON p.clinic_patient_id = c.clinic_patient_id
+  LEFT JOIN public.visit v ON v.clinic_id = $1::uuid AND v.visit_id = c.visit_id
+ WHERE c.so_du_vi > 0 AND c.phan <> 'vi'
+ ORDER BY p.full_name, c.phan
+"""
+
+
+def dong_vi(r: Any, co_the_xu_ly: bool) -> dict[str, Any]:
+    """Một khoản ví + cờ hoàn được không. Hoàn theo LƯỢT, cả khoản (phiếu hoàn
+    tiền thừa); ví cả khách nhỏ hơn khoản này = một phần đã trả lượt khác."""
+    la_luot = str(r["phan"]).startswith("luot:")
+    so_tien, vi_khach = int(r["so_tien"]), int(r["vi_khach"])
+    ly_do_khong = (
+        "Tiền trả trước liệu trình — hoàn ở màn liệu trình."
+        if not la_luot
+        else f"Khách đã dùng một phần trả lượt khác — ví còn {tien_vn(vi_khach)}đ."
+        if vi_khach < so_tien
+        else None
+    )
+    return {
+        "khach_id": r["khach"],
+        "ten_khach": r["full_name"],
+        "ma_khach": r["patient_code"],
+        "so_dien_thoai": r["phone_primary"],
+        "visit_id": r["visit_id"],
+        "ngay_kham": r["ngay_kham"].isoformat() if r["ngay_kham"] else None,
+        "nguon": "Lượt khám" if la_luot else "Liệu trình",
+        "so_tien": so_tien,
+        "vi_khach": vi_khach,
+        "co_the_hoan": co_the_xu_ly and ly_do_khong is None,
+        "ly_do_khong": ly_do_khong,
+    }
+
+
 def dong_no(r: Any, so_ngay: int, co_the_xu_ly: bool) -> dict[str, Any]:
     tuoi = int(r["tuoi_ngay"] or 0)
     la_luot = str(r["phan"]).startswith("luot:")
@@ -118,13 +171,15 @@ async def no_va_vi(pool: asyncpg.Pool, identity: StaffIdentity) -> dict[str, Any
         so_ngay = await so_ngay_nhac(conn, cid)
         no = [dong_no(r, so_ngay, co_the_xu_ly) for r in await conn.fetch(_NO_SQL, cid)]
         xoa = [dong_xoa(r, co_the_xu_ly) for r in await conn.fetch(_XOA_SQL, cid)]
+        vi = [dong_vi(r, co_the_xu_ly) for r in await conn.fetch(_VI_SQL, cid)]
     return {
         "so_ngay_nhac": so_ngay,
         "co_the_xu_ly": co_the_xu_ly,
         "nhom_tuoi": list(NHOM_TUOI),
         "no": no,
         "da_xoa": xoa,
+        "vi": vi,
     }
 
 
-__all__ = ["NHOM_TUOI", "dong_no", "dong_xoa", "nhom_tuoi", "no_va_vi"]
+__all__ = ["NHOM_TUOI", "dong_no", "dong_vi", "dong_xoa", "nhom_tuoi", "no_va_vi"]

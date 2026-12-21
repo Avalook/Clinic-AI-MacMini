@@ -185,12 +185,46 @@ async def so_du_cac_luot(
     }
 
 
+async def khoa_khach(conn: asyncpg.Connection, clinic_id: str, khach: str) -> None:
+    """Khoá giao dịch theo khách: sổ nghĩa vụ tính lần lượt, và mọi lệnh tiêu ví
+    (trả bằng ví, hoàn) kiểm ví không âm lần lượt (``vi.chan_vi_am``)."""
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        f"so_nghia_vu_khach:{clinic_id}:{khach}",
+    )
+
+
+#: Đã trả bằng ví (hình thức ``VI``, lần thu còn hiệu lực) theo khách — 3c.
+_DA_DUNG_VI_SQL = """
+SELECT v.clinic_patient_id::text AS khach, sum(pc.amount) AS so_tien
+  FROM public.payment_cycle pc
+  JOIN public.visit v ON v.visit_id = pc.visit_id AND v.clinic_id = pc.clinic_id
+ WHERE pc.clinic_id = $1::uuid AND pc.method = 'VI' AND pc.status = 'PAID'
+   AND v.clinic_patient_id::text = ANY($2::text[])
+ GROUP BY v.clinic_patient_id
+"""
+
+
+async def so_du_cac_vi(
+    conn: asyncpg.Connection, clinic_id: str, khach_ids: Sequence[str]
+) -> dict[str, SoDu]:
+    """Phần ``vi`` của từng khách: ví âm đúng số đã trả bằng ví. Tiền dư nằm ở
+    phần lượt / gói nơi nó sinh ra; ví khả dụng = cộng ví mọi phần."""
+    da_dung = {
+        str(r["khach"]): int(r["so_tien"])
+        for r in await conn.fetch(_DA_DUNG_VI_SQL, clinic_id, list(khach_ids))
+    }
+    return {kh: SoDu(-da_dung.get(kh, 0), 0, 0, 0) for kh in khach_ids}
+
+
 __all__ = [
     "KHONG",
     "Goi",
     "cong",
+    "khoa_khach",
     "so_du_cac_goi",
     "so_du_cac_luot",
+    "so_du_cac_vi",
     "so_du_goi",
     "so_du_luot",
     "so_du_nguon",

@@ -7,7 +7,9 @@ Một luật cho mọi màn (kế hoạch tài chính mục 6, chặng 1):
   không giảm hai lần — ``huy_rong_theo_phan``);
 - hoàn tính lúc chi xong (``completed_at``); phiếu hoàn còn chờ không là tiền ra;
 - đổi hình thức thu tính NGÀY ĐỔI: ngày thu giữ hình thức lúc thu, ngày đổi ghi
-  "− hình thức cũ, + hình thức mới". Tổng không đổi, số ngày cũ không đổi.
+  "− hình thức cũ, + hình thức mới". Tổng không đổi, số ngày cũ không đổi;
+- trả bằng ví (``VI``, 3c) không phải tiền thật — tiền đã vào két ở lần thu gốc:
+  lần thu ấy và việc huỷ nó không sinh khoản nào. Hoàn từ ví là tiền thật ra.
 
 Mỗi hàm đọc khác (báo cáo cuối ngày, lịch sử quầy, danh sách hoá đơn, chốt ca)
 gom từ ``su_viec_tien`` — không tự lọc bảng tiền theo luật riêng.
@@ -25,6 +27,7 @@ import asyncpg
 
 from clinicai.core.clock import doc_moc_gio
 from clinicai.services.phan_thu import (
+    TRA_VI,
     chuan_hinh_thuc,
     doc_phan_db,
     huy_rong_theo_phan,
@@ -121,6 +124,8 @@ def su_viec_cua_lan_thu(
     lan: Mapping[str, Any], tu: datetime, den: datetime
 ) -> list[SuViecTien]:
     """Tiền của MỘT lần thu rơi vào ``[tu, den)``. Thuần — chỉ đọc ``lan``."""
+    if lan.get("method") == TRA_VI:
+        return []
     ds = _phien_ban(lan)
     doi_tk = _doi_tai_khoan(lan.get("doi_tk"))
     tra: list[SuViecTien] = []

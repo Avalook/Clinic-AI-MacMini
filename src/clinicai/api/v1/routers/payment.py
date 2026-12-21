@@ -48,8 +48,8 @@ PaymentKind = Literal["thuoc", "dich_vu"]
 #: Quầy màn đang đứng (01/10/2026): thuốc và dịch vụ thu RIÊNG HẲN — khác loại
 #: tiền của lệnh thì 409 QUAY_KHAC_LOAI. Bỏ trống = lệnh không đi qua quầy.
 QuayThu = Literal["thuoc", "dich_vu"]
-#: QR vẫn NHẬN (client cũ không gãy) nhưng ghi là Chuyển khoản (01/10/2026).
-PaymentMethod = Literal["CASH", "TRANSFER", "QR"]
+#: QR vẫn NHẬN (client cũ không gãy) nhưng ghi là Chuyển khoản; VI = trả bằng ví.
+PaymentMethod = Literal["CASH", "TRANSFER", "QR", "VI"]
 
 
 class PhanThuRequest(BaseModel):
@@ -407,7 +407,7 @@ class HoanTienRequest(BaseModel):
     payment_cycle_id: UUID
     visit_id: UUID
     kind: PaymentKind
-    method: PaymentMethod
+    method: Literal["CASH", "TRANSFER", "QR"]  # hoàn luôn là tiền thật
     reason: str = Field(min_length=5, max_length=500)
     dong: list[DongHoanRequest] = Field(min_length=1)
     #: Hoàn chuyển khoản từ tài khoản nào (31/10/2026); bỏ trống = tài khoản đã

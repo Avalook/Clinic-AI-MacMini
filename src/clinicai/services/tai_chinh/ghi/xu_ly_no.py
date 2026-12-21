@@ -1,4 +1,4 @@
-"""Quản lý xử lý nợ: xoá nợ, khôi phục nợ, đặt số ngày nhắc (kế hoạch 4.6, M14).
+"""Quản lý xử lý nợ và ví: xoá / khôi phục nợ, số ngày nhắc, hoàn ví (4.6, M14).
 
 Mỗi lệnh ghi một SỰ VIỆC (bảng `xoa_no`, `nhac_no_cai_dat`) rồi phát sự kiện; số dư
 nợ sau xoá do sổ nghĩa vụ tính (`nghia_vu.ap_xoa_no`). Doanh thu không đổi. Quyền
@@ -163,11 +163,39 @@ async def dat_so_ngay_nhac(
     return {"so_ngay": n, "so_ngay_cu": cu}
 
 
+async def hoan_vi(
+    pool: asyncpg.Pool,
+    identity: StaffIdentity,
+    *,
+    visit_id: object,
+    ly_do: object,
+    method: str | None = None,
+) -> dict[str, Any]:
+    """Hoàn tiền ví của MỘT lượt cho khách (M14). Không có đường riêng: chính là
+    phiếu hoàn tiền thừa của lượt (``hoan_tien_thua``) — két, dòng tiền, quầy, sổ
+    nghĩa vụ đi đúng đường cũ; ví âm thì ``phat_hoan`` chặn (409). ``method`` bỏ
+    trống = theo hình thức lần thu gốc."""
+    # Import muộn: hoan_tien_service → su_kien_hoan → vi → … tạo vòng import.
+    from clinicai.services.hoan_tien_service import HoanTienService
+
+    vid = ma_uuid(visit_id, "Mã lượt không hợp lệ.")
+    s = _can_ly_do(ly_do)
+    async with pool.acquire() as conn:
+        await doi_quyen(conn, identity, QUYEN_XU_LY)
+    kq = await HoanTienService(pool).hoan_tien_thua(
+        identity=identity, visit_id=vid, reason=s, method=method
+    )
+    if kq.get("already"):
+        raise ConflictError("Lượt này không còn tiền để hoàn. Tải lại để xem số mới.")
+    return {"so_tien": int(kq["amount"]), "refund_ids": list(kq["refund_ids"])}
+
+
 __all__ = [
     "QUYEN_XU_LY",
     "SO_NGAY_MAC_DINH",
     "dat_so_ngay_nhac",
     "doc_so_ngay_nhac_no",
+    "hoan_vi",
     "khoi_phuc_no",
     "so_ngay_nhac",
     "xoa_no",

@@ -29,6 +29,9 @@ from clinicai.api.exceptions import ValidationError
 
 TIEN_MAT = "CASH"
 CHUYEN_KHOAN = "TRANSFER"
+#: Trả bằng số dư ví (tài chính 3c, M8) — không phải tiền thật: không chia phần,
+#: không vào dòng tiền. Không nằm trong ``HINH_THUC_THU`` (đó là phần tiền thật).
+TRA_VI = "VI"
 #: Hình thức thu còn dùng — thứ tự hiển thị (tiền mặt trước).
 HINH_THUC_THU: tuple[str, ...] = (TIEN_MAT, CHUYEN_KHOAN)
 #: Tên hiển thị; QR cũ = Chuyển khoản (gộp 01/10/2026).
@@ -36,6 +39,7 @@ TEN_HINH_THUC: dict[str, str] = {
     TIEN_MAT: "Tiền mặt",
     CHUYEN_KHOAN: "Chuyển khoản",
     "QR": "Chuyển khoản",
+    TRA_VI: "Ví",
 }
 #: Tối đa bao nhiêu phần một lần thu (= số hình thức).
 SO_PHAN_TOI_DA = len(HINH_THUC_THU)
@@ -139,8 +143,12 @@ def ap_phan(phan: Sequence[PhanThu] | None, method: str, tong: int) -> list[Phan
     """Các phần SẼ GHI cho lần thu ``tong`` đồng (số máy chủ tính).
 
     Không gửi phần → một phần: (hình thức ``method``, ``tong``). Có gửi → tổng
-    phải đúng ``tong``; lệch → 422 nói rõ hai con số.
+    phải đúng ``tong``; lệch → 422 nói rõ hai con số. Trả bằng ví → không phần nào.
     """
+    if method == TRA_VI:
+        if phan:
+            raise ValidationError("Trả bằng ví thì không chia tiền mặt / chuyển khoản.")
+        return []
     if not phan:
         ht = chuan_hinh_thuc(method)
         if ht is None:

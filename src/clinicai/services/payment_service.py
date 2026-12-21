@@ -79,6 +79,7 @@ from clinicai.services.phan_lo_service import (
 )
 from clinicai.services.phan_thu import (
     CHUYEN_KHOAN,
+    TRA_VI,
     PhanThu,
     ap_phan,
     chuan_hinh_thuc,
@@ -95,6 +96,7 @@ from clinicai.services.service_selection_service import (
     validate_input,
 )
 from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
+from clinicai.services.tai_chinh.vi import tra_bang_vi
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu
 from clinicai.services.thuoc.het_hang import khoa_lo_cua_luot
 from clinicai.services.thuoc.thuoc_bi_bo import phat_thuoc_bi_bo
@@ -150,9 +152,8 @@ def kiem_quay(quay: object, kind: str) -> None:
         )
 
 
-# Contract tiền–thuốc A2/C6: tiền mặt = nhân viên xác nhận đã nhận đủ; chuyển
-# khoản/QR chỉ PAID khi có người xác minh kèm mã giao dịch.
-PAYMENT_METHODS: frozenset[str] = frozenset({"CASH", "TRANSFER", "QR"})
+# A2/C6: tiền mặt, ví PAID ngay; chuyển khoản/QR PAID khi xác minh kèm mã.
+PAYMENT_METHODS: frozenset[str] = frozenset({"CASH", "TRANSFER", "QR", TRA_VI})
 DIEN_TU: frozenset[str] = frozenset({"TRANSFER", "QR"})
 CHO_XAC_MINH = "PENDING_VERIFICATION"
 #: Lệnh thu gộp đã chốt lựa chọn nhưng không còn khoản nào phòng khám thu.
@@ -610,9 +611,7 @@ class PaymentService:
                             "Chưa thu được tiền thuốc — " + "; ".join(van_de)
                         )
 
-                # Giảm hết (0đ): ghi PAID ngay, không có tiền thật đi qua nên
-                # KHÔNG chia hình thức (bảng chia ép so_tien > 0) và không chờ
-                # xác minh chuyển khoản.
+                # 0đ: PAID ngay, không chia phần (ép so_tien > 0), không chờ.
                 mien_phi = normalized == 0
                 if mien_phi:
                     method = "CASH"
@@ -665,7 +664,7 @@ class PaymentService:
                         identity=identity,
                         method=method,
                         reference=None,
-                        mien_phi=mien_phi,
+                        mien_phi=mien_phi or method == TRA_VI,
                     )
                 await _ghi_anh_hoa_don(
                     conn,
@@ -675,11 +674,12 @@ class PaymentService:
                     hoa_don=hoa_don,
                     discount_amount=discount_amount,
                 )
+                await tra_bang_vi(
+                    conn, identity, authoritative_patient_id, method, normalized
+                )
                 await dong_bo_ban_vat_tu(conn, identity, visit_id, lan_thu=cycle_id)
                 if kind == "thuoc" and payment_id is not None:
-                    # Tiền mặt: đã nhận VÀ ảnh chụp hoá đơn đã ghi → so bản
-                    # thanh toán cuối với đơn (Tuyền 24/09/2026).
-                    # Dòng khoá vì hết hàng không phải khách bỏ (30/11).
+                    # Đã nhận + đã chụp hoá đơn → so với đơn; dòng hết hàng ≠ bỏ.
                     await phat_thuoc_bi_bo(
                         conn,
                         identity=identity,
@@ -693,8 +693,7 @@ class PaymentService:
                         conn, identity=identity, cycle_id=cycle_id
                     )
                 if phan_lo:
-                    # Chờ xác minh: phân lô thành phần GIỮ của lần thu này.
-                    # Tiền mặt: PAID ngay → bán luôn, cùng giao dịch.
+                    # Chờ xác minh: lô thành phần GIỮ; đã PAID → bán luôn.
                     await gan_lan_thu(
                         conn,
                         clinic_id=identity.clinic_id,
@@ -995,7 +994,7 @@ class PaymentService:
                 identity=identity,
                 method=method,
                 reference=None,
-                mien_phi=mien_phi,
+                mien_phi=mien_phi or method == TRA_VI,
             )
         await _ghi_anh_hoa_don(
             conn,
@@ -1005,6 +1004,7 @@ class PaymentService:
             hoa_don=hoa_don,
             discount_amount=discount_amount,
         )
+        await tra_bang_vi(conn, identity, patient_id, method, amount_after)
         await dong_bo_ban_vat_tu(conn, identity, visit_id, lan_thu=cycle_id)
         if not dien_tu:
             await _phat_da_thu_dich_vu(

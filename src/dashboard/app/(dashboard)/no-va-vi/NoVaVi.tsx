@@ -1,9 +1,9 @@
 "use client";
 
-// Nợ và ví khách (tài chính chặng 3b, M14 — Tuyền chốt 21/12/2026): quản lý xem khách
-// còn nợ theo số ngày nợ, xoá nợ / khôi phục (có lý do, ghi ai bấm), đặt số ngày nhắc.
-// Màn chỉ vẽ và gửi lệnh: số nợ, tuổi nợ, "cần nhắc", được xoá / khôi phục hay không
-// đều do máy chủ tính (`services/tai_chinh/doc/no_va_vi.py`).
+// Nợ và ví khách (tài chính chặng 3b–3c, M14 — Tuyền chốt 21/12/2026): quản lý xem khách
+// còn nợ theo số ngày nợ, xoá nợ / khôi phục (có lý do, ghi ai bấm), đặt số ngày nhắc,
+// xem ví khách và hoàn ví. Màn chỉ vẽ và gửi lệnh: số tiền, tuổi nợ, "cần nhắc", được
+// xoá / khôi phục / hoàn hay không đều do máy chủ tính (`services/tai_chinh/doc/no_va_vi.py`).
 
 import { useCallback, useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
@@ -22,8 +22,20 @@ type DongXoa = {
   ly_do: string; luc: string; boi: string | null; con_hieu_luc: boolean; khoi_phuc_luc: string | null;
   khoi_phuc_boi: string | null; ly_do_khoi_phuc: string | null; co_the_khoi_phuc: boolean;
 };
-type Data = { so_ngay_nhac: number; co_the_xu_ly: boolean; nhom_tuoi: string[]; no: DongNo[]; da_xoa: DongXoa[] };
-type Lenh = { loai: "xoa"; dong: DongNo } | { loai: "khoi_phuc"; dong: DongXoa };
+type DongVi = {
+  khach_id: string; ten_khach: string | null; ma_khach: string | null; so_dien_thoai: string | null;
+  visit_id: string | null; ngay_kham: string | null; nguon: string; so_tien: number; vi_khach: number;
+  co_the_hoan: boolean; ly_do_khong: string | null;
+};
+type Data = {
+  so_ngay_nhac: number; co_the_xu_ly: boolean; nhom_tuoi: string[]; no: DongNo[]; da_xoa: DongXoa[]; vi: DongVi[];
+};
+type Lenh = { loai: "xoa"; dong: DongNo } | { loai: "khoi_phuc"; dong: DongXoa } | { loai: "hoan_vi"; dong: DongVi };
+const TIEU_DE: Record<Lenh["loai"], [string, string]> = {
+  xoa: ["Xoá nợ của khách", "Xoá nợ"],
+  khoi_phuc: ["Khôi phục nợ đã xoá", "Khôi phục"],
+  hoan_vi: ["Hoàn tiền ví cho khách", "Hoàn ví"],
+};
 
 const ngayGio = (s: string) => new Date(s).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
 const ngay = (s: string | null) => (s ? new Date(s).toLocaleDateString("vi-VN") : "—");
@@ -76,12 +88,17 @@ export default function NoVaVi() {
     setDangChay(true);
     const loiGui = lenh.loai === "xoa"
       ? await gui("POST", "/api/tai-chinh/xoa-no", { visit_id: lenh.dong.visit_id, ly_do: lyDo })
-      : await gui("POST", `/api/tai-chinh/xoa-no/${lenh.dong.id}/khoi-phuc`, { ly_do: lyDo });
+      : lenh.loai === "hoan_vi"
+        ? await gui("POST", "/api/tai-chinh/hoan-vi", { visit_id: lenh.dong.visit_id, ly_do: lyDo })
+        : await gui("POST", `/api/tai-chinh/xoa-no/${lenh.dong.id}/khoi-phuc`, { ly_do: lyDo });
     setDangChay(false);
     if (loiGui) { setLoiHop(loiGui); return; }
+    const ai = `${tien(lenh.dong.so_tien)} của ${lenh.dong.ten_khach ?? "khách"}`;
     setVua(lenh.loai === "xoa"
-      ? `Đã xoá nợ ${tien(lenh.dong.so_tien)} của ${lenh.dong.ten_khach ?? "khách"} — muốn bỏ thì bấm Khôi phục ở mục Đã xoá nợ.`
-      : `Đã khôi phục nợ ${tien(lenh.dong.so_tien)} của ${lenh.dong.ten_khach ?? "khách"}.`);
+      ? `Đã xoá nợ ${ai} — muốn bỏ thì bấm Khôi phục ở mục Đã xoá nợ.`
+      : lenh.loai === "hoan_vi"
+        ? `Đã lập phiếu hoàn ví ${ai} — tiền mặt trả ngay; chuyển khoản chờ quầy xác nhận đã chuyển.`
+        : `Đã khôi phục nợ ${ai}.`);
     setLenh(null);
   };
   const luuSoNgay = async () => {
@@ -146,6 +163,30 @@ export default function NoVaVi() {
       </section>
 
       <section className="space-y-3 rounded-card bg-surface p-4 ring-1 ring-hairline">
+        <h2 className="text-emph font-semibold text-ink">Ví khách ({data.vi.length})</h2>
+        <p className="text-meta text-ink-muted">Tiền khách để lại (dịch vụ đã bỏ sau khi trả) — dùng trả lượt sau ở quầy, hoặc hoàn cho khách.</p>
+        {data.vi.length === 0 ? <p className="text-body text-ink-muted">Không khách nào còn tiền trong ví.</p> : (
+          <ul className="divide-y divide-hairline">
+            {data.vi.map(d => (
+              <li key={`${d.khach_id}-${d.visit_id ?? d.nguon}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="min-w-0 text-body text-ink">
+                  {d.ten_khach ?? "Khách"}{d.ma_khach ? ` · ${d.ma_khach}` : ""}
+                  <span className="block text-meta text-ink-muted">
+                    {d.nguon} ngày {ngay(d.ngay_kham)} · ví cả khách {tien(d.vi_khach)}{d.so_dien_thoai ? ` · ${d.so_dien_thoai}` : ""}
+                  </span>
+                  {d.ly_do_khong ? <span className="block text-meta text-ink-muted">{d.ly_do_khong}</span> : null}
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-body font-semibold tabular-nums text-ink">{tien(d.so_tien)}</span>
+                  {d.co_the_hoan ? <Button size="sm" variant="ghost" onClick={() => moHop({ loai: "hoan_vi", dong: d })}>Hoàn ví</Button> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-3 rounded-card bg-surface p-4 ring-1 ring-hairline">
         <h2 className="text-emph font-semibold text-ink">Đã xoá nợ</h2>
         {data.da_xoa.length === 0 ? <p className="text-body text-ink-muted">Chưa xoá nợ lần nào.</p> : (
           <ul className="divide-y divide-hairline">
@@ -175,8 +216,8 @@ export default function NoVaVi() {
 
       <HopXacNhan
         mo={lenh !== null}
-        tieuDe={lenh?.loai === "xoa" ? "Xoá nợ của khách" : "Khôi phục nợ đã xoá"}
-        nhanXacNhan={lenh?.loai === "xoa" ? "Xoá nợ" : "Khôi phục"}
+        tieuDe={lenh ? TIEU_DE[lenh.loai][0] : ""}
+        nhanXacNhan={lenh ? TIEU_DE[lenh.loai][1] : ""}
         nhanDangChay="Đang lưu…"
         dangChay={dangChay}
         khoa={!lyDo.trim()}
@@ -190,7 +231,9 @@ export default function NoVaVi() {
               {lenh.dong.ten_khach ?? "Khách"} — {tien(lenh.dong.so_tien)}.{" "}
               {lenh.loai === "xoa"
                 ? "Doanh thu giữ nguyên; khoản nợ này không còn tính là khách nợ. Khôi phục được bất cứ lúc nào."
-                : "Khoản nợ quay lại đúng như trước khi xoá."}
+                : lenh.loai === "hoan_vi"
+                  ? "Trả lại khách theo hình thức lần trả gốc (tiền mặt ra ngay; chuyển khoản là phiếu chờ quầy chuyển). Doanh thu giữ nguyên."
+                  : "Khoản nợ quay lại đúng như trước khi xoá."}
             </p>
             <label htmlFor="ly-do-no" className="block text-body text-ink-muted">Lý do (ít nhất 5 ký tự)</label>
             <ONhap id="ly-do-no" className="w-full" value={lyDo} maxLength={500} onChange={e => setLyDo(e.target.value)} />

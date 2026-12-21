@@ -63,6 +63,9 @@ from clinicai.services.phan_thu import (
     nhan_phan,
     phan_mot_hinh_thuc,
 )
+from clinicai.services.phan_thu import (
+    TEN_HINH_THUC as TEN_HINH_THUC_THU,
+)
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
 from clinicai.services.tai_chinh.doc.tien_bao_cao import (
     TEN_LOAI,
@@ -78,13 +81,10 @@ from clinicai.services.xet_nghiem.thu_ho import doc_so_theo_ngay
 
 logger = structlog.get_logger(__name__)
 
-#: Hai hình thức (01/10/2026): QR cũ cộng vào Chuyển khoản. Một lần thu chia
-#: TM + CK cộng ĐÚNG từng phần vào từng dòng hình thức.
+#: Hai hình thức (QR cũ = CK); lần thu chia TM + CK cộng ĐÚNG từng phần vào dòng.
 HINH_THUC = HINH_THUC_THU
 TEN_HINH_THUC = {
-    "CASH": "Tiền mặt",
-    "TRANSFER": "Chuyển khoản",
-    "QR": "Chuyển khoản",
+    **TEN_HINH_THUC_THU,
     # Chỉ ở dòng thu hộ (sổ riêng, tham khảo).
     "MIXED": "Tiền mặt + Chuyển khoản",
     "HOAN": "Hoàn tiền",

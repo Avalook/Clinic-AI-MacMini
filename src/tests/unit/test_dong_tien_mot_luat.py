@@ -59,6 +59,13 @@ def test_thu_tien_mat_mot_ngay() -> None:
     assert _ngay(_lan(), 1) == {}
 
 
+def test_tra_bang_vi_khong_phai_tien_that_ke_ca_khi_huy() -> None:
+    # Tiền ví đã vào két ở lần thu gốc (3c): lần thu VI và việc huỷ nó không sinh khoản.
+    assert _ngay(_lan(method="VI"), 0) == {}
+    huy = _lan(method="VI", status="VOIDED", closed_at=D1 + NGAY)
+    assert _ngay(huy, 0) == {} and _ngay(huy, 1) == {}
+
+
 def test_doi_hinh_thuc_hom_sau_khong_doi_so_ngay_thu() -> None:
     lan = _lan(doi=[{"luc": D1 + NGAY, "method_moi": "TRANSFER", "boi": "ql"}])
     assert _ngay(lan, 0) == {"CASH": 1000}, "ngày thu giữ hình thức lúc thu"

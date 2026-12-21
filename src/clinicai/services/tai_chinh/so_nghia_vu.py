@@ -19,7 +19,12 @@ from typing import Any
 import asyncpg
 
 from clinicai.services.tai_chinh.doc.nghia_vu import SoDu
-from clinicai.services.tai_chinh.nghia_vu import so_du_cac_goi, so_du_cac_luot
+from clinicai.services.tai_chinh.nghia_vu import (
+    khoa_khach,
+    so_du_cac_goi,
+    so_du_cac_luot,
+    so_du_cac_vi,
+)
 
 #: Loại dòng theo sự kiện gây ra. Không có trong bảng → DOI_CHIEU.
 LOAI_THEO_SU_KIEN: Mapping[str, str] = {
@@ -45,15 +50,16 @@ LOAI_THEO_SU_KIEN: Mapping[str, str] = {
     "lieu_trinh.session_relinked": "LIEU_TRINH",
     "debt.written_off": "XOA_NO",
     "debt.write_off_undone": "KHOI_PHUC_NO",
-    "wallet.used": "DUNG_VI",
-    "wallet.refund_requested": "HOAN_VI",
 }
 
 
-def loai_dong(su_kien_ten: str | None, *, dau_ky: bool) -> str:
+def loai_dong(su_kien_ten: str | None, *, dau_ky: bool, phan: str = "") -> str:
+    """Loại dòng. Phần ``vi`` chỉ đổi khi trả bằng ví (thu / huỷ lần thu ``VI``)
+    → ``DUNG_VI``; hoàn ví đi phiếu hoàn của lượt giữ tiền (loại HOAN ở phần lượt)."""
     if dau_ky:
         return "DAU_KY"
-    return LOAI_THEO_SU_KIEN.get(su_kien_ten or "", "DOI_CHIEU")
+    loai = LOAI_THEO_SU_KIEN.get(su_kien_ten or "", "DOI_CHIEU")
+    return "DUNG_VI" if phan == "vi" and loai in ("THU", "HUY_PHIEU") else loai
 
 
 def tru(a: SoDu, b: SoDu) -> SoDu:
@@ -76,7 +82,8 @@ def can_ghi_phan(
         if chenh == khong:
             continue
         dau_ky = truoc is None and truoc_moc.get(k, False)
-        out.append((k[0], k[1], loai_dong(su_kien_ten, dau_ky=dau_ky), chenh, sau))
+        loai = loai_dong(su_kien_ten, dau_ky=dau_ky, phan=k[1])
+        out.append((k[0], k[1], loai, chenh, sau))
     return out
 
 
@@ -143,6 +150,8 @@ async def _hien_tai(
     for phan, (kh, sd) in (await so_du_cac_goi(conn, clinic_id, khach)).items():
         hien[(kh, phan)] = sd
         moc[(kh, phan)] = goi_moc.get(phan, False)
+    for kh, sd in (await so_du_cac_vi(conn, clinic_id, khach)).items():
+        hien[(kh, "vi")] = sd
     return hien, moc
 
 
@@ -156,32 +165,22 @@ async def ghi_chenh_nghia_vu(
     su_kien_id: str | None = None,
     su_kien_ten: str | None = None,
     boi: str | None = None,
-    them: Mapping[tuple[str, str], SoDu] | None = None,
 ) -> int:
-    """Tính lại các phần bị chạm, ghi phần chênh. Trả số dòng đã thêm.
-
-    ``them``: số dư hiện tại của phần không tính từ nguồn tiền (ví chung, xoá nợ —
-    3b/3c) do nơi gọi đưa vào, khoá (khách, phần)."""
+    """Tính lại các phần bị chạm, ghi phần chênh. Trả số dòng đã thêm."""
     ids = sorted({str(v) for v in visit_ids if v})
     async with conn.transaction():
         luot = {
             str(r["visit_id"]): r for r in await conn.fetch(_LUOT_SQL, clinic_id, ids)
         }
         khach = sorted(
-            {str(k) for k in khach_ids if k}
-            | {str(r["khach"]) for r in luot.values()}
-            | {k for k, _ in (them or {})}
+            {str(k) for k in khach_ids if k} | {str(r["khach"]) for r in luot.values()}
         )
         if not khach:
             return 0
         # Khoá theo KHÁCH, thứ tự cố định: hai sự kiện cùng khách tính lần lượt.
         for kh in khach:
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtext($1))",
-                f"so_nghia_vu_khach:{clinic_id}:{kh}",
-            )
+            await khoa_khach(conn, clinic_id, kh)
         hien, moc = await _hien_tai(conn, clinic_id, luot, khach)
-        hien.update(them or {})
         rows = await conn.fetch(
             _CUOI_SQL, clinic_id, khach, sorted({p for _, p in hien})
         )

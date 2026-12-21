@@ -368,6 +368,32 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   "cần nhắc" tính ra lúc đọc, không lưu.
 - Màn mới `/no-va-vi` (chỉ Quản lý, không chạm màn nhân viên đang dùng). Ví thêm ở 3c.
 
+**Chặng 3c đã làm (21/12) — trả bằng ví, hoàn ví (M8, M14):**
+- Hình thức thu mới `VI` (migration `20261221160000_tra_bang_vi.sql`):
+  - lần thu VI không có phần TM/CK, PAID ngay, không xuất hoá đơn POS;
+  - không vào két / dòng tiền (`dong_tien.su_viec_cua_lan_thu` bỏ qua), vì tiền đã vào két ở lần thu gốc;
+  - không đổi hình thức được, cả hai chiều — Postgres ép bằng CHECK + trigger, lỗi trả 409.
+- Ví **tính từ sự thật trong giao dịch**, không đọc sổ (sổ ghi sau commit nên có thể trễ):
+  - `tai_chinh/vi.py`: `vi_kha_dung` = Σ phần ví của khách, gồm phần `vi` = −Σ lần thu VI còn PAID;
+  - `chan_vi_am` khoá theo khách (`khoa_khach`, advisory xact lock — cùng khoá bên nhận sổ nghĩa vụ dùng)
+    rồi tính ví; âm thì 409.
+  - Hai đường tiêu ví cùng qua đây: thu bằng ví (cả hai nhánh của `record_payment`) và lập phiếu hoàn
+    (`phat_hoan` bước chờ / chi ngay). Test tranh chấp: hai lệnh cùng đợi khoá, chỉ một lệnh qua.
+- Tiền thừa **vẫn nằm ở phần lượt/gói nơi nó sinh ra**; ví của khách là tổng mọi phần. Dùng ví trả lượt
+  sau sinh dòng loại `DUNG_VI` ở phần `vi` (không thêm sự kiện mới — bỏ `wallet.used`,
+  `wallet.refund_requested` của bản phác).
+- **Hoàn ví = phiếu hoàn tiền thừa sẵn có của lượt** (`HoanTienService.hoan_tien_thua`), gọi qua
+  `xu_ly_no.hoan_vi` (quyền `accounting.debt.manage`), `POST /api/v1/tai-chinh/hoan-vi`. Hoàn theo hình
+  thức lần thu gốc (lần thu gốc là VI thì hoàn tiền mặt). Phần của liệu trình hoàn ở màn liệu trình.
+- Màn: quầy (`ChiaHinhThuc`) có chip "Ví (còn X)"; `/no-va-vi` có mục "Ví khách" + [Hoàn ví]
+  (cờ `co_the_hoan` / `ly_do_khong` do máy chủ tính).
+- Gộp bảng tên hình thức (4 bản chép tay) về `phan_thu.TEN_HINH_THUC` (luật 1).
+- Giới hạn đã biết:
+  - **KB1 "hoàn 400k từ ví" chưa làm đúng chữ**: hoàn ví hoàn trọn tiền thừa của lượt, chưa hoàn một
+    phần. Cần thì thêm ô số tiền ở chặng sau.
+  - Khôi phục một dịch vụ đã bỏ sau khi tiền thừa của nó đã dùng trả lượt khác có thể làm ví âm
+    (đường khôi phục chưa gọi `chan_vi_am`). Chặng 4 có bộ canh số dư đêm bắt ví âm.
+
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
 

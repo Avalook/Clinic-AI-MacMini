@@ -8,6 +8,8 @@ soát không đối chiếu được với màn). Không đưa mã nội bộ (u
 from datetime import datetime, timezone
 from typing import Any
 
+from clinicai.services.phan_thu import TEN_HINH_THUC
+
 TRANG_THAI = {
     "DA_THU": "Đã thu",
     "CHO_HOAN": "Chờ hoàn",
@@ -18,7 +20,7 @@ TRANG_THAI = {
     "HON_HOP": "Nhiều trạng thái",
 }
 LOAI_HOA_DON = {"dich_vu": "Dịch vụ", "thuoc": "Thuốc"}
-HINH_THUC = {"CASH": "Tiền mặt", "TRANSFER": "Chuyển khoản", "QR": "Chuyển khoản"}
+HINH_THUC = TEN_HINH_THUC
 KIEU_GIAM = {"AMOUNT": "Số tiền", "PERCENT": "%"}
 TRANG_THAI_HOAN = {
     "PENDING": "Chờ trả lại",
