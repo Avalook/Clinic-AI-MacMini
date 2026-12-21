@@ -36,6 +36,7 @@ from clinicai.permissions.can import can
 from clinicai.services.lieu_trinh_tien import loi_tien_lieu_trinh
 from clinicai.services.payment_access_service import head_money_grant
 from clinicai.services.phan_lo_service import so
+from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu, doc_id
 from clinicai.services.thuoc.tien_hoan import tien_hoan_theo_so_luong
 from clinicai.services.vat_tu_ban_service import (
@@ -419,11 +420,9 @@ async def _tao_trong(
     await conn.execute(
         """
         INSERT INTO public.payment_refund (
-            refund_id, clinic_id, visit_id, kind, payment_cycle_id,
-            amount, status, method, reason, created_by,
-            completed_by, completed_at, tai_khoan_nhan_id)
-        VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7, $8,
-                $9, $10::uuid,
+            refund_id, clinic_id, visit_id, kind, payment_cycle_id, amount, status,
+            method, reason, created_by, completed_by, completed_at, tai_khoan_nhan_id)
+        VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7, $8, $9, $10::uuid,
                 CASE WHEN $7 = 'COMPLETED' THEN $10::uuid END,
                 CASE WHEN $7 = 'COMPLETED' THEN now() END, $11::uuid)
         """,
@@ -439,6 +438,7 @@ async def _tao_trong(
         identity.staff_id,
         tk_hoan,
     )
+    await ghi_quay_lap_phieu(conn, identity, refund_id=refund_id)
     try:
         await conn.executemany(
             """

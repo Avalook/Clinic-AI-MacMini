@@ -41,11 +41,12 @@ import asyncpg
 from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import CLINIC_TZ, doc_ngay_xem, hom_nay_vn
-from clinicai.core.shifts import CAC_CA, ca_cua_phut, ca_tu_settings, khung_chot_ca
+from clinicai.core.shifts import CAC_CA, ca_tu_settings, khung_chot_ca
 from clinicai.core.tran import canh_bao_neu_day
 from clinicai.events import emit_event, nguoi
 from clinicai.events.catalogue import KiemKeLech
 from clinicai.services.don_vi_thuoc import chuan
+from clinicai.services.gio_ca_theo_ngay import ca_cua_gio as ca_cua_gio
 from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.kiem_ca_ban_sua import kiem_ghi_ban_sua, lech_ban_sua
 from clinicai.services.kiem_ca_theo_lo import (
@@ -99,12 +100,6 @@ def khung_moc(ngay: date, ca: Any, settings: Any) -> tuple[datetime, datetime] |
         return None
     goc = datetime(ngay.year, ngay.month, ngay.day, tzinfo=CLINIC_TZ)
     return goc + timedelta(minutes=phut[0]), goc + timedelta(minutes=phut[1])
-
-
-def ca_cua_gio(luc: datetime, settings: Any) -> str:
-    """Ca chứa một mốc giờ (giờ VN)."""
-    v = luc.astimezone(CLINIC_TZ)
-    return ca_cua_phut(v.hour * 60 + v.minute, ca_tu_settings(settings))
 
 
 def so_hoac_none(v: Any) -> Decimal | None:

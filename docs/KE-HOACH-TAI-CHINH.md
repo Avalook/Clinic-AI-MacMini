@@ -353,6 +353,15 @@ lớp ấy xong. Việc mang sang:
   - danh sách lọc theo GIỜ TẠO phiếu, còn tiền tính theo giờ tiền về;
   - ví dụ: chuyển khoản lập trong ca A nhưng xác minh ở ca sau thì vẫn hiện ở ca A, nhưng không vào ô tổng của ca nào.
   - Việc của 1c: 1c ghi quầy và ca lúc tạo phiếu (`payment_cycle.quay_thu_id`, `gio_ca_hieu_luc`). Khi đó chốt một luật "tiền của ai, ca nào" cho cả danh sách lẫn ô tổng.
+- (1c, 21/12) Đã làm ở 1c:
+  - sổ `payment_cycle_doi_tai_khoan` (trigger ghi; dòng tiền dùng tài khoản lúc xảy ra);
+  - `gio_ca_hieu_luc` (5 màn xem ngày cũ đọc giờ ca của ngày đó);
+  - `quay_lap_phieu`, một bảng phụ ghi lúc tạo phiếu thu/hoàn: cơ sở người thu đang làm, ca, trạm theo lịch trực, nguồn. Dùng bảng phụ thay cho cột trên `payment_cycle` để khỏi sửa hai trigger guard.
+- (1c) Mang sang chặng 4 (một báo cáo):
+  - mọi chỗ suy cơ sở của phiếu cùng chuyển sang `coalesce(quay_lap_phieu.co_so_id, cơ sở của lượt)` một lần. Hiện có 17 chỗ `coalesce(v.location_id, ah.location_id)` trong 4 tệp; đổi một chỗ là hai luật;
+  - chốt luật ca: danh sách theo ca lập phiếu hay theo giờ tiền về. Chờ Tuyền.
+- (1c) Sổ đổi tài khoản không có người đổi (trigger không biết). Người đổi nằm ở sự kiện `payment.receiving_account_changed` / `payment.method_changed`.
+- (1c) Các lần đổi tài khoản qua "đổi hình thức" trước 21/12 không có cũ/mới nên không nạp lại được. Tài khoản lúc thu của các phiếu ấy vẫn là tài khoản hiện tại.
 - (Soát 1b-B) `su_viec_trong_khung` đọc dòng tiền của cả phòng khám trong khung, rồi mới lọc phiếu bằng Python.
   - Khung một ngày thì nhẹ.
   - 1b-E (báo cáo, khoảng dài) phải đo lại; nếu chậm thì truyền danh sách `payment_cycle_id` xuống SQL.

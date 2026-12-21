@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
-from clinicai.core.clock import hom_nay_vn
+from clinicai.core.clock import CLINIC_TZ, hom_nay_vn
+from clinicai.core.shifts import ca_cua_phut, ca_tu_settings
 
 _DOC_SQL = """
 SELECT coalesce(
@@ -29,6 +30,13 @@ SELECT coalesce(
   FROM public.clinic c
  WHERE c.id = $1::uuid
 """
+
+
+def ca_cua_gio(luc: datetime, settings: Any) -> str:
+    """Ca chứa một mốc giờ (giờ VN) — cùng luật ``khung_chot_ca``: khe trống thuộc ca
+    trước, trước ca đầu thuộc ca đầu."""
+    v = luc.astimezone(CLINIC_TZ)
+    return ca_cua_phut(v.hour * 60 + v.minute, ca_tu_settings(settings))
 
 
 async def settings_ca_ngay(conn: Any, clinic_id: str, ngay: date | None) -> Any:

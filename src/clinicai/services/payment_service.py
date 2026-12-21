@@ -94,6 +94,7 @@ from clinicai.services.service_selection_service import (
     ap_lua_chon,
     validate_input,
 )
+from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu
 from clinicai.services.thuoc.het_hang import khoa_lo_cua_luot
 from clinicai.services.thuoc.thuoc_bi_bo import phat_thuoc_bi_bo
@@ -623,15 +624,12 @@ class PaymentService:
                     """
                     INSERT INTO payment_cycle (
                         payment_cycle_id, clinic_id, visit_id, kind, amount,
-                        bill_revision, method, status, created_by,
-                        paid_at, confirmed_by,
-                        discount_type, discount_value, discount_amount,
-                        discount_reason, discount_by, original_amount,
-                        tai_khoan_nhan_id
+                        bill_revision, method, status, created_by, paid_at,
+                        confirmed_by, discount_type, discount_value, discount_amount,
+                        discount_reason, discount_by, original_amount, tai_khoan_nhan_id
                     )
                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8,
-                            $9::uuid,
-                            CASE WHEN $8 = 'PAID' THEN now() END,
+                            $9::uuid, CASE WHEN $8 = 'PAID' THEN now() END,
                             CASE WHEN $8 = 'PAID' THEN $9::uuid END,
                             $10, $11, $12, $13, $14::uuid, $15, $16::uuid)
                     """,
@@ -653,6 +651,7 @@ class PaymentService:
                     tk_nhan,
                 )
                 await _ghi_phan(conn, identity.clinic_id, cycle_id, phan_ghi)
+                await ghi_quay_lap_phieu(conn, identity, payment_cycle_id=cycle_id)
                 payment_id: str | None = None
                 if not dien_tu:
                     payment_id = await _ghi_da_thu(
@@ -961,8 +960,7 @@ class PaymentService:
                 discount_reason, discount_by, original_amount, tai_khoan_nhan_id
             )
             VALUES ($1::uuid, $2::uuid, $3::uuid, 'dich_vu', $4, $5, $6, $7,
-                    $8::uuid,
-                    CASE WHEN $7 = 'PAID' THEN now() END,
+                    $8::uuid, CASE WHEN $7 = 'PAID' THEN now() END,
                     CASE WHEN $7 = 'PAID' THEN $8::uuid END,
                     $9, $10, $11, $12, $13::uuid, $14, $15::uuid)
             """,
@@ -983,6 +981,7 @@ class PaymentService:
             tk_nhan,
         )
         await _ghi_phan(conn, identity.clinic_id, cycle_id, phan_ghi)
+        await ghi_quay_lap_phieu(conn, identity, payment_cycle_id=cycle_id)
         payment_id: str | None = None
         if not dien_tu:
             payment_id = await _ghi_da_thu(
