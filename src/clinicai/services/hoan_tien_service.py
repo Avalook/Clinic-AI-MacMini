@@ -30,13 +30,12 @@ import asyncpg
 from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.exceptions import SafetyGateError
-from clinicai.events.catalogue import DaHoanTien
-from clinicai.events.emit import emit_event, nguoi
 from clinicai.permissions.can import can
 from clinicai.services.lieu_trinh_tien import loi_tien_lieu_trinh
 from clinicai.services.payment_access_service import head_money_grant
 from clinicai.services.phan_lo_service import so
 from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
+from clinicai.services.tai_chinh.ghi.su_kien_hoan import phat_hoan
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu, doc_id
 from clinicai.services.thuoc.tien_hoan import tien_hoan_theo_so_luong
 from clinicai.services.vat_tu_ban_service import (
@@ -254,8 +253,13 @@ class HoanTienService:
                     refund_id,
                     identity.clinic_id,
                 )
-                await _phat_da_hoan(
-                    conn, identity, str(vid_hoan), refund_id, int(hoan["amount"])
+                await phat_hoan(
+                    conn,
+                    identity,
+                    buoc="chi",
+                    visit_id=str(vid_hoan),
+                    refund_id=refund_id,
+                    so_tien=int(hoan["amount"]),
                 )
                 await dong_bo_ban_vat_tu(
                     conn, identity, str(vid_hoan), ly_do=f"Hoàn tiền: {hoan['reason']}"
@@ -313,6 +317,14 @@ class HoanTienService:
                     trang_thai,
                     identity.staff_id,
                     ly_do,
+                )
+                await phat_hoan(
+                    conn,
+                    identity,
+                    buoc="dong",
+                    visit_id=str(hoan["visit_id"]),
+                    refund_id=refund_id,
+                    so_tien=int(hoan["amount"]),
                 )
                 await _log(
                     conn,
@@ -455,8 +467,15 @@ async def _tao_trong(
     except asyncpg.CheckViolationError as e:
         # Hoàn tiền trả trước liệu trình quá số buổi chưa dùng (08/10/2026).
         raise loi_tien_lieu_trinh(e) from None
+    await phat_hoan(
+        conn,
+        identity,
+        buoc="chi" if tien_mat else "cho",
+        visit_id=visit_id,
+        refund_id=refund_id,
+        so_tien=int(tong),
+    )
     if tien_mat:
-        await _phat_da_hoan(conn, identity, visit_id, refund_id, int(tong))
         await dong_bo_ban_vat_tu(conn, identity, visit_id, ly_do=f"Hoàn tiền: {ly_do}")
     await _log(
         conn,
@@ -481,25 +500,6 @@ async def _tao_trong(
         "status": "COMPLETED" if tien_mat else "PENDING",
         "amount": tong,
     }
-
-
-async def _phat_da_hoan(
-    conn: asyncpg.Connection,
-    identity: StaffIdentity,
-    visit_id: str,
-    refund_id: str,
-    so_tien: int,
-) -> None:
-    """`payment.refunded` vào sổ sự kiện khi tiền hoàn đã thật sự trả khách."""
-    await emit_event(
-        conn,
-        ten="payment.refunded",
-        clinic_id=identity.clinic_id,
-        aggregate_id=refund_id,
-        payload=DaHoanTien(visit_id=visit_id, refund_id=refund_id, so_tien=so_tien),
-        boi=nguoi(identity),
-        correlation_id=visit_id,
-    )
 
 
 async def _khoa_luot(

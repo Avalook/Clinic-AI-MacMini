@@ -86,18 +86,20 @@ def test_dung_nguon_ghep_viec_voi_tien_va_bo_chi_dinh_da_sang_luot_khac() -> Non
             "visit_id": V,
             "xong": True,
             "gia_lt": None,
+            "bo": False,
+            "goi": None,
         }
     ]
     tien = [
         {"source_type": "service_order", "source_id": "o1", "visit_id": V,
-         "da_thu": True, "tien_thu": 900, "gia_cu": 1000},
+         "da_thu": True, "tien_thu": 900, "gia_cu": 1000, "giu": 900, "cho": 0},
         # chỉ định đã mang sang lượt khác: lượt ấy tự tính, không gắn vào lượt này
         {"source_type": "service_order", "source_id": "o9", "visit_id": V,
-         "da_thu": True, "tien_thu": 50, "gia_cu": 50},
+         "da_thu": True, "tien_thu": 50, "gia_cu": 50, "giu": 50, "cho": 0},
         {"source_type": "prescription", "source_id": "rx", "visit_id": V,
-         "da_thu": False, "tien_thu": 0, "gia_cu": 300},
+         "da_thu": False, "tien_thu": 0, "gia_cu": 300, "giu": 0, "cho": 0},
         {"source_type": "exam", "source_id": f"exam-{V}", "visit_id": V,
-         "da_thu": True, "tien_thu": 200, "gia_cu": 200},
+         "da_thu": True, "tien_thu": 200, "gia_cu": 200, "giu": 200, "cho": 0},
     ]  # fmt: skip
     kham = {V: {"kham_xong": True, "kham_song": []}}
     ds = {(d.nguon_loai, d.nguon_id): d for d in dung_nguon(viec, tien, kham)}
@@ -121,6 +123,8 @@ def test_buoi_lieu_trinh_vao_nhom_lieu_trinh() -> None:
             "visit_id": V,
             "xong": True,
             "gia_lt": 600,
+            "bo": False,
+            "goi": None,
         }
     ]
     (d,) = dung_nguon(viec, [], {})

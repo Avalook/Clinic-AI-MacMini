@@ -105,19 +105,20 @@ CREATE POLICY so_doanh_thu_select_own_clinic ON public.so_doanh_thu
     USING (clinic_id IN (SELECT current_clinic_ids()));
 GRANT SELECT, INSERT ON public.so_doanh_thu TO service_role;
 
--- Mốc bật sổ (M4): nguồn của lượt mở TRƯỚC mốc, lần đầu chạm tới thì dòng đầu là
--- DAU_KY (giá trị đang có), không tính vào doanh thu ngày chạm. Phòng khám thêm sau
--- migration không có dòng mốc = không có gì trước mốc.
-CREATE TABLE IF NOT EXISTS public.so_doanh_thu_moc (
+-- Mốc bật sổ tài chính (M4) — chung cho sổ doanh thu và sổ nghĩa vụ: phần của lượt
+-- mở TRƯỚC mốc, lần đầu chạm tới thì dòng đầu là DAU_KY (số đang có), không tính vào
+-- phát sinh ngày chạm. Phòng khám thêm sau migration không có dòng mốc = không có gì
+-- trước mốc.
+CREATE TABLE IF NOT EXISTS public.tai_chinh_moc (
     clinic_id uuid PRIMARY KEY REFERENCES public.clinic (id) ON DELETE RESTRICT,
     bat_dau   timestamptz NOT NULL DEFAULT now()
 );
-INSERT INTO public.so_doanh_thu_moc (clinic_id)
+INSERT INTO public.tai_chinh_moc (clinic_id)
 SELECT id FROM public.clinic
 ON CONFLICT (clinic_id) DO NOTHING;
-ALTER TABLE public.so_doanh_thu_moc ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS so_doanh_thu_moc_select_own_clinic ON public.so_doanh_thu_moc;
-CREATE POLICY so_doanh_thu_moc_select_own_clinic ON public.so_doanh_thu_moc
+ALTER TABLE public.tai_chinh_moc ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tai_chinh_moc_select_own_clinic ON public.tai_chinh_moc;
+CREATE POLICY tai_chinh_moc_select_own_clinic ON public.tai_chinh_moc
     FOR SELECT TO service_role
     USING (clinic_id IN (SELECT current_clinic_ids()));
-GRANT SELECT ON public.so_doanh_thu_moc TO service_role;
+GRANT SELECT ON public.tai_chinh_moc TO service_role;

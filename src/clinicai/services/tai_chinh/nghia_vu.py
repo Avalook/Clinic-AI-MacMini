@@ -1,0 +1,173 @@
+"""Bốn số dư HIỆN TẠI của khách — một luật (kế hoạch tài chính mục 4.5).
+
+Số dư của khách = cộng số dư từng PHẦN:
+
+- ``luot:<id>``  mọi nguồn tiền đang thuộc một lượt (chỉ định, phụ thu, phí khám,
+  thuốc, vật tư). Mỗi nguồn: tiền phòng khám đang giữ (``giu`` = đã thu − đã hoàn)
+  so với giá trị ghi nhận của nó (``gia_tri.py``, cùng luật sổ doanh thu):
+    * đã ghi nhận: giữ thừa → ví (khách trả thuốc), giữ thiếu → khách nợ;
+    * chưa ghi nhận, việc bị bỏ / không làm → ví;
+    * chưa ghi nhận, việc còn làm được → nhận trước.
+  Buổi liệu trình trả bằng tiền trả trước không tính ở đây mà ở phần gói.
+- ``lieu_trinh:<id>``  tiền trả trước của gói − giá trị các buổi đã làm bằng tiền ấy:
+  còn dư → nhận trước (gói đang làm) hoặc ví (gói đã dừng / xong); thiếu → khách nợ.
+
+Chờ hoàn = phiếu hoàn đang chờ chi của phần đó. Chia theo phần để mỗi sự kiện chỉ
+tính lại phần nó chạm (mỗi lượt cần tính lại hoá đơn — tính cả trăm lượt của một
+khách mỗi lần là quá nặng); đọc số dư của khách thì cộng dòng cuối từng phần.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Iterable, Sequence
+
+import asyncpg
+
+from clinicai.services.tai_chinh.doc.nghia_vu import SoDu
+from clinicai.services.tai_chinh.gia_tri import DongNguon, gia_tri_cac_luot
+
+KHONG = SoDu(0, 0, 0, 0)
+
+
+def cong(a: SoDu, b: SoDu) -> SoDu:
+    return SoDu(
+        a.vi + b.vi,
+        a.nhan_truoc + b.nhan_truoc,
+        a.cho_hoan + b.cho_hoan,
+        a.khach_no + b.khach_no,
+    )
+
+
+def so_du_nguon(d: DongNguon, gia: int) -> SoDu:
+    """Phần một nguồn góp vào số dư. Thuần. ``gia``: giá trị ghi nhận hiện tại."""
+    if d.goi_tra_truoc is not None and not d.da_thu:
+        return KHONG  # buổi trả bằng tiền trả trước — tính ở phần gói
+    ch = d.cho_hoan
+    if d.giu_trong_goi:
+        return SoDu(0, 0, ch, 0)  # tiền nằm ở phần gói (``_GOI_SQL``)
+    if d.ghi_nhan:
+        du = d.giu - gia
+        return SoDu(max(du, 0), 0, ch, max(-du, 0))
+    if d.bo:
+        return SoDu(d.giu, 0, ch, 0)
+    return SoDu(0, d.giu, ch, 0)
+
+
+def so_du_luot(nguon: Iterable[tuple[DongNguon, int]]) -> SoDu:
+    tong = KHONG
+    for d, gia in nguon:
+        tong = cong(tong, so_du_nguon(d, gia))
+    return tong
+
+
+@dataclasses.dataclass(frozen=True)
+class Goi:
+    """Sự việc của một liệu trình: tiền trả trước đang giữ, chờ hoàn, giá trị buổi
+    đã làm bằng tiền ấy, gói đã hết (dừng / xong) chưa."""
+
+    lieu_trinh_id: str
+    giu: int
+    cho_hoan: int
+    da_dung: int
+    het: bool
+
+
+def so_du_goi(g: Goi) -> SoDu:
+    con = g.giu - g.da_dung
+    du, no = max(con, 0), max(-con, 0)
+    return SoDu(du if g.het else 0, 0 if g.het else du, g.cho_hoan, no)
+
+
+#: Liệu trình của các khách: tiền trả trước (dòng ``lieu_trinh`` của lần thu còn
+#: hiệu lực − đã hoàn), chờ hoàn, buổi trả trước đã làm (chưa thu lẻ) × đơn giá.
+_GOI_SQL = """
+SELECT lt.id::text AS lieu_trinh_id, lt.clinic_patient_id::text AS khach,
+       lt.trang_thai IN ('DUNG', 'XONG') AS het,
+       coalesce(t.giu, 0) + coalesce((
+           SELECT sum(g.giu_con * g.giu_don_gia)
+             FROM public.lieu_trinh_dong_giu(lt.clinic_id, lt.id) g), 0) AS giu,
+       coalesce(t.cho, 0) AS cho,
+       lt.don_gia * (
+           SELECT count(*) FROM public.lieu_trinh_buoi b
+             JOIN public.service_order o
+               ON o.clinic_id = b.clinic_id AND o.id = b.service_order_id
+            WHERE b.clinic_id = lt.clinic_id AND b.lieu_trinh_id = lt.id
+              AND b.go_luc IS NULL AND b.tra_truoc
+              AND o.execution_status = 'COMPLETED'
+              AND NOT EXISTS (
+                  SELECT 1 FROM public.payment_bill_line bl
+                    JOIN public.payment_cycle c
+                      ON c.clinic_id = bl.clinic_id
+                     AND c.payment_cycle_id = bl.payment_cycle_id
+                   WHERE bl.clinic_id = o.clinic_id
+                     AND bl.source_type = 'service_order'
+                     AND bl.source_id = o.id::text
+                     AND c.status IN ('PAID', 'PENDING_VERIFICATION'))
+       ) AS da_dung
+  FROM public.lieu_trinh lt
+  LEFT JOIN LATERAL (
+       SELECT sum(bl.line_total - coalesce(h.hoan, 0)) AS giu, sum(h.cho) AS cho
+         FROM public.payment_bill_line bl
+         JOIN public.payment_cycle c
+           ON c.clinic_id = bl.clinic_id AND c.payment_cycle_id = bl.payment_cycle_id
+         LEFT JOIN LATERAL (
+              SELECT sum(rl.amount) AS hoan,
+                     sum(rl.amount) FILTER (WHERE r.status = 'PENDING') AS cho
+                FROM public.payment_refund_line rl
+                JOIN public.payment_refund r
+                  ON r.clinic_id = rl.clinic_id AND r.refund_id = rl.refund_id
+               WHERE rl.clinic_id = bl.clinic_id AND rl.payment_bill_line_id = bl.id
+                 AND r.status IN ('PENDING', 'COMPLETED')) h ON true
+         -- dòng trả trước trỏ tới lần đăng ký trả trước, không tới liệu trình
+         JOIN public.lieu_trinh_tra_truoc tt
+           ON tt.clinic_id = bl.clinic_id AND tt.id::text = bl.source_id
+        WHERE bl.clinic_id = lt.clinic_id AND bl.source_type = 'lieu_trinh'
+          AND tt.lieu_trinh_id = lt.id AND bl.billing_owner = 'CLINIC'
+          AND c.status IN ('PAID', 'PENDING_VERIFICATION')) t ON true
+ WHERE lt.clinic_id = $1::uuid AND lt.clinic_patient_id::text = ANY($2::text[])
+"""
+
+
+async def so_du_cac_goi(
+    conn: asyncpg.Connection, clinic_id: str, khach_ids: Sequence[str]
+) -> dict[str, tuple[str, SoDu]]:
+    """``lieu_trinh:<id>`` → (khách, số dư) cho mọi liệu trình của các khách."""
+    if not khach_ids:
+        return {}
+    out: dict[str, tuple[str, SoDu]] = {}
+    for r in await conn.fetch(_GOI_SQL, clinic_id, sorted(set(khach_ids))):
+        g = Goi(
+            str(r["lieu_trinh_id"]),
+            int(r["giu"]),
+            int(r["cho"]),
+            int(r["da_dung"] or 0),
+            bool(r["het"]),
+        )
+        out[f"lieu_trinh:{g.lieu_trinh_id}"] = (str(r["khach"]), so_du_goi(g))
+    return out
+
+
+async def so_du_cac_luot(
+    conn: asyncpg.Connection, clinic_id: str, visit_ids: Sequence[str]
+) -> dict[str, SoDu]:
+    """``luot:<id>`` → số dư phần lượt, cho từng lượt hỏi (lượt không còn nguồn
+    nào vẫn có mặt với số 0 — để sổ ghi được dòng về 0)."""
+    nguon = await gia_tri_cac_luot(conn, clinic_id, visit_ids)
+    theo_luot: dict[str, list[tuple[DongNguon, int]]] = {v: [] for v in visit_ids}
+    for d, gia in nguon.values():
+        if d.visit_id in theo_luot:
+            theo_luot[d.visit_id].append((d, gia))
+    return {f"luot:{v}": so_du_luot(ds) for v, ds in theo_luot.items()}
+
+
+__all__ = [
+    "KHONG",
+    "Goi",
+    "cong",
+    "so_du_cac_goi",
+    "so_du_cac_luot",
+    "so_du_goi",
+    "so_du_luot",
+    "so_du_nguon",
+]

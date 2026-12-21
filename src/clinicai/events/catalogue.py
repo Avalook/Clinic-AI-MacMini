@@ -39,8 +39,14 @@ from clinicai.events.catalogue_tai_chinh import (
     SO_DOANH_THU as SO_DOANH_THU,
 )
 from clinicai.events.catalogue_tai_chinh import (
+    SO_NGHIA_VU as SO_NGHIA_VU,
+)
+from clinicai.events.catalogue_tai_chinh import (
     SU_KIEN_TAI_CHINH,
     them_ben_nhan_tai_chinh,
+)
+from clinicai.events.catalogue_tai_chinh import (
+    DaHoanTien as DaHoanTien,
 )
 from clinicai.events.catalogue_tai_chinh import (
     KhachTraThuoc as KhachTraThuoc,
@@ -541,14 +547,6 @@ class KhachBoVeGiuaChung(PayloadSuKien):
     """`visit.left_early` — khách về giữa chừng (lượt INCOMPLETE, có lý do)."""
 
     visit_id: str
-
-
-class DaHoanTien(PayloadSuKien):
-    """`payment.refunded` — một khoản hoàn tiền đã xong."""
-
-    visit_id: str
-    refund_id: str
-    so_tien: int
 
 
 class DaHenTaiKham(PayloadSuKien):

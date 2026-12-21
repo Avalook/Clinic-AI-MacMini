@@ -29,7 +29,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from clinicai.modules_don_thuoc_quoc_gia import khai_module_don_thuoc_quoc_gia
-from clinicai.modules_tai_chinh import khai_module_so_doanh_thu
+from clinicai.modules_tai_chinh import khai_module_tai_chinh
 from clinicai.modules_van_hanh import khai_module_van_hanh
 
 
@@ -608,12 +608,12 @@ MODULE: dict[str, Module] = {
             ma="payment",
             ten="Thu tiền dịch vụ",
             lenh=["CollectServicePayment"],
-            # Tiền thật đã nhận (tiền mặt, hoặc chuyển khoản đã xác minh) —
-            # khối Hành trình nghe để xếp phòng (H4). Tiền thuốc: dòng thời gian.
+            # Tiền thật đã nhận (Hành trình xếp phòng, H4); phiếu hoàn chờ/chi/đóng.
             phat=[
                 "payment.service_collected",
                 "payment.medicine_collected",
-                "payment.refunded",
+                *("payment.refunded", "payment.refund_requested"),
+                "payment.refund_closed",
                 # Đổi hình thức sau khi thu (V7) — không phải huỷ.
                 "payment.method_changed",
                 # Hoàn tác lần thu (01/10/2026) — thu nhầm, lượt về chưa thu.
@@ -986,7 +986,7 @@ MODULE: dict[str, Module] = {
         ),
         khai_module_don_thuoc_quoc_gia(),
         khai_module_van_hanh(),
-        khai_module_so_doanh_thu(),
+        *khai_module_tai_chinh(),
         Module(
             ma="ke_toan",
             ten="Kế toán — xem tài chính đầy đủ, hoá đơn, theo hàng hoá",

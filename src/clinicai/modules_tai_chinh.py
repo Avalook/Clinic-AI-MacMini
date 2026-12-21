@@ -53,8 +53,39 @@ def khai_module_so_doanh_thu() -> Module:
             "medicine.customer_return_undone",
         ],
         ben_nhan=["so_doanh_thu"],
-        bang=["so_doanh_thu", "so_doanh_thu_moc"],
+        bang=["so_doanh_thu", "tai_chinh_moc"],
     )
 
 
-__all__ = ["khai_module_so_doanh_thu"]
+def khai_module_so_nghia_vu() -> Module:
+    """Một chỗ ghi ví / nhận trước / chờ hoàn / khách nợ: số dư từng phần của khách
+    đổi → dòng chênh. Nghe mọi thứ sổ doanh thu nghe (tiền đổi thì nghĩa vụ đổi) +
+    phiếu hoàn lập / đóng + liệu trình trả trước / dừng."""
+    from clinicai.modules import Module
+
+    dt = khai_module_so_doanh_thu()
+    return Module(
+        ma="so_nghia_vu",
+        ten="Sổ nghĩa vụ (ví, nhận trước, chờ hoàn, khách nợ)",
+        nghe=[
+            *dt.nghe,
+            "payment.refund_requested",
+            "payment.refund_closed",
+            "lieu_trinh.revised",
+            "lieu_trinh.prepay_set",
+        ],
+        ben_nhan=["so_nghia_vu"],
+        bang=["so_nghia_vu"],
+    )
+
+
+def khai_module_tai_chinh() -> list[Module]:
+    """Mọi module của khối tài chính — `modules.py` gọi một lần."""
+    return [khai_module_so_doanh_thu(), khai_module_so_nghia_vu()]
+
+
+__all__ = [
+    "khai_module_so_doanh_thu",
+    "khai_module_so_nghia_vu",
+    "khai_module_tai_chinh",
+]

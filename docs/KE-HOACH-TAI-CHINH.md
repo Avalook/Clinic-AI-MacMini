@@ -319,7 +319,7 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
 - Khoá nguồn là cặp chữ (`nguon_loai`, `nguon_id`) như `payment_bill_line`, không phải ba cột uuid,
   vì phí khám có nguồn `exam-{lượt}` / `exam-{lượt}-selected-{giá}` không phải uuid.
 - Bỏ cột `gia_goc` và `giam`: tính được từ dòng GHI_NHAN và GIAM_TRU cùng nguồn.
-- Mốc bật sổ `so_doanh_thu_moc`: lượt tạo trước mốc thì lần ghi đầu là `DAU_KY`, không vào doanh thu
+- Mốc bật sổ `tai_chinh_moc` (chung hai sổ): lượt tạo trước mốc thì lần ghi đầu là `DAU_KY`, không vào doanh thu
   kỳ. Giới hạn đã biết: lượt cũ làm xong trước mốc mà bị hoàn tác sau mốc thì dòng đảo vẫn là DAO thật.
 - Chưa hiện số sổ trên báo cáo. `bao_cao_cuoi_ngay_service.py` đã quá trần, và hiện cạnh số cũ cũng là
   đổi màn, nên chặng 4 thay hẳn. Chặng 2 có `doanh_thu_ky` + `doanh_thu_thuan`, đối chiếu bằng KB.
@@ -328,6 +328,29 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   bus. Dòng `event_log` cũ giữ tới chặng 3 (mục 5, `event_log` làm sự thật tiền).
 - KB9 làm buổi bằng SQL rồi phát `service.completed`, vì lệnh thật không chạy khi chỉ định chưa
   xếp phòng trong khuôn liệu trình. M1 (phí khám) nằm ở `test_so_doanh_thu_db.py`.
+
+**Chặng 3a đã làm (21/12) — sổ nghĩa vụ, khác bản phác ở 4.2 / 4.5:**
+- Sổ `so_nghia_vu` ghi số dư theo **phần** của khách, không theo khách:
+  - `luot:<id>`: mọi nguồn tiền của một lượt;
+  - `lieu_trinh:<id>`: tiền trả trước của gói, gồm cả tiền buổi lẻ đã thu rồi huỷ mà gói giữ;
+  - `vi`: ví chung (dùng ví, hoàn ví — 3c).
+
+  Số dư của khách bằng tổng dòng cuối của từng phần. Chia phần để mỗi sự kiện chỉ tính lại hoá đơn
+  của lượt bị chạm; tính lại mọi lượt của khách mỗi lần thì quá nặng.
+- Luật một nguồn (`tai_chinh/nghia_vu.py`). Tiền đang giữ = đã thu − đã hoàn (kể cả hoàn đang chờ), so với
+  giá trị ghi nhận:
+  - đã ghi nhận: thừa vào ví, thiếu thành khách nợ;
+  - chưa ghi nhận và việc đã bỏ: vào ví;
+  - chưa ghi nhận và việc còn làm được: nhận trước;
+  - phiếu hoàn đang chờ: chờ hoàn.
+
+  Gói: tiền trả trước − buổi đã làm bằng tiền ấy. Gói đang làm thì là nhận trước, dừng/xong thì vào ví.
+- Phiếu hoàn có hai sự kiện bus mới: `payment.refund_requested` (lập phiếu chờ) và `payment.refund_closed`
+  (đóng, không chi). Phát ở `tai_chinh/ghi/su_kien_hoan.py`. Dòng `event_log` cũ vẫn giữ.
+  - Khung KB không bắt được thiếu sự kiện, vì bên nhận chạy một lần lúc đọc và tính số hiện tại.
+    `test_so_nghia_vu_db.py` chạy bên nhận sau từng bước.
+- Giới hạn đã biết: phí khám đã thu mà phiên khám không bao giờ hoàn tất (khách về sớm) nằm mãi ở nhận
+  trước. Chặng 3b/4 quyết: chuyển sang ví lúc lượt đóng, hay để quản lý xử lý.
 
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.

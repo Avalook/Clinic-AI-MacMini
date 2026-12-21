@@ -25,6 +25,21 @@ class SoDu:
     khach_no: int
 
 
+#: Dòng cuối trước ``luc`` của từng phần, cộng lại. Thứ tự trong phần: giờ sự việc
+#: rồi thứ tự ghi — dòng ghi trễ của sự kiện cũ vẫn rơi đúng ngày của nó.
+_SO_DU_SQL = """
+SELECT coalesce(sum(so_du_vi), 0) AS vi,
+       coalesce(sum(so_du_nhan_truoc), 0) AS nhan_truoc,
+       coalesce(sum(so_du_cho_hoan), 0) AS cho_hoan,
+       coalesce(sum(so_du_khach_no), 0) AS khach_no
+  FROM (SELECT DISTINCT ON (phan) so_du_vi, so_du_nhan_truoc, so_du_cho_hoan,
+               so_du_khach_no
+          FROM public.so_nghia_vu
+         WHERE clinic_id = $1::uuid AND clinic_patient_id = $2::uuid AND luc < $3
+         ORDER BY phan, seq DESC) cuoi
+"""
+
+
 async def so_du(
     conn: asyncpg.Connection,
     *,
@@ -33,4 +48,8 @@ async def so_du(
     luc: datetime,
 ) -> SoDu:
     """Bốn số dư của khách ngay trước ``luc``."""
-    raise NotImplementedError("Sổ nghĩa vụ — chặng 3 kế hoạch tài chính.")
+    r = await conn.fetchrow(_SO_DU_SQL, clinic_id, clinic_patient_id, luc)
+    assert r is not None
+    return SoDu(
+        int(r["vi"]), int(r["nhan_truoc"]), int(r["cho_hoan"]), int(r["khach_no"])
+    )

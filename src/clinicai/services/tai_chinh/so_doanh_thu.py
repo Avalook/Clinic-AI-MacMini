@@ -54,7 +54,7 @@ _LUOT_SQL = """
 SELECT v.visit_id::text AS visit_id, v.clinic_patient_id::text AS khach,
        v.created_at < coalesce(m.bat_dau, '-infinity') AS truoc_moc
   FROM public.visit v
-  LEFT JOIN public.so_doanh_thu_moc m ON m.clinic_id = v.clinic_id
+  LEFT JOIN public.tai_chinh_moc m ON m.clinic_id = v.clinic_id
  WHERE v.clinic_id = $1::uuid AND v.visit_id::text = ANY($2::text[])
 """
 

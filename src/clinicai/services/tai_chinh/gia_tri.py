@@ -56,6 +56,18 @@ class DongNguon:
     gia_cu: int | None = None
     #: đơn giá chốt, nếu là buổi liệu trình
     gia_lieu_trinh: int | None = None
+    # ── sự việc cho sổ nghĩa vụ (chặng 3), doanh thu không dùng ──
+    #: việc không làm nữa (bỏ / không làm / bỏ tick dịch vụ khám) → tiền đã trả về ví
+    bo: bool = False
+    #: Σ line_total còn hiệu lực − đã hoàn (chờ + xong): tiền phòng khám đang giữ
+    giu: int = 0
+    #: phiếu hoàn đang chờ chi của nguồn này
+    cho_hoan: int = 0
+    #: liệu trình mà tiền trả trước trả cho buổi này (buổi ``tra_truoc``)
+    goi_tra_truoc: str | None = None
+    #: buổi lẻ đã thu rồi huỷ: tiền GIỮ TRONG GÓI (``lieu_trinh_dong_giu``) — phần
+    #: gói tính số tiền này, phần lượt không
+    giu_trong_goi: bool = False
 
 
 def gia_tri(d: DongNguon, niem_yet: int | None) -> int:
@@ -75,19 +87,29 @@ def gia_tri(d: DongNguon, niem_yet: int | None) -> int:
 #: Chỉ định + phụ thu đang thuộc các lượt, cờ làm xong, đơn giá chốt nếu là buổi.
 _VIEC_SQL = """
 WITH don AS (
-    SELECT o.id, o.clinic_id, o.visit_id, o.execution_status = 'COMPLETED' AS xong
+    SELECT o.id, o.clinic_id, o.visit_id, o.execution_status = 'COMPLETED' AS xong,
+           o.exec_status IN ('cancelled', 'not_performed') AS chet
       FROM public.service_order o
      WHERE o.clinic_id = $1::uuid AND o.visit_id::text = ANY($2::text[])
 )
+-- "bỏ" theo đúng luật tiền thừa (tien_thua_service._DONG_THUA_SQL): buổi lẻ đã thu
+-- của liệu trình rồi huỷ thì tiền GIỮ TRONG GÓI, không về ví.
 SELECT 'service_order' AS loai, d.id::text AS id, d.visit_id::text AS visit_id,
-       d.xong, lt.don_gia AS gia_lt
+       d.xong, lt.don_gia AS gia_lt,
+       d.chet AND g.lt_id IS NULL AS bo, g.lt_id IS NOT NULL AS giu_goi,
+       CASE WHEN b.tra_truoc THEN b.lieu_trinh_id::text END AS goi
   FROM don d
+  CROSS JOIN LATERAL (
+       SELECT CASE WHEN d.chet
+                   THEN public.lieu_trinh_giu_tien_cua_chi_dinh(d.clinic_id, d.id)
+              END AS lt_id) g
   LEFT JOIN public.lieu_trinh_buoi b
     ON b.clinic_id = d.clinic_id AND b.service_order_id = d.id AND b.go_luc IS NULL
   LEFT JOIN public.lieu_trinh lt
     ON lt.clinic_id = d.clinic_id AND lt.id = b.lieu_trinh_id
 UNION ALL
-SELECT 'phu_thu', p.id::text, d.visit_id::text, d.xong AND p.bo_luc IS NULL, NULL
+SELECT 'phu_thu', p.id::text, d.visit_id::text, d.xong AND p.bo_luc IS NULL, NULL,
+       d.chet OR p.bo_luc IS NOT NULL, false, NULL
   FROM public.luot_phu_thu p
   JOIN don d ON d.id = p.service_order_id
  WHERE p.clinic_id = $1::uuid
@@ -99,17 +121,19 @@ WITH dong AS (
     SELECT bl.source_type, bl.source_id, bl.visit_id, bl.line_total,
            bl.unit_price * bl.quantity AS gia, pc.created_at,
            pc.status IN ('PAID', 'PENDING_VERIFICATION') AS song,
-           coalesce((SELECT sum(rl.amount) FROM public.payment_refund_line rl
-                       JOIN public.payment_refund r
-                         ON r.clinic_id = rl.clinic_id
-                        AND r.refund_id = rl.refund_id
-                      WHERE rl.clinic_id = bl.clinic_id
-                        AND rl.payment_bill_line_id = bl.id
-                        AND r.status IN ('PENDING', 'COMPLETED')), 0)
-         + coalesce((SELECT sum(t.so_tien) FROM public.tien_hoan_thuoc t
+           coalesce(h.hoan, 0) AS hoan, coalesce(h.cho, 0) AS cho,
+           coalesce((SELECT sum(t.so_tien) FROM public.tien_hoan_thuoc t
                       WHERE t.clinic_id = bl.clinic_id
-                        AND t.payment_bill_line_id = bl.id), 0) AS bot
+                        AND t.payment_bill_line_id = bl.id), 0) AS tra_thuoc
       FROM public.payment_bill_line bl
+      LEFT JOIN LATERAL (
+           SELECT sum(rl.amount) AS hoan,
+                  sum(rl.amount) FILTER (WHERE r.status = 'PENDING') AS cho
+             FROM public.payment_refund_line rl
+             JOIN public.payment_refund r
+               ON r.clinic_id = rl.clinic_id AND r.refund_id = rl.refund_id
+            WHERE rl.clinic_id = bl.clinic_id AND rl.payment_bill_line_id = bl.id
+              AND r.status IN ('PENDING', 'COMPLETED')) h ON true
       JOIN public.payment_cycle pc
         ON pc.clinic_id = bl.clinic_id AND pc.payment_cycle_id = bl.payment_cycle_id
      WHERE bl.clinic_id = $1::uuid AND bl.billing_owner = 'CLINIC'
@@ -120,7 +144,10 @@ WITH dong AS (
 )
 SELECT source_type, source_id, min(visit_id::text) AS visit_id,
        bool_or(song) AS da_thu,
-       coalesce(sum(line_total - bot) FILTER (WHERE song), 0) AS tien_thu,
+       coalesce(sum(line_total - hoan - tra_thuoc) FILTER (WHERE song), 0)
+           AS tien_thu,
+       coalesce(sum(line_total - hoan) FILTER (WHERE song), 0) AS giu,
+       coalesce(sum(cho) FILTER (WHERE song), 0) AS cho,
        (array_agg(gia ORDER BY created_at DESC))[1] AS gia_cu
   FROM dong GROUP BY source_type, source_id
 """
@@ -173,6 +200,11 @@ def dung_nguon(
                 tien_thu=int(x.get("tien_thu") or 0),
                 gia_cu=None if cu is None else int(cu),
                 gia_lieu_trinh=lt,
+                bo=bool(r["bo"]),
+                giu=int(x.get("giu") or 0),
+                cho_hoan=int(x.get("cho") or 0),
+                goi_tra_truoc=r["goi"],
+                giu_trong_goi=bool(r.get("giu_goi")),
             )
         )
     for (st, sid), x in sorted(t.items()):
@@ -180,6 +212,8 @@ def dung_nguon(
             continue  # chỉ định / phụ thu đã sang lượt khác: lượt ấy tự tính
         visit = str(x["visit_id"])
         xong = kham_ghi_nhan(sid, kham.get(visit)) if st == "exam" else True
+        _, chon, gia = sid.partition("-selected-")
+        song = set((kham.get(visit) or {}).get("kham_song") or ())
         out.append(
             DongNguon(
                 st,
@@ -190,6 +224,10 @@ def dung_nguon(
                 da_thu=bool(x["da_thu"]),
                 tien_thu=int(x["tien_thu"] or 0),
                 gia_cu=None if x["gia_cu"] is None else int(x["gia_cu"]),
+                # dịch vụ khám đã thu rồi bỏ tick (E7) — như tiền thừa
+                bo=st == "exam" and bool(chon) and gia not in song,
+                giu=int(x["giu"] or 0),
+                cho_hoan=int(x["cho"] or 0),
             )
         )
     return out

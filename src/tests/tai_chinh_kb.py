@@ -19,31 +19,16 @@ from datetime import datetime
 import asyncpg
 import pytest
 
-from clinicai.events.catalogue import CONG_NO, SO_DOANH_THU, SO_NO
+from clinicai.events.catalogue import CONG_NO, SO_DOANH_THU, SO_NGHIA_VU, SO_NO
 from clinicai.services.tai_chinh.doc.doanh_thu import doanh_thu_thuan
 from clinicai.services.tai_chinh.doc.dong_tien import thuc_thu_rong
 from clinicai.services.tai_chinh.doc.nghia_vu import SoDu, so_du
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
 
-# Bên nhận chạy trước mỗi lần đọc, như worker thật. Chặng 3 thêm bên nhận sổ
-# nghĩa vụ vào đây.
-BEN_NHAN: tuple[str, ...] = (CONG_NO, SO_NO, SO_DOANH_THU)
+# Bên nhận chạy trước mỗi lần đọc, như worker thật.
+BEN_NHAN: tuple[str, ...] = (CONG_NO, SO_NO, SO_DOANH_THU, SO_NGHIA_VU)
 
-
-def _chua_lam(chang: int) -> pytest.MarkDecorator:
-    return pytest.mark.xfail(
-        strict=True, raises=NotImplementedError, reason=f"chặng {chang} chưa làm"
-    )
-
-
-THEO_LOP = pytest.mark.parametrize(
-    "lop",
-    [
-        pytest.param("dong_tien"),
-        pytest.param("doanh_thu"),
-        pytest.param("nghia_vu", marks=_chua_lam(3)),
-    ],
-)
+THEO_LOP = pytest.mark.parametrize("lop", ["dong_tien", "doanh_thu", "nghia_vu"])
 
 
 @dataclasses.dataclass(frozen=True)
