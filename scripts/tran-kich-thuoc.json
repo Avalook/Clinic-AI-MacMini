@@ -26,7 +26,7 @@
     "src/clinicai/services/ban_le_service.py": 439,
     "src/clinicai/services/ban_theo_don_service.py": 491,
     "src/clinicai/services/ban_thuoc_service.py": 978,
-    "src/clinicai/services/bao_cao_cuoi_ngay_service.py": 1503,
+    "src/clinicai/services/bao_cao_cuoi_ngay_service.py": 1427,
     "src/clinicai/services/bill_service.py": 1351,
     "src/clinicai/services/booking_override_service.py": 855,
     "src/clinicai/services/booking_service.py": 3217,

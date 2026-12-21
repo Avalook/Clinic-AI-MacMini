@@ -5,12 +5,10 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from clinicai.core.clock import CLINIC_TZ
-from clinicai.services.bao_cao_cuoi_ngay_service import (
-    csv_bao_cao,
-    gom_bao_cao,
-    tach_theo_co_so,
-)
+from clinicai.services.bao_cao_cuoi_ngay_service import csv_bao_cao
 from clinicai.services.co_so_bao_cao import KHONG_KHOP, TEN_CHUA_RO, doc_co_so
+from tests.unit.mau_dong_tien_bao_cao import gom_bao_cao_mau as gom_bao_cao
+from tests.unit.mau_dong_tien_bao_cao import tach_theo_co_so_mau as tach_theo_co_so
 
 L1 = "11111111-1111-1111-1111-111111111111"
 L2 = "22222222-2222-2222-2222-222222222222"
@@ -71,9 +69,9 @@ def test_tach_cong_lai_bang_tong_va_co_dong_chua_ro() -> None:
         "doi_tac": [],
         "doi_hinh_thuc": [],
     }
-    tong = gom_bao_cao(**chung, so_luot_kham=6)  # type: ignore[arg-type]
+    tong = gom_bao_cao(**chung, so_luot_kham=6)
     phan = tach_theo_co_so(
-        **chung,  # type: ignore[arg-type]
+        **chung,
         co_so_ds=[{"id": L1, "ten": "Kim Ngưu"}, {"id": L2, "ten": "Hào Nam"}],
         luot=luot,
         luot_khong_chon={},
@@ -120,9 +118,9 @@ def test_csv_co_khoi_co_so_va_dong_tong() -> None:
         "doi_tac": [],
         "doi_hinh_thuc": [],
     }
-    bc = gom_bao_cao(**chung, so_luot_kham=2)  # type: ignore[arg-type]
+    bc = gom_bao_cao(**chung, so_luot_kham=2)
     bc["theo_co_so"] = tach_theo_co_so(
-        **chung,  # type: ignore[arg-type]
+        **chung,
         co_so_ds=[{"id": L1, "ten": "Kim Ngưu"}, {"id": L2, "ten": "Hào Nam"}],
         luot={L1: 1, L2: 1},
         luot_khong_chon={},

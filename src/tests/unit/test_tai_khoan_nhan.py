@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from clinicai.api.exceptions import ValidationError
-from clinicai.services.bao_cao_cuoi_ngay_service import csv_bao_cao, gom_bao_cao
+from clinicai.services.bao_cao_cuoi_ngay_service import csv_bao_cao
 from clinicai.services.hoa_don_projection import gom_hoa_don
 from clinicai.services.phan_thu import doc_phan, tai_khoan_chon
 from clinicai.services.tai_khoan_nhan_service import (
@@ -26,6 +26,7 @@ from clinicai.services.tai_khoan_nhan_service import (
     dung_duoc,
 )
 from tests.unit.mau_dong_tien import dong_tien_mau
+from tests.unit.mau_dong_tien_bao_cao import gom_bao_cao_mau as gom_bao_cao
 
 VN = timezone(timedelta(hours=7))
 LUC = datetime(2026, 10, 31, 9, 0, tzinfo=VN)

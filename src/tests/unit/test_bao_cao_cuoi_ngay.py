@@ -8,11 +8,8 @@ from typing import Any
 import pytest
 
 from clinicai.core.clock import CLINIC_TZ
-from clinicai.services.bao_cao_cuoi_ngay_service import (
-    csv_bao_cao,
-    doc_khoang,
-    gom_bao_cao,
-)
+from clinicai.services.bao_cao_cuoi_ngay_service import csv_bao_cao, doc_khoang
+from tests.unit.mau_dong_tien_bao_cao import gom_bao_cao_mau as gom_bao_cao
 
 
 def _hom_nay() -> date:

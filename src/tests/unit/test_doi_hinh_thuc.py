@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from clinicai.api.exceptions import ValidationError
-from clinicai.services.bao_cao_cuoi_ngay_service import csv_bao_cao, gom_bao_cao
+from clinicai.services.bao_cao_cuoi_ngay_service import csv_bao_cao
 from clinicai.services.doi_hinh_thuc_service import (
     KHONG_DOI_CHUA_THU,
     KHONG_DOI_CO_HOAN,
@@ -19,6 +19,7 @@ from clinicai.services.doi_hinh_thuc_service import (
     gan_vao_lich_su,
     ly_do_khong_doi,
 )
+from tests.unit.mau_dong_tien_bao_cao import gom_bao_cao_mau as gom_bao_cao
 
 
 @pytest.mark.parametrize(

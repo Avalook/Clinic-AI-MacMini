@@ -47,6 +47,8 @@ class SuViecTien:
     visit_id: str | None
     kind: str
     boi: str | None
+    #: Cơ sở của lượt (``coalesce(v.location_id, lịch hẹn)``) — báo cáo tách cơ sở.
+    co_so: str | None = None
 
 
 Phan = list[tuple[str | None, int]]
@@ -116,6 +118,7 @@ def su_viec_cua_lan_thu(
                     lan["visit_id"],
                     str(lan["kind"]),
                     boi,
+                    lan.get("co_so"),
                 )
             )
 
@@ -160,6 +163,7 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
        pc.tai_khoan_nhan_id::text AS tai_khoan_id,
        coalesce(pc.confirmed_by, pc.created_by)::text AS nguoi_thu,
        pc.closed_by::text AS nguoi_huy,
+       coalesce(v.location_id, ah.location_id)::text AS co_so,
        (SELECT coalesce(jsonb_agg(jsonb_build_object(
                    'hinh_thuc', x.hinh_thuc, 'so_tien', x.so_tien) ORDER BY x.id), '[]')
           FROM payment_cycle_phan x
@@ -194,7 +198,8 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
 _HOAN_SQL = f"""
 SELECT r.refund_id::text AS refund_id, r.payment_cycle_id::text AS cycle_id,
        r.visit_id::text AS visit_id, r.kind, r.amount, r.method, r.completed_at,
-       r.tai_khoan_nhan_id::text AS tai_khoan_id, r.completed_by::text AS boi
+       r.tai_khoan_nhan_id::text AS tai_khoan_id, r.completed_by::text AS boi,
+       coalesce(v.location_id, ah.location_id)::text AS co_so
   FROM payment_refund r
   {_LOC.format(b="r")}
    AND r.status = 'COMPLETED' AND r.completed_at >= $2 AND r.completed_at < $3
@@ -233,6 +238,7 @@ async def su_viec_tien(
                 r["visit_id"],
                 str(r["kind"]),
                 r["boi"],
+                r["co_so"],
             )
         )
     return sorted(ds, key=lambda s: s.luc)

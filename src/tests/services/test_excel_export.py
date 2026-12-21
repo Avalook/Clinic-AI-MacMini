@@ -66,7 +66,7 @@ def test_xlsx_download_routes_keep_authenticated_dependencies() -> None:
 
 
 def _report() -> dict[str, Any]:
-    from clinicai.services.bao_cao_cuoi_ngay_service import gom_bao_cao
+    from tests.unit.mau_dong_tien_bao_cao import gom_bao_cao_mau as gom_bao_cao
 
     return gom_bao_cao(
         tu=date(2026, 10, 12),
@@ -207,8 +207,8 @@ def test_cashier_legacy_discount_metadata_defaults_without_changing_totals() -> 
 
 
 def test_report_discount_metadata_keeps_actual_summary_and_audit_details() -> None:
-    from clinicai.services.bao_cao_cuoi_ngay_service import gom_bao_cao
     from clinicai.services.excel_report_export import xlsx_bao_cao, xlsx_tom_tat
+    from tests.unit.mau_dong_tien_bao_cao import gom_bao_cao_mau as gom_bao_cao
 
     cycle = {
         "id": "discounted",

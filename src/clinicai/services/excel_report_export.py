@@ -5,11 +5,11 @@ from typing import Any
 
 from clinicai.services.bao_cao_cuoi_ngay_service import (
     TEN_HINH_THUC,
-    TEN_LOAI,
     TEN_TRANG_THAI_THUOC,
     TIEU_DE_CO_TON,
     dong_co_ton,
 )
+from clinicai.services.tai_chinh.doc.tien_bao_cao import TEN_LOAI
 
 
 def xlsx_hang_hoa(bc: Mapping[str, Any], loai: Any) -> bytes:
