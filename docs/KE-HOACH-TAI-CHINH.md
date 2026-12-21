@@ -1,6 +1,6 @@
 # KẾ HOẠCH — Khối tài chính ở tầng code (bản tổng thể, 21/12/2026)
 
-Mức 3 (tiền, migration, đổi màn). **Chưa làm gì cho tới khi Tuyền duyệt.**
+Mức 3 (tiền, migration, đổi màn). Tuyền duyệt 21/12 ("ok giờ code thôi") — chặng 0 đã viết.
 Nguồn: lý thuyết anh Quang (nguyenlytaichinh), concept 0.1 (`01_Concept_Tai_chinh_Avalix.md`),
 Excel "Thống kê cuối ngày" của khách, các câu Tuyền chốt 17/12, và code `main` @4e2f4efc
 (ba bản đồ đọc code 21/12: bảng, đường ghi, đường đọc — mỗi khẳng định ở đây có tệp:dòng).
@@ -314,6 +314,11 @@ lớp ấy xong. Việc mang sang:
 - KB9 làm buổi bằng SQL đặt trạng thái (khuôn bộ test liệu trình, không phát `service.completed`)
   → chặng 2 đổi sang lệnh làm xong thật trước khi gỡ `xfail`.
 - Chưa có KB cho phí khám (M1) — các KB để phí khám 0đ → thêm ở chặng 2.
+- KB3 và KB4 gộp một test (`test_kb3_kb4_tra_thieu_roi_hom_sau_tra_no`), dựng là "thu 1.500k rồi
+  BS thêm dịch vụ 500k, ghi nợ" — vì hôm nay không thu thiếu theo số tiền được. Số cuối ngày khớp
+  mục 7; chặng 1 có thu một phần thì tách lại đúng chữ "làm xong 2.000k, khách trả 1.500k".
+- Khung kiểm bắt `NotImplementedError` cả ở bước chạy bên nhận lẫn bước đọc — khi chặng 2/3 thêm
+  bên nhận, chỉ bọc lời gọi hàm đọc để lỗi ở bên nhận không bị coi là "chưa làm".
 
 ## 8. Không được làm
 
