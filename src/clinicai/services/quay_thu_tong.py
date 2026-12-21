@@ -13,9 +13,9 @@ danh sách (sau lọc tìm, hình thức, người thu) mới vào ô.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from datetime import datetime
 from typing import Any
 
+from clinicai.core.clock import doc_moc_gio
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
 from clinicai.services.tai_chinh.doc.tong_dong_tien import (
     Khung,
@@ -31,13 +31,8 @@ def _theo_hinh_thuc(o: OTien | None) -> int:
 
 
 def _trong_khung(luc: object, khung: Sequence[Khung]) -> bool:
-    if not isinstance(luc, str) or not luc:
-        return False
-    try:
-        t = datetime.fromisoformat(luc)
-    except ValueError:
-        return False
-    return any(tu <= t < den for tu, den in khung)
+    t = doc_moc_gio(luc)
+    return t is not None and any(tu <= t < den for tu, den in khung)
 
 
 def ap_tien_lich_su(
