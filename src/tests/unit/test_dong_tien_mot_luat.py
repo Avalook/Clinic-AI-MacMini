@@ -149,6 +149,33 @@ def test_huy_sau_khi_doi_tru_theo_hinh_thuc_moi() -> None:
     assert {k: v for k, v in cong.items() if v} == {}
 
 
+def test_doi_dung_gio_huy_tong_van_ve_khong() -> None:
+    """Lần đổi trùng giây với giờ huỷ: dòng đổi và dòng huỷ cùng dùng bản mới."""
+    lan = _lan(
+        status="VOIDED",
+        closed_at=D1 + NGAY,
+        doi=[{"luc": D1 + NGAY, "method_moi": "TRANSFER"}],
+    )
+    assert _ngay(lan, 0) == {"CASH": 1000}
+    assert _ngay(lan, 1) == {"CASH": -1000}
+
+
+def test_doi_sau_gio_huy_khong_la_tien() -> None:
+    lan = _lan(
+        status="VOIDED",
+        closed_at=D1 + NGAY,
+        doi=[{"luc": D1 + 2 * NGAY, "method_moi": "TRANSFER"}],
+    )
+    assert _ngay(lan, 2) == {}
+
+
+def test_hoan_ck_tren_phieu_tien_mat_roi_huy() -> None:
+    """Hoàn 300 bằng CK (đi tài khoản, dòng HOAN riêng) rồi huỷ: huỷ trừ 700
+    tiền mặt — phần đã hoàn trừ vào phần thu còn lại, không trừ hai lần."""
+    lan = _lan(status="VOIDED", closed_at=D1 + 2 * NGAY, da_hoan=300, da_hoan_tm=0)
+    assert _ngay(lan, 2) == {"CASH": -700}
+
+
 def test_giam_het_khong_co_dong_tien() -> None:
     assert _ngay(_lan(amount=0), 0) == {}
 

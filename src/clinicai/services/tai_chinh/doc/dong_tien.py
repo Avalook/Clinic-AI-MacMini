@@ -121,9 +121,11 @@ def su_viec_cua_lan_thu(
     huy: datetime | None = lan["closed_at"] if lan["status"] == "VOIDED" else None
     for i in range(1, len(ds)):
         luc = ds[i][0]
-        assert luc is not None
-        if luc <= thu or (huy is not None and luc >= huy):
-            continue  # đổi lúc tiền chưa về / sau khi huỷ: không có tiền nào dời
+        # Đổi lúc tiền chưa về / sau khi huỷ: không có tiền nào dời. Cận dùng cùng
+        # phía với ``_ban_luc`` (luc <= t) để bản đổi đúng giờ thu đã nằm trong
+        # dòng THU, bản đổi đúng giờ huỷ nằm trong dòng HUY — tổng luôn về 0.
+        if luc is None or luc <= thu or (huy is not None and luc > huy):
+            continue
         cu = _tien_theo_hinh_thuc(ds[i - 1][1])
         moi = _tien_theo_hinh_thuc(ds[i][1])
         for ht in {*cu, *moi}:
@@ -164,6 +166,9 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
           FROM payment_cycle_doi_hinh_thuc d
          WHERE d.clinic_id = pc.clinic_id AND d.cycle_id = pc.payment_cycle_id) AS doi,
        -- Hoàn xong TRƯỚC giờ huỷ: phần đó đã rời két, huỷ không trừ lần hai.
+       -- Hoàn SAU giờ huỷ không còn tạo được (trigger payment_refund_guard từ
+       -- 31/10/2026; lệnh huỷ từ chối khi còn hoàn chờ); dữ liệu cũ có ca ấy là
+       -- tiền thật ra hai lần → hai dòng, không che (đếm: do-tai-chinh-chang-0 e).
        (SELECT coalesce(sum(r.amount), 0) FROM payment_refund r
          WHERE r.clinic_id = pc.clinic_id AND r.payment_cycle_id = pc.payment_cycle_id
            AND r.status = 'COMPLETED' AND r.completed_at <= pc.closed_at) AS da_hoan,
