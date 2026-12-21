@@ -1,18 +1,237 @@
 """Dòng tiền — tiền thật vào trừ tiền thật ra, theo GIỜ XẢY RA của từng việc.
 
-Chặng 1 (kế hoạch mục 6). Luật đã chốt:
-- tiền mặt tính lúc thu; chuyển khoản tính lúc xác minh tiền về (lần chờ chưa về
-  thì chưa là tiền);
-- huỷ phiếu tính lúc huỷ, hoàn tính lúc chi xong (``completed_at``), không kéo
-  ngược về ngày thu;
-- đổi hình thức thu tính ngày đổi, không đổi số ngày cũ.
+Một luật cho mọi màn (kế hoạch tài chính mục 6, chặng 1):
+- tiền mặt tính lúc thu; chuyển khoản tính lúc xác minh tiền về (``paid_at``) —
+  lần chờ chưa về, lần chờ bị huỷ (CANCELLED) không là tiền;
+- huỷ phiếu tính lúc huỷ (``closed_at``), chỉ phần CHƯA hoàn (hoàn rồi huỷ thì két
+  không giảm hai lần — ``huy_rong_theo_phan``);
+- hoàn tính lúc chi xong (``completed_at``); phiếu hoàn còn chờ không là tiền ra;
+- đổi hình thức thu tính NGÀY ĐỔI: ngày thu giữ hình thức lúc thu, ngày đổi ghi
+  "− hình thức cũ, + hình thức mới". Tổng không đổi, số ngày cũ không đổi.
+
+Mỗi hàm đọc khác (báo cáo cuối ngày, lịch sử quầy, danh sách hoá đơn, chốt ca)
+gom từ ``su_viec_tien`` — không tự lọc bảng tiền theo luật riêng.
 """
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Any, Literal
 
 import asyncpg
+
+from clinicai.services.phan_thu import (
+    chuan_hinh_thuc,
+    doc_phan_db,
+    huy_rong_theo_phan,
+)
+
+LoaiTien = Literal["THU", "DOI_HINH_THUC", "HUY", "HOAN"]
+
+
+@dataclass(frozen=True)
+class SuViecTien:
+    """Một khoản tiền vào (+) hoặc ra (−) của một hình thức, tại một giờ."""
+
+    loai: LoaiTien
+    luc: datetime
+    so_tien: int
+    hinh_thuc: str | None
+    tai_khoan_id: str | None
+    payment_cycle_id: str
+    refund_id: str | None
+    visit_id: str | None
+    kind: str
+    boi: str | None
+
+
+Phan = list[tuple[str | None, int]]
+#: (từ lúc — ``None`` = lúc thu, phần thu, ai đổi)
+BanPhan = tuple[datetime | None, Phan, str | None]
+
+
+def _cac_lan_doi_db(raw: object) -> list[Mapping[str, Any]]:
+    """jsonb các lần đổi hình thức (``_LAN_THU_SQL.doi``), theo thứ tự ghi."""
+    ds = json.loads(raw) if isinstance(raw, (str, bytes)) else raw
+    return [d for d in ds if isinstance(d, Mapping)] if isinstance(ds, list) else []
+
+
+def _phien_ban(lan: Mapping[str, Any]) -> list[BanPhan]:
+    """Các bản "phần thu" của một lần thu theo thời gian: (từ lúc, phần, ai đổi).
+    Bản đầu là lúc thu (``None`` = từ đầu); mỗi lần đổi hình thức thêm một bản."""
+    so = int(lan["amount"])
+    goc: Phan = [(p["hinh_thuc"], p["so_tien"]) for p in doc_phan_db(lan["phan"])] or [
+        (chuan_hinh_thuc(lan["method"]), so)
+    ]
+    ds: list[BanPhan] = [(None, goc, None)]
+    for d in _cac_lan_doi_db(lan["doi"]):
+        if d.get("tien_mat") is not None:
+            moi: Phan = [
+                ("CASH", int(d["tien_mat"])),
+                ("TRANSFER", int(d.get("chuyen_khoan") or 0)),
+            ]
+        else:
+            moi = [(chuan_hinh_thuc(d.get("method_moi")), so)]
+        ds.append((datetime.fromisoformat(str(d["luc"])), moi, d.get("boi")))
+    return ds
+
+
+def _ban_luc(ds: Sequence[BanPhan], t: datetime) -> Phan:
+    return [p for luc, p, _ in ds if luc is None or luc <= t][-1]
+
+
+def _tien_theo_hinh_thuc(p: Phan) -> dict[str | None, int]:
+    o: dict[str | None, int] = {}
+    for ht, so in p:
+        o[ht] = o.get(ht, 0) + so
+    return o
+
+
+def su_viec_cua_lan_thu(
+    lan: Mapping[str, Any], tu: datetime, den: datetime
+) -> list[SuViecTien]:
+    """Tiền của MỘT lần thu rơi vào ``[tu, den)``. Thuần — chỉ đọc ``lan``."""
+    ds = _phien_ban(lan)
+    tra: list[SuViecTien] = []
+
+    def ghi(loai: LoaiTien, luc: datetime, ht: str | None, so: int, boi: Any) -> None:
+        if so and tu <= luc < den:
+            tk = lan["tai_khoan_id"] if ht == "TRANSFER" else None
+            tra.append(
+                SuViecTien(
+                    loai,
+                    luc,
+                    so,
+                    ht,
+                    tk,
+                    str(lan["id"]),
+                    None,
+                    lan["visit_id"],
+                    str(lan["kind"]),
+                    boi,
+                )
+            )
+
+    thu: datetime = lan["paid_at"]
+    for ht, so in _ban_luc(ds, thu):
+        ghi("THU", thu, ht, so, lan["nguoi_thu"])
+    huy: datetime | None = lan["closed_at"] if lan["status"] == "VOIDED" else None
+    for i in range(1, len(ds)):
+        luc = ds[i][0]
+        # Đổi lúc tiền chưa về / sau khi huỷ: không có tiền nào dời. Cận dùng cùng
+        # phía với ``_ban_luc`` (luc <= t) để bản đổi đúng giờ thu đã nằm trong
+        # dòng THU, bản đổi đúng giờ huỷ nằm trong dòng HUY — tổng luôn về 0.
+        if luc is None or luc <= thu or (huy is not None and luc > huy):
+            continue
+        cu = _tien_theo_hinh_thuc(ds[i - 1][1])
+        moi = _tien_theo_hinh_thuc(ds[i][1])
+        for ht in {*cu, *moi}:
+            ghi("DOI_HINH_THUC", luc, ht, moi.get(ht, 0) - cu.get(ht, 0), ds[i][2])
+    if huy is not None:
+        phan = _ban_luc(ds, huy)
+        _, ra = huy_rong_theo_phan(
+            int(lan["amount"]),
+            [{"hinh_thuc": ht, "so_tien": so} for ht, so in phan],
+            int(lan["da_hoan"]),
+            int(lan["da_hoan_tm"]),
+        )
+        for (ht, _), con in zip(phan, ra, strict=True):
+            ghi("HUY", huy, ht, -con, lan["nguoi_huy"])
+    return tra
+
+
+#: Lọc khách / cơ sở: $4 khách (null = mọi khách), $5 cơ sở (null = mọi cơ sở).
+_LOC = """LEFT JOIN visit v ON v.visit_id = {b}.visit_id AND v.clinic_id = {b}.clinic_id
+  LEFT JOIN appointment ah ON ah.id = v.appointment_id AND ah.clinic_id = v.clinic_id
+ WHERE {b}.clinic_id = $1::uuid
+   AND ($4::uuid IS NULL OR v.clinic_patient_id = $4::uuid)
+   AND ($5::uuid IS NULL OR coalesce(v.location_id, ah.location_id) = $5::uuid)"""
+
+_LAN_THU_SQL = f"""
+SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
+       pc.status, pc.amount, pc.method, pc.paid_at, pc.closed_at,
+       pc.tai_khoan_nhan_id::text AS tai_khoan_id,
+       coalesce(pc.confirmed_by, pc.created_by)::text AS nguoi_thu,
+       pc.closed_by::text AS nguoi_huy,
+       (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                   'hinh_thuc', x.hinh_thuc, 'so_tien', x.so_tien) ORDER BY x.id), '[]')
+          FROM payment_cycle_phan x
+         WHERE x.clinic_id = pc.clinic_id AND x.cycle_id = pc.payment_cycle_id) AS phan,
+       (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                   'luc', d.luc, 'method_moi', d.method_moi, 'tien_mat', d.tien_mat,
+                   'chuyen_khoan', d.chuyen_khoan, 'boi', d.boi) ORDER BY d.id), '[]')
+          FROM payment_cycle_doi_hinh_thuc d
+         WHERE d.clinic_id = pc.clinic_id AND d.cycle_id = pc.payment_cycle_id) AS doi,
+       -- Hoàn xong TRƯỚC giờ huỷ: phần đó đã rời két, huỷ không trừ lần hai.
+       -- Hoàn SAU giờ huỷ không còn tạo được (trigger payment_refund_guard từ
+       -- 31/10/2026; lệnh huỷ từ chối khi còn hoàn chờ); dữ liệu cũ có ca ấy là
+       -- tiền thật ra hai lần → hai dòng, không che (đếm: do-tai-chinh-chang-0 e).
+       (SELECT coalesce(sum(r.amount), 0) FROM payment_refund r
+         WHERE r.clinic_id = pc.clinic_id AND r.payment_cycle_id = pc.payment_cycle_id
+           AND r.status = 'COMPLETED' AND r.completed_at <= pc.closed_at) AS da_hoan,
+       (SELECT coalesce(sum(r.amount), 0) FROM payment_refund r
+         WHERE r.clinic_id = pc.clinic_id AND r.payment_cycle_id = pc.payment_cycle_id
+           AND r.status = 'COMPLETED' AND r.completed_at <= pc.closed_at
+           AND r.method = 'CASH') AS da_hoan_tm
+  FROM payment_cycle pc
+  {_LOC.format(b="pc")}
+   AND pc.status IN ('PAID', 'VOIDED') AND pc.paid_at IS NOT NULL
+   AND ((pc.paid_at >= $2 AND pc.paid_at < $3)
+        OR (pc.status = 'VOIDED' AND pc.closed_at >= $2 AND pc.closed_at < $3)
+        OR EXISTS (SELECT 1 FROM payment_cycle_doi_hinh_thuc d
+                    WHERE d.clinic_id = pc.clinic_id
+                      AND d.cycle_id = pc.payment_cycle_id
+                      AND d.luc >= $2 AND d.luc < $3))
+"""
+
+_HOAN_SQL = f"""
+SELECT r.refund_id::text AS refund_id, r.payment_cycle_id::text AS cycle_id,
+       r.visit_id::text AS visit_id, r.kind, r.amount, r.method, r.completed_at,
+       r.tai_khoan_nhan_id::text AS tai_khoan_id, r.completed_by::text AS boi
+  FROM payment_refund r
+  {_LOC.format(b="r")}
+   AND r.status = 'COMPLETED' AND r.completed_at >= $2 AND r.completed_at < $3
+"""
+
+
+async def su_viec_tien(
+    conn: asyncpg.Connection,
+    *,
+    clinic_id: str,
+    tu: datetime,
+    den: datetime,
+    clinic_patient_id: str | None = None,
+    co_so: str | None = None,
+) -> list[SuViecTien]:
+    """Mọi khoản tiền vào / ra trong ``[tu, den)``, xếp theo giờ. Khoảng rỗng → []."""
+    if not tu < den:
+        return []
+    args = (clinic_id, tu, den, clinic_patient_id, co_so)
+    ds = [
+        s
+        for lan in await conn.fetch(_LAN_THU_SQL, *args)
+        for s in su_viec_cua_lan_thu(lan, tu, den)
+    ]
+    for r in await conn.fetch(_HOAN_SQL, *args):
+        ht = chuan_hinh_thuc(r["method"])
+        ds.append(
+            SuViecTien(
+                "HOAN",
+                r["completed_at"],
+                -int(r["amount"]),
+                ht,
+                r["tai_khoan_id"] if ht == "TRANSFER" else None,
+                r["cycle_id"],
+                r["refund_id"],
+                r["visit_id"],
+                str(r["kind"]),
+                r["boi"],
+            )
+        )
+    return sorted(ds, key=lambda s: s.luc)
 
 
 async def thuc_thu_rong(
@@ -24,4 +243,7 @@ async def thuc_thu_rong(
     den: datetime,
 ) -> int:
     """Tiền vào ròng (VND) của khách trong ``[tu, den)``: thu − huỷ − hoàn đã chi."""
-    raise NotImplementedError("Dòng tiền một luật — chặng 1 kế hoạch tài chính.")
+    ds = await su_viec_tien(
+        conn, clinic_id=clinic_id, tu=tu, den=den, clinic_patient_id=clinic_patient_id
+    )
+    return sum(s.so_tien for s in ds)

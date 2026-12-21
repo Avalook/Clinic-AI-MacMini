@@ -68,3 +68,18 @@ SELECT '(d) hoan cho chi' AS muc, c.code AS co_so, r.method,
  WHERE r.status = 'PENDING'
  GROUP BY 2, 3
  ORDER BY 2, 3;
+
+-- (e) Phiếu hoàn CHI XONG SAU giờ huỷ lần thu (dữ liệu trước trigger 31/10/2026).
+--     Dòng tiền mới ghi cả hai (tiền thật ra hai lần); báo cáo cũ trừ gộp nên che
+--     mất một lần — số ở đây là chênh cũ/mới của chặng 1.
+SELECT '(e) hoan sau huy' AS muc, c.code AS co_so,
+       to_char(r.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') AS thang,
+       count(*) AS so_phieu, coalesce(sum(r.amount), 0) AS tong
+  FROM public.payment_refund r
+  JOIN public.payment_cycle pc
+    ON pc.clinic_id = r.clinic_id AND pc.payment_cycle_id = r.payment_cycle_id
+  JOIN public.clinic c ON c.id = r.clinic_id
+ WHERE r.status = 'COMPLETED' AND pc.status = 'VOIDED'
+   AND r.completed_at > pc.closed_at
+ GROUP BY 2, 3
+ ORDER BY 2, 3;

@@ -1,0 +1,99 @@
+"""Dòng tiền một luật trên DB thật — phần SQL của ``tai_chinh/doc/dong_tien``.
+
+    scripts/test-nhanh.sh src/tests/services/test_tai_chinh_dong_tien_db.py
+
+Luật từng lần thu đã kiểm thuần ở ``tests/unit/test_dong_tien_mot_luat.py``; ở đây
+kiểm đọc đúng sổ: đổi hình thức qua lệnh thật, CK chờ bị huỷ, lọc khách, khoảng rỗng.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from datetime import datetime
+
+import asyncpg
+import pytest
+
+from clinicai.services.doi_hinh_thuc_service import DoiHinhThucService
+from clinicai.services.payment_service import PaymentService
+from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien, su_viec_tien
+from tests.services.test_check_in_lai_sau_hoan_tac_db import CLINIC, pool  # noqa: F401
+from tests.services.test_mo_phong_dong_tien_db import _thu
+from tests.services.test_tai_chinh_kb_dich_vu_db import (  # noqa: F401
+    _ca,
+    _lam_truoc_thu_sau,
+    _luot,
+)
+from tests.tai_chinh_kb import _gio
+
+pytestmark = [pytest.mark.db, pytest.mark.asyncio]
+
+
+def _theo_ht(ds: Iterable[SuViecTien]) -> dict[str | None, int]:
+    o: dict[str | None, int] = {}
+    for s in ds:
+        o[s.hinh_thuc] = o.get(s.hinh_thuc, 0) + s.so_tien
+    return {k: v for k, v in o.items() if v}
+
+
+async def _doc(
+    pool: asyncpg.Pool,  # noqa: F811
+    pid: str | None,
+    tu: datetime,
+    den: datetime,
+) -> list[SuViecTien]:
+    async with pool.acquire() as conn:
+        return await su_viec_tien(
+            conn, clinic_id=CLINIC, tu=tu, den=den, clinic_patient_id=pid
+        )
+
+
+async def test_doi_hinh_thuc_hom_sau_qua_lenh_that(pool: asyncpg.Pool) -> None:  # noqa: F811
+    ca, ma = await _ca(pool, sa=500)
+    v, _, so = await _luot(pool, ca, ma, "dong_tien")
+    cid = await _thu(pool, ca, v)
+    m1 = await _gio(pool)
+    await DoiHinhThucService(pool).doi(
+        identity=ca.thu_ngan,
+        payment_cycle_id=cid,
+        hinh_thuc="TRANSFER",
+        hinh_thuc_cu="CASH",
+        reference="FT-DOI-1",
+        ly_do="Khách chuyển khoản, bấm nhầm",
+    )
+    m2 = await _gio(pool)
+    assert _theo_ht(await _doc(pool, so.pid, so.moc[0], m1)) == {"CASH": 500_000}
+    hom_sau = await _doc(pool, so.pid, m1, m2)
+    assert _theo_ht(hom_sau) == {"CASH": -500_000, "TRANSFER": 500_000}
+    assert {s.loai for s in hom_sau} == {"DOI_HINH_THUC"}
+    # Mở lại ngày thu sau khi đã đổi: vẫn tiền mặt.
+    assert _theo_ht(await _doc(pool, so.pid, so.moc[0], m1)) == {"CASH": 500_000}
+
+
+async def test_ck_cho_bi_huy_khong_la_tien(pool: asyncpg.Pool) -> None:  # noqa: F811
+    ca, ma = await _ca(pool, sa=700)
+    v, _, so = await _luot(pool, ca, ma, "dong_tien")
+    cid = await _thu(pool, ca, v, method="TRANSFER")
+    assert await _doc(pool, so.pid, so.moc[0], await _gio(pool)) == []
+    await PaymentService(pool).huy_cho_xac_minh(
+        payment_cycle_id=cid,
+        visit_id=v,
+        kind="dich_vu",
+        reason="Khách không chuyển khoản",
+        identity=ca.thu_ngan,
+    )
+    assert await _doc(pool, so.pid, so.moc[0], await _gio(pool)) == []
+
+
+async def test_loc_theo_khach_va_khoang_rong(pool: asyncpg.Pool) -> None:  # noqa: F811
+    ca, ma = await _ca(pool, sa=300)
+    v1, _, a = await _luot(pool, ca, ma, "dong_tien")
+    v2, _, b = await _luot(pool, ca, ma, "dong_tien")
+    c1, c2 = await _thu(pool, ca, v1), await _thu(pool, ca, v2)
+    den = await _gio(pool)
+    assert {s.payment_cycle_id for s in await _doc(pool, a.pid, a.moc[0], den)} == {c1}
+    ca_hai = {s.payment_cycle_id for s in await _doc(pool, None, a.moc[0], den)}
+    assert {c1, c2} <= ca_hai, "không lọc khách thì thấy cả hai"
+    assert await _doc(pool, None, den, den) == []
+    assert await _doc(pool, None, den, a.moc[0]) == []
+    assert b.pid != a.pid

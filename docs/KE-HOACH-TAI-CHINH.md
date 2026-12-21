@@ -256,7 +256,8 @@ tăng); hoàn tác làm xong → dòng DAO ngày hoàn tác, ngày cũ giữ ngu
 
 | Đường cũ | Xử lý | Chặng |
 |---|---|---|
-| 6 hàm "thu trong ngày" (`gom_bao_cao`, `tong_lich_su`/`gom_theo_khach`, tổng tự cộng ở `GiaoDich.tsx:152`, `_period`, `dung_hoa_don`, `tom_tat_tai_chinh`) | gọi `doc/dong_tien` | 1 |
+| 5 hàm "thu trong ngày" (`gom_bao_cao`, `tong_lich_su`/`gom_theo_khach`, tổng tự cộng ở `GiaoDich.tsx:152`, `_period`, `tom_tat_tai_chinh`) | gọi `doc/dong_tien` (`su_viec_tien`, 1a) | 1 |
+| `dung_hoa_don` (xuất hoá đơn MISA) — dựng dòng hàng đã thu, là doanh thu chứ không phải dòng tiền (soát 1b, 21/12) | `doc/doanh_thu` | 2 |
 | Đọc bảng `payment` (`cashier_board_service.py:435`, `xem_luot_service.py:724`) | đọc `payment_cycle`; sau đó ngừng ghi `payment` | 1, 6 |
 | Hai "doanh thu thuần" (`tom_tat_tai_chinh_service.py:95,112`) | `doc/doanh_thu`; xoá cả hai | 2 |
 | 4 hàm "phòng khám nợ khách" + `tien_thua_giu_lai` + `so_no` chiều PHAI_TRA | `nghia_vu()`; bảng giữ lại thành chỉ đọc lịch sử | 3 |
@@ -284,6 +285,23 @@ kiểm này** và nghiệm thu chung bằng phương trình cân.
 
 Chặng 0–2 không đổi màn nhân viên → làm ngay khi duyệt. Chặng 3–5 cần Tuyền xem bản mẫu màn
 trước (cổng 3).
+
+**Chặng 1 chia PR (21/12, bản đồ của agent `tim-cho-sua`):**
+- **1a** `su_viec_tien`: một hàm, chưa ai gọi.
+- **1b-A** module thuần `tai_chinh/doc/tong_dong_tien.py`: gom thành tổng, hình thức, tài khoản, ngày, loại, người.
+- **1b-B** lịch sử quầy:
+  - `tong_lich_su` gọi sang `tong_dong_tien`;
+  - sửa lỗi trừ hai lần ở `quay_thu_service.py:619-620` và `:642-643`.
+- **1b-C** ô "Đã thu hôm nay" của `GiaoDich.tsx:152` lấy tổng do máy chủ trả. **Cổng 3:** số nhỏ đi vì trừ huỷ và hoàn, phải chờ Tuyền đồng ý.
+- **1b-D** `_period` và `tach_tai_khoan` (danh sách hoá đơn) gọi sang module mới.
+- **1b-E** `gom_bao_cao` thay phần cộng tiền, giữ truy vấn phụ lấy tên và danh sách; `tom_tat_tai_chinh` đổi theo. Chạy song song số cũ/mới trên staging.
+- **1c** migration:
+  - quầy và ca ghi lúc tạo phiếu;
+  - sổ đổi tài khoản;
+  - cờ `tai_chinh_day_du` cắt ở máy chủ.
+
+Tệp đã vượt trần (`bao_cao_cuoi_ngay_service.py`, `quay_thu_service.py`, `hoa_don_projection.py`) chỉ được thêm
+dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
 
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
