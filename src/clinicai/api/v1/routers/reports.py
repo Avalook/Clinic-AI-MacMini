@@ -34,8 +34,7 @@ from clinicai.services.excel_report_export import (
 )
 from clinicai.services.report_access_service import (
     ReportAccessService,
-    gioi_han_ban_hang,
-    gioi_han_tai_chinh_ca,
+    gioi_han_theo_quyen,
 )
 from clinicai.services.reports_service import (
     ReportsService,
@@ -184,12 +183,7 @@ async def bao_cao_cuoi_ngay(
         co_so=location,
         ca=None if ca == "FULL" else ca,
     )
-    data = (
-        (bc if access["legacy"] else gioi_han_tai_chinh_ca(bc))
-        if access["tai_chinh"]
-        else gioi_han_ban_hang(bc)
-    )
-    return {**data, "access": access}
+    return {**gioi_han_theo_quyen(bc, access), "access": access}
 
 
 class ChotCaRequest(BaseModel):
@@ -283,10 +277,7 @@ async def bao_cao_cuoi_ngay_csv(
         co_so=location,
         ca=None if ca == "FULL" else ca,
     )
-    if not access["tai_chinh"]:
-        bc = gioi_han_ban_hang(bc)
-    elif not access["legacy"]:
-        bc = gioi_han_tai_chinh_ca(bc)
+    bc = gioi_han_theo_quyen(bc, access)
     hang_hoa = mau == "hang_hoa"
     ten = (
         f"bao-cao-hang-hoa-{bc['tu']}_{bc['den']}.csv"
@@ -334,12 +325,7 @@ async def bao_cao_cuoi_ngay_xlsx(
         co_so=location,
         ca=None if ca == "FULL" else ca,
     )
-    if not access["tai_chinh"]:
-        bc = gioi_han_ban_hang(bc)
-    elif not access["legacy"]:
-        bc = gioi_han_tai_chinh_ca(bc)
-    if not access.get("tai_chinh_day_du", False):
-        bc = {key: value for key, value in bc.items() if key != "tai_chinh"}
+    bc = gioi_han_theo_quyen(bc, access)
     hang_hoa = mau == "hang_hoa"
     ten = (
         f"bao-cao-hang-hoa-{bc['tu']}_{bc['den']}.xlsx"

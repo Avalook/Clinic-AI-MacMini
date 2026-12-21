@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 from datetime import datetime
+from typing import Any
 
 import asyncpg
 import pytest
@@ -130,6 +131,36 @@ async def test_huy_that_va_o_lich_su_quay(pool: asyncpg.Pool) -> None:  # noqa: 
     # test_xem_luot_db chạy cùng worker) vào Tổng thu mà không vào ô nào, như bản
     # cũ `tong_lich_su`. Khi chạy riêng bài này thì hai vế bằng nhau.
     assert t["tien_mat"] + t["chuyen_khoan"] <= t["tong_thu"]
+
+
+async def test_lich_su_quay_o_tong_chi_phieu_dang_hien(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """Soát 1b-B: ô tổng chỉ cộng phiếu đang hiện. Lọc theo mã phiếu của chính bài
+    → TM + CK = Tổng thu (chặt); CK chờ chưa vào ô; lọc hình thức khác hoặc sổ
+    của người khác (``scope_actor``) → phiếu biến khỏi dòng lẫn ô."""
+    ca, ma = await _ca(pool, sa=300)
+    v1, _, _ = await _luot(pool, ca, ma, "dong_tien")
+    v2, _, _ = await _luot(pool, ca, ma, "dong_tien")
+    c1 = await _thu(pool, ca, v1)
+    c2 = await _thu(pool, ca, v2, method="TRANSFER")
+    svc = QuayThuService(pool)
+
+    async def _xem(cid: str, **kw: Any) -> tuple[list[str], dict[str, int]]:
+        kq = await svc.lich_su(
+            identity=ca.thu_ngan, kind="dich_vu", tim=f"PT-{cid[:8]}", **kw
+        )
+        return [g["visit_id"] for g in kq["khach"]], kq["tong"]
+
+    dong, t = await _xem(c1)
+    assert dong == [v1]
+    assert t["tong_thu"] == 300_000
+    assert t["tien_mat"] + t["chuyen_khoan"] == t["tong_thu"]
+    _, t = await _xem(c2)
+    assert (t["tong_thu"], t["chuyen_khoan"]) == (0, 0), "CK chờ: tiền chưa về"
+    assert await _xem(c1, hinh_thuc="TRANSFER") == ([], {**t, "tong_thu": 0})
+    nguoi_khac = await _xem(c1, scope_actor=ca.bac_si.staff_id)
+    assert nguoi_khac[0] == [] and nguoi_khac[1]["tong_thu"] == 0
+    cua_minh = await _xem(c1, scope_actor=ca.thu_ngan.staff_id)
+    assert cua_minh[0] == [v1] and cua_minh[1]["tong_thu"] == 300_000
 
 
 async def test_loc_co_so_va_cach_ly_phong_kham(pool: asyncpg.Pool) -> None:  # noqa: F811

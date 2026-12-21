@@ -149,12 +149,6 @@ def _tien(v: Any) -> int:
         return 0
 
 
-def _ngay_vn(v: Any) -> str | None:
-    if isinstance(v, datetime):
-        return v.astimezone(CLINIC_TZ).date().isoformat()
-    return None
-
-
 def gom_bao_cao(
     *,
     tu: date,

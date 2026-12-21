@@ -71,6 +71,20 @@ def gioi_han_tai_chinh_ca(bc: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in bc.items() if key not in blocked}
 
 
+def gioi_han_theo_quyen(bc: dict[str, Any], access: dict[str, Any]) -> dict[str, Any]:
+    """Báo cáo cuối ngày cắt theo quyền — MỘT luật cho JSON, CSV và Excel.
+
+    Khối ``tai_chinh`` (dòng tiền đầy đủ) chỉ trả khi ``tai_chinh_day_du``: trước
+    đây chỉ Excel cắt, JSON vẫn trả cho mọi người xem được tài chính."""
+    if not access["tai_chinh"]:
+        return gioi_han_ban_hang(bc)
+    if not access["legacy"]:
+        bc = gioi_han_tai_chinh_ca(bc)
+    if not access.get("tai_chinh_day_du", False):
+        bc = {key: value for key, value in bc.items() if key != "tai_chinh"}
+    return bc
+
+
 # Trưởng ca không gắn phòng là vị trí dùng chung các cơ sở của phòng khám.
 # Những vị trí khác giữ phạm vi cũ; không dùng cơ sở mặc định để giới hạn trưởng ca.
 ROSTER_LOCATION_JOIN = """JOIN clinic_location l ON l.clinic_id=w.clinic_id

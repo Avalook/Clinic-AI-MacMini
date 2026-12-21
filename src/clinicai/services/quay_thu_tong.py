@@ -111,6 +111,8 @@ async def thuc_thu_giao_dich(
     mọi lần thu ``PAID``, không trừ hoàn. Chỉ phiếu đang hiện trên tab mới cộng —
     tab lọc phiếu theo ngày thu, nên hoàn/huỷ hôm nay của phiếu ngày khác nằm ở
     ngày của phiếu đó, không ở đây."""
+    # Không lọc cơ sở ở bước đọc dòng tiền: ``rows`` (phiếu đang hiện) đã lọc cơ
+    # sở / quầy / người, và chỉ việc tiền của các phiếu ấy được cộng.
     ds = await su_viec_trong_khung(
         conn, clinic_id=identity.clinic_id, khung=khung_ngay(tu, den, starts, ends)
     )
