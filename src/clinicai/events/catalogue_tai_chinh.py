@@ -37,13 +37,16 @@ _DOANH_THU_THEM = frozenset(
         "medicine.customer_return_undone",
     }
 )
-#: Chỉ đổi nghĩa vụ: phiếu hoàn lập / đóng (chờ hoàn), liệu trình trả trước / dừng.
+#: Chỉ đổi nghĩa vụ: phiếu hoàn lập / đóng (chờ hoàn), liệu trình trả trước / dừng,
+#: quản lý xoá / khôi phục nợ.
 _NGHIA_VU_THEM = frozenset(
     {
         "payment.refund_requested",
         "payment.refund_closed",
         "lieu_trinh.revised",
         "lieu_trinh.prepay_set",
+        "debt.written_off",
+        "debt.write_off_undone",
     }
 )
 
@@ -66,6 +69,28 @@ class DaHoanTien(PayloadSuKien):
     visit_id: str
     refund_id: str
     so_tien: int
+
+
+class XoaNo(PayloadSuKien):
+    """`debt.written_off` / `debt.write_off_undone` — quản lý xoá nợ của một lượt
+    và lệnh bù khôi phục (M14). ``so_tien``: nợ của lượt lúc bấm xoá."""
+
+    xoa_no_id: str
+    visit_id: str
+    clinic_patient_id: str
+    so_tien: int
+
+
+def _xoa_no(ten: str, nhan: str) -> SuKien:
+    return SuKien(
+        ten=ten,
+        version=1,
+        aggregate_type="xoa_no",
+        source_module="xu_ly_no_vi",
+        payload=XoaNo,
+        nhan=nhan,
+        is_public=False,
+    )
 
 
 def _hoan(ten: str, nhan: str) -> SuKien:
@@ -97,6 +122,8 @@ SU_KIEN_TAI_CHINH: tuple[SuKien, ...] = (
     _tra_thuoc("medicine.customer_return_undone", "Hoàn tác phiếu khách trả thuốc"),
     _hoan("payment.refund_requested", "Lập phiếu hoàn, chờ chi"),
     _hoan("payment.refund_closed", "Phiếu hoàn chờ đã đóng, không chi"),
+    _xoa_no("debt.written_off", "Quản lý xoá nợ"),
+    _xoa_no("debt.write_off_undone", "Khôi phục nợ đã xoá"),
 )
 
 
@@ -122,5 +149,6 @@ __all__ = [
     "SU_KIEN_TAI_CHINH",
     "DaHoanTien",
     "KhachTraThuoc",
+    "XoaNo",
     "them_ben_nhan_tai_chinh",
 ]

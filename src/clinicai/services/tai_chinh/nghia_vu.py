@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterable, Sequence
+from dataclasses import astuple
 
 import asyncpg
 
@@ -31,11 +32,17 @@ KHONG = SoDu(0, 0, 0, 0)
 
 
 def cong(a: SoDu, b: SoDu) -> SoDu:
-    return SoDu(
-        a.vi + b.vi,
-        a.nhan_truoc + b.nhan_truoc,
-        a.cho_hoan + b.cho_hoan,
-        a.khach_no + b.khach_no,
+    return SoDu(*(x + y for x, y in zip(astuple(a), astuple(b), strict=True)))
+
+
+def ap_xoa_no(sd: SoDu, xoa: int) -> SoDu:
+    """Phần lượt sau khi trừ nợ quản lý đã xoá (còn hiệu lực). Xoá chỉ có hiệu lực
+    tới số nợ đang có: nợ nhỏ đi sau đó (hoàn tác làm xong, khách trả) thì phần
+    xoá thừa tự về 0 — không biến thành ví, phương trình cân vẫn đúng nhờ
+    ``no_da_xoa`` giảm theo."""
+    hieu_luc = min(max(xoa, 0), sd.khach_no)
+    return dataclasses.replace(
+        sd, khach_no=sd.khach_no - hieu_luc, no_da_xoa=sd.no_da_xoa + hieu_luc
     )
 
 
@@ -148,6 +155,16 @@ async def so_du_cac_goi(
     return out
 
 
+#: Nợ đã xoá còn hiệu lực (chưa khôi phục) theo lượt — bảng ``xoa_no`` (3b).
+_XOA_SQL = """
+SELECT visit_id::text AS visit_id, sum(so_tien) AS so_tien
+  FROM public.xoa_no
+ WHERE clinic_id = $1::uuid AND visit_id::text = ANY($2::text[])
+   AND khoi_phuc_luc IS NULL
+ GROUP BY visit_id
+"""
+
+
 async def so_du_cac_luot(
     conn: asyncpg.Connection, clinic_id: str, visit_ids: Sequence[str]
 ) -> dict[str, SoDu]:
@@ -158,7 +175,14 @@ async def so_du_cac_luot(
     for d, gia in nguon.values():
         if d.visit_id in theo_luot:
             theo_luot[d.visit_id].append((d, gia))
-    return {f"luot:{v}": so_du_luot(ds) for v, ds in theo_luot.items()}
+    xoa = {
+        str(r["visit_id"]): int(r["so_tien"])
+        for r in await conn.fetch(_XOA_SQL, clinic_id, list(theo_luot))
+    }
+    return {
+        f"luot:{v}": ap_xoa_no(so_du_luot(ds), xoa.get(v, 0))
+        for v, ds in theo_luot.items()
+    }
 
 
 __all__ = [

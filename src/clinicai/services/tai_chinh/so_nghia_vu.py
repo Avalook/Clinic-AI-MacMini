@@ -12,6 +12,7 @@ thì số của nó không đổi.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import astuple, fields
 from datetime import datetime
 from typing import Any
 
@@ -56,12 +57,7 @@ def loai_dong(su_kien_ten: str | None, *, dau_ky: bool) -> str:
 
 
 def tru(a: SoDu, b: SoDu) -> SoDu:
-    return SoDu(
-        a.vi - b.vi,
-        a.nhan_truoc - b.nhan_truoc,
-        a.cho_hoan - b.cho_hoan,
-        a.khach_no - b.khach_no,
-    )
+    return SoDu(*(x - y for x, y in zip(astuple(a), astuple(b), strict=True)))
 
 
 def can_ghi_phan(
@@ -103,7 +99,7 @@ SELECT 'lieu_trinh:' || lt.id::text AS phan,
 _CUOI_SQL = """
 SELECT DISTINCT ON (clinic_patient_id, phan)
        clinic_patient_id::text AS khach, phan, so_du_vi, so_du_nhan_truoc,
-       so_du_cho_hoan, so_du_khach_no
+       so_du_cho_hoan, so_du_khach_no, so_du_no_da_xoa
   FROM public.so_nghia_vu
  WHERE clinic_id = $1::uuid AND clinic_patient_id::text = ANY($2::text[])
    AND phan = ANY($3::text[])
@@ -113,23 +109,18 @@ SELECT DISTINCT ON (clinic_patient_id, phan)
 _GHI_SQL = """
 INSERT INTO public.so_nghia_vu (
     clinic_id, clinic_patient_id, phan, visit_id, loai,
-    chenh_vi, chenh_nhan_truoc, chenh_cho_hoan, chenh_khach_no,
-    so_du_vi, so_du_nhan_truoc, so_du_cho_hoan, so_du_khach_no,
+    chenh_vi, chenh_nhan_truoc, chenh_cho_hoan, chenh_khach_no, chenh_no_da_xoa,
+    so_du_vi, so_du_nhan_truoc, so_du_cho_hoan, so_du_khach_no, so_du_no_da_xoa,
     su_kien_id, su_kien_ten, boi, luc)
 VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-        $14::uuid, $15, $16::uuid, $17)
+        $14, $15, $16::uuid, $17, $18::uuid, $19)
 ON CONFLICT (clinic_id, su_kien_id, clinic_patient_id, phan)
     WHERE su_kien_id IS NOT NULL DO NOTHING
 """
 
 
 def _so_du(r: Mapping[str, Any]) -> SoDu:
-    return SoDu(
-        int(r["so_du_vi"]),
-        int(r["so_du_nhan_truoc"]),
-        int(r["so_du_cho_hoan"]),
-        int(r["so_du_khach_no"]),
-    )
+    return SoDu(*(int(r[f"so_du_{f.name}"]) for f in fields(SoDu)))
 
 
 async def _hien_tai(
@@ -205,8 +196,8 @@ async def ghi_chenh_nghia_vu(
                 phan,
                 visit,
                 loai,
-                *(chenh.vi, chenh.nhan_truoc, chenh.cho_hoan, chenh.khach_no),
-                *(sau.vi, sau.nhan_truoc, sau.cho_hoan, sau.khach_no),
+                *astuple(chenh),
+                *astuple(sau),
                 su_kien_id,
                 su_kien_ten,
                 boi,

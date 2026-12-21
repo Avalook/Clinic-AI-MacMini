@@ -73,19 +73,41 @@ def khai_module_so_nghia_vu() -> Module:
             "payment.refund_closed",
             "lieu_trinh.revised",
             "lieu_trinh.prepay_set",
+            "debt.written_off",
+            "debt.write_off_undone",
         ],
         ben_nhan=["so_nghia_vu"],
         bang=["so_nghia_vu"],
     )
 
 
+def khai_module_xu_ly_no_vi() -> Module:
+    """Quản lý xử lý nợ / ví (M14): xoá nợ, khôi phục, số ngày nhắc. Ghi sự việc;
+    số dư do sổ nghĩa vụ tính."""
+    from clinicai.modules import Module
+
+    return Module(
+        ma="xu_ly_no_vi",
+        ten="Nợ và ví khách (quản lý xử lý)",
+        lenh=["XoaNo", "KhoiPhucNo", "DatSoNgayNhacNo"],
+        phat=["debt.written_off", "debt.write_off_undone"],
+        bang=["xoa_no", "nhac_no_cai_dat"],
+        quyen=["accounting.debt.manage"],
+    )
+
+
 def khai_module_tai_chinh() -> list[Module]:
     """Mọi module của khối tài chính — `modules.py` gọi một lần."""
-    return [khai_module_so_doanh_thu(), khai_module_so_nghia_vu()]
+    return [
+        khai_module_so_doanh_thu(),
+        khai_module_so_nghia_vu(),
+        khai_module_xu_ly_no_vi(),
+    ]
 
 
 __all__ = [
     "khai_module_so_doanh_thu",
     "khai_module_so_nghia_vu",
     "khai_module_tai_chinh",
+    "khai_module_xu_ly_no_vi",
 ]

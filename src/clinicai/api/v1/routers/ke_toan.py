@@ -7,10 +7,13 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from clinicai.api.identity import StaffIdentity, get_current_identity
+from clinicai.api.v1.routers.no_va_vi import router as no_va_vi_router
 from clinicai.core.database import get_db_pool
 from clinicai.services.thue_suat_service import ThueSuatService
 
 router = APIRouter()
+# Nợ và ví khách (tài chính 3b) gắn dưới cửa kế toán: main.py đã chạm trần kích thước.
+router.include_router(no_va_vi_router)
 
 
 class DatThueRequest(BaseModel):

@@ -352,6 +352,22 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
 - Giới hạn đã biết: phí khám đã thu mà phiên khám không bao giờ hoàn tất (khách về sớm) nằm mãi ở nhận
   trước. Chặng 3b/4 quyết: chuyển sang ví lúc lượt đóng, hay để quản lý xử lý.
 
+**Chặng 3b đã làm (21/12) — quản lý xử lý nợ (M14):**
+- Khối + quyền mới `xu_ly_no_vi` / `accounting.debt.manage`, mặc định chỉ Quản lý
+  (`permissions/quyen_tai_chinh.py`; migration `20261221150000_xu_ly_no.sql` thêm vào gói mẫu
+  MANAGEMENT và cấp cho quản lý hiện có — đổi quyền bằng migration).
+- Xoá nợ theo **lượt**: bảng sự việc `xoa_no` (ai, lúc nào, bao nhiêu, lý do); khôi phục = đóng dòng
+  (`khoi_phuc_luc/boi`, `ly_do_khoi_phuc`), không xoá. Một lượt một lần xoá còn hiệu lực (chỉ mục duy
+  nhất một phần — hai người bấm cùng lúc thì một người thắng, người kia 409). Sự kiện
+  `debt.written_off` / `debt.write_off_undone`.
+- Sổ nghĩa vụ thêm cột `no_da_xoa` (chênh + số dư). Luật `ap_xoa_no`: xoá chỉ có hiệu lực tới số nợ
+  đang có — nợ nhỏ đi sau đó (khách trả, hoàn tác làm xong) thì phần xoá thừa về 0, **không** thành ví.
+  Phương trình cân có số hạng "− Δnợ đã xoá" (khung KB `Ngay.xoa`); KB10 chạy qua ba lớp.
+- Nợ của **liệu trình** (làm vượt trả trước) chưa xoá được ở đây — sửa ở liệu trình.
+- Số ngày nhắc nợ: bảng chỉ-thêm `nhac_no_cai_dat` (1–365, mặc định 30). Tuổi nợ, nhóm tuổi,
+  "cần nhắc" tính ra lúc đọc, không lưu.
+- Màn mới `/no-va-vi` (chỉ Quản lý, không chạm màn nhân viên đang dùng). Ví thêm ở 3c.
+
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
 

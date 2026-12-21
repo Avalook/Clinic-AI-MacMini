@@ -1,0 +1,202 @@
+"use client";
+
+// Nợ và ví khách (tài chính chặng 3b, M14 — Tuyền chốt 21/12/2026): quản lý xem khách
+// còn nợ theo số ngày nợ, xoá nợ / khôi phục (có lý do, ghi ai bấm), đặt số ngày nhắc.
+// Màn chỉ vẽ và gửi lệnh: số nợ, tuổi nợ, "cần nhắc", được xoá / khôi phục hay không
+// đều do máy chủ tính (`services/tai_chinh/doc/no_va_vi.py`).
+
+import { useCallback, useEffect, useState } from "react";
+import Button from "@/components/ui/Button";
+import Chip from "@/components/ui/Chip";
+import HopXacNhan from "@/components/ui/HopXacNhan";
+import ONhap from "@/components/ui/ONhap";
+import { tien } from "@/lib/hinh-thuc-thu";
+
+type DongNo = {
+  khach_id: string; ten_khach: string | null; ma_khach: string | null; so_dien_thoai: string | null;
+  visit_id: string | null; ngay_kham: string | null; nguon: string; so_tien: number;
+  tuoi_ngay: number; nhom_tuoi: string; can_nhac: boolean; co_the_xoa: boolean;
+};
+type DongXoa = {
+  id: string; visit_id: string; ten_khach: string | null; ma_khach: string | null; so_tien: number;
+  ly_do: string; luc: string; boi: string | null; con_hieu_luc: boolean; khoi_phuc_luc: string | null;
+  khoi_phuc_boi: string | null; ly_do_khoi_phuc: string | null; co_the_khoi_phuc: boolean;
+};
+type Data = { so_ngay_nhac: number; co_the_xu_ly: boolean; nhom_tuoi: string[]; no: DongNo[]; da_xoa: DongXoa[] };
+type Lenh = { loai: "xoa"; dong: DongNo } | { loai: "khoi_phuc"; dong: DongXoa };
+
+const ngayGio = (s: string) => new Date(s).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+const ngay = (s: string | null) => (s ? new Date(s).toLocaleDateString("vi-VN") : "—");
+
+/** Dữ liệu màn, hoặc câu lỗi để hiện. */
+async function docNoVaVi(): Promise<Data | string> {
+  try {
+    const r = await fetch("/api/tai-chinh/no-va-vi", { cache: "no-store" });
+    const d = await r.json();
+    if (!r.ok) return typeof d.error === "string" ? d.error : "Không đọc được sổ nợ.";
+    return d as Data;
+  } catch {
+    return "Mất kết nối tới máy chủ.";
+  }
+}
+
+export default function NoVaVi() {
+  const [data, setData] = useState<Data | null>(null);
+  const [loi, setLoi] = useState<string | null>(null);
+  const [loc, setLoc] = useState<string | null>(null);
+  const [soNgay, setSoNgay] = useState("");
+  const [lenh, setLenh] = useState<Lenh | null>(null);
+  const [lyDo, setLyDo] = useState("");
+  const [dangChay, setDangChay] = useState(false);
+  const [loiHop, setLoiHop] = useState<string | null>(null);
+  const [vua, setVua] = useState<string | null>(null);
+
+  const apDung = useCallback((kq: Data | string) => {
+    if (typeof kq === "string") { setLoi(kq); return; }
+    setData(kq); setSoNgay(String(kq.so_ngay_nhac)); setLoi(null);
+  }, []);
+  const tai = useCallback(async () => apDung(await docNoVaVi()), [apDung]);
+  useEffect(() => {
+    let huy = false;
+    void docNoVaVi().then(kq => { if (!huy) apDung(kq); });
+    return () => { huy = true; };
+  }, [apDung]);
+
+  const gui = async (method: string, url: string, body: unknown): Promise<string | null> => {
+    const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return typeof d.error === "string" ? d.error : "Máy chủ chưa lưu được — thử lại.";
+    await tai();
+    return null;
+  };
+
+  const moHop = (l: Lenh) => { setLenh(l); setLyDo(""); setLoiHop(null); };
+  const xacNhan = async () => {
+    if (!lenh) return;
+    setDangChay(true);
+    const loiGui = lenh.loai === "xoa"
+      ? await gui("POST", "/api/tai-chinh/xoa-no", { visit_id: lenh.dong.visit_id, ly_do: lyDo })
+      : await gui("POST", `/api/tai-chinh/xoa-no/${lenh.dong.id}/khoi-phuc`, { ly_do: lyDo });
+    setDangChay(false);
+    if (loiGui) { setLoiHop(loiGui); return; }
+    setVua(lenh.loai === "xoa"
+      ? `Đã xoá nợ ${tien(lenh.dong.so_tien)} của ${lenh.dong.ten_khach ?? "khách"} — muốn bỏ thì bấm Khôi phục ở mục Đã xoá nợ.`
+      : `Đã khôi phục nợ ${tien(lenh.dong.so_tien)} của ${lenh.dong.ten_khach ?? "khách"}.`);
+    setLenh(null);
+  };
+  const luuSoNgay = async () => {
+    setLoi(null);
+    const loiGui = await gui("PUT", "/api/tai-chinh/so-ngay-nhac-no", { so_ngay: soNgay.trim() });
+    if (loiGui) setLoi(loiGui); else setVua(`Đã đặt nhắc nợ sau ${soNgay.trim()} ngày.`);
+  };
+
+  if (!data) return loi
+    ? <p role="alert" className="rounded-control bg-danger-bg p-3 text-body text-danger">{loi}</p>
+    : <p role="status" className="text-body text-ink-muted">Đang tải…</p>;
+
+  const dem = (n: string) => data.no.filter(d => d.nhom_tuoi === n).length;
+  const hien = loc ? data.no.filter(d => d.nhom_tuoi === loc) : data.no;
+
+  return (
+    <div className="min-w-0 space-y-4">
+      {loi ? <p role="alert" className="rounded-control bg-danger-bg p-3 text-body text-danger">{loi}</p> : null}
+      {vua ? <p role="status" className="rounded-control bg-info-bg p-3 text-body text-info">{vua}</p> : null}
+
+      <section className="space-y-2 rounded-card bg-surface p-4 ring-1 ring-hairline">
+        <h2 className="text-emph font-semibold text-ink">Nhắc nợ</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="so-ngay-nhac" className="text-body text-ink">Đánh dấu cần nhắc khi nợ quá</label>
+          <ONhap id="so-ngay-nhac" inputMode="numeric" className="w-20" value={soNgay}
+            disabled={!data.co_the_xu_ly} onChange={e => setSoNgay(e.target.value)} />
+          <span className="text-body text-ink">ngày</span>
+          <Button size="sm" disabled={!data.co_the_xu_ly || soNgay.trim() === String(data.so_ngay_nhac)}
+            onClick={() => void luuSoNgay()}>Lưu</Button>
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-card bg-surface p-4 ring-1 ring-hairline">
+        <h2 className="text-emph font-semibold text-ink">Khách đang nợ ({data.no.length})</h2>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Lọc theo số ngày nợ">
+          <Button size="sm" variant={loc === null ? "primary" : "secondary"} onClick={() => setLoc(null)}>Tất cả</Button>
+          {data.nhom_tuoi.map(n => (
+            <Button key={n} size="sm" variant={loc === n ? "primary" : "secondary"} onClick={() => setLoc(n)}>
+              {n} ({dem(n)})
+            </Button>
+          ))}
+        </div>
+        {hien.length === 0 ? <p className="text-body text-ink-muted">Không có khách nào đang nợ.</p> : (
+          <ul className="divide-y divide-hairline">
+            {hien.map(d => (
+              <li key={`${d.khach_id}-${d.visit_id ?? d.nguon}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="min-w-0 text-body text-ink">
+                  {d.ten_khach ?? "Khách"}{d.ma_khach ? ` · ${d.ma_khach}` : ""}
+                  <span className="block text-meta text-ink-muted">
+                    {d.nguon} ngày {ngay(d.ngay_kham)} · nợ {d.tuoi_ngay} ngày{d.so_dien_thoai ? ` · ${d.so_dien_thoai}` : ""}
+                  </span>
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  {d.can_nhac ? <Chip tone="warning">Cần nhắc</Chip> : null}
+                  <span className="text-body font-semibold tabular-nums text-ink">{tien(d.so_tien)}</span>
+                  {d.co_the_xoa ? <Button size="sm" variant="ghost" onClick={() => moHop({ loai: "xoa", dong: d })}>Xoá nợ</Button> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-3 rounded-card bg-surface p-4 ring-1 ring-hairline">
+        <h2 className="text-emph font-semibold text-ink">Đã xoá nợ</h2>
+        {data.da_xoa.length === 0 ? <p className="text-body text-ink-muted">Chưa xoá nợ lần nào.</p> : (
+          <ul className="divide-y divide-hairline">
+            {data.da_xoa.map(x => (
+              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="min-w-0 text-body text-ink">
+                  {x.ten_khach ?? "Khách"}{x.ma_khach ? ` · ${x.ma_khach}` : ""}
+                  <span className="block text-meta text-ink-muted">
+                    {x.boi ?? "—"} xoá lúc {ngayGio(x.luc)} — {x.ly_do}
+                  </span>
+                  {!x.con_hieu_luc && x.khoi_phuc_luc ? (
+                    <span className="block text-meta text-ink-muted">
+                      {x.khoi_phuc_boi ?? "—"} khôi phục lúc {ngayGio(x.khoi_phuc_luc)} — {x.ly_do_khoi_phuc}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  <Chip tone={x.con_hieu_luc ? "neutral" : "success"}>{x.con_hieu_luc ? "Đang xoá" : "Đã khôi phục"}</Chip>
+                  <span className="text-body tabular-nums text-ink">{tien(x.so_tien)}</span>
+                  {x.co_the_khoi_phuc ? <Button size="sm" variant="ghost" onClick={() => moHop({ loai: "khoi_phuc", dong: x })}>Khôi phục</Button> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <HopXacNhan
+        mo={lenh !== null}
+        tieuDe={lenh?.loai === "xoa" ? "Xoá nợ của khách" : "Khôi phục nợ đã xoá"}
+        nhanXacNhan={lenh?.loai === "xoa" ? "Xoá nợ" : "Khôi phục"}
+        nhanDangChay="Đang lưu…"
+        dangChay={dangChay}
+        khoa={!lyDo.trim()}
+        loi={loiHop}
+        onXacNhan={() => void xacNhan()}
+        onDong={() => setLenh(null)}
+      >
+        {lenh ? (
+          <div className="space-y-2">
+            <p>
+              {lenh.dong.ten_khach ?? "Khách"} — {tien(lenh.dong.so_tien)}.{" "}
+              {lenh.loai === "xoa"
+                ? "Doanh thu giữ nguyên; khoản nợ này không còn tính là khách nợ. Khôi phục được bất cứ lúc nào."
+                : "Khoản nợ quay lại đúng như trước khi xoá."}
+            </p>
+            <label htmlFor="ly-do-no" className="block text-body text-ink-muted">Lý do (ít nhất 5 ký tự)</label>
+            <ONhap id="ly-do-no" className="w-full" value={lyDo} maxLength={500} onChange={e => setLyDo(e.target.value)} />
+          </div>
+        ) : null}
+      </HopXacNhan>
+    </div>
+  );
+}

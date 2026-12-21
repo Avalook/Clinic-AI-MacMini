@@ -44,10 +44,14 @@ CREATE TABLE IF NOT EXISTS public.so_nghia_vu (
     chenh_nhan_truoc   numeric(12, 0) NOT NULL,
     chenh_cho_hoan     numeric(12, 0) NOT NULL,
     chenh_khach_no     numeric(12, 0) NOT NULL,
+    -- Nợ quản lý đã xoá (còn hiệu lực) của phần — nợ bị xoá làm khách nợ giảm mà
+    -- không có tiền vào; phương trình cân trừ phần tăng của số này (kế hoạch 4.6).
+    chenh_no_da_xoa    numeric(12, 0) NOT NULL DEFAULT 0,
     so_du_vi           numeric(12, 0) NOT NULL,
     so_du_nhan_truoc   numeric(12, 0) NOT NULL CHECK (so_du_nhan_truoc >= 0),
     so_du_cho_hoan     numeric(12, 0) NOT NULL CHECK (so_du_cho_hoan >= 0),
     so_du_khach_no     numeric(12, 0) NOT NULL CHECK (so_du_khach_no >= 0),
+    so_du_no_da_xoa    numeric(12, 0) NOT NULL DEFAULT 0 CHECK (so_du_no_da_xoa >= 0),
     su_kien_id         uuid,
     su_kien_ten        text,
     boi                uuid REFERENCES public.staff (id),
@@ -56,7 +60,7 @@ CREATE TABLE IF NOT EXISTS public.so_nghia_vu (
     ghi_luc            timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT so_nghia_vu_co_chenh CHECK (
         chenh_vi <> 0 OR chenh_nhan_truoc <> 0 OR chenh_cho_hoan <> 0
-        OR chenh_khach_no <> 0),
+        OR chenh_khach_no <> 0 OR chenh_no_da_xoa <> 0),
     CONSTRAINT so_nghia_vu_vi_phan CHECK (phan = 'vi' OR so_du_vi >= 0),
     CONSTRAINT so_nghia_vu_luot_di_cung CHECK (
         (phan LIKE 'luot:%') = (visit_id IS NOT NULL)),
@@ -87,7 +91,8 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext(
         'so_nghia_vu:' || NEW.clinic_id || ':' || NEW.clinic_patient_id || ':'
         || NEW.phan));
-    SELECT so_du_vi, so_du_nhan_truoc, so_du_cho_hoan, so_du_khach_no INTO t
+    SELECT so_du_vi, so_du_nhan_truoc, so_du_cho_hoan, so_du_khach_no,
+           so_du_no_da_xoa INTO t
       FROM public.so_nghia_vu
      WHERE clinic_id = NEW.clinic_id AND clinic_patient_id = NEW.clinic_patient_id
        AND phan = NEW.phan
@@ -96,6 +101,7 @@ BEGIN
        OR coalesce(t.so_du_nhan_truoc, 0) + NEW.chenh_nhan_truoc <> NEW.so_du_nhan_truoc
        OR coalesce(t.so_du_cho_hoan, 0) + NEW.chenh_cho_hoan <> NEW.so_du_cho_hoan
        OR coalesce(t.so_du_khach_no, 0) + NEW.chenh_khach_no <> NEW.so_du_khach_no
+       OR coalesce(t.so_du_no_da_xoa, 0) + NEW.chenh_no_da_xoa <> NEW.so_du_no_da_xoa
     THEN
         RAISE EXCEPTION 'so_nghia_vu: số dư lệch ở phần %', NEW.phan
             USING ERRCODE = 'check_violation';

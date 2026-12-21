@@ -34,7 +34,8 @@ THEO_LOP = pytest.mark.parametrize("lop", ["dong_tien", "doanh_thu", "nghia_vu"]
 @dataclasses.dataclass(frozen=True)
 class Ngay:
     """Kỳ vọng một ngày, nghìn đồng. ``tien``, ``dt``: phát sinh TRONG ngày.
-    ``vi``, ``nt``, ``ch``, ``no``: số dư CUỐI ngày."""
+    ``vi``, ``nt``, ``ch``, ``no``, ``xoa`` (nợ đã xoá còn hiệu lực): số dư CUỐI
+    ngày."""
 
     tien: int = 0
     dt: int = 0
@@ -42,18 +43,24 @@ class Ngay:
     nt: int = 0
     ch: int = 0
     no: int = 0
+    xoa: int = 0
 
     def so_du(self) -> SoDu:
         k = 1000
-        return SoDu(self.vi * k, self.nt * k, self.ch * k, self.no * k)
+        return SoDu(self.vi * k, self.nt * k, self.ch * k, self.no * k, self.xoa * k)
 
 
 def kiem_ky_vong_can(ngay: list[Ngay]) -> None:
-    """Chính kỳ vọng phải cân — chặn viết sai số kỳ vọng (không xfail)."""
+    """Chính kỳ vọng phải cân — chặn viết sai số kỳ vọng (không xfail).
+    Thực thu ròng = DT − Δnợ đã xoá + Δ(ví + nhận trước + chờ hoàn) − Δkhách nợ
+    (kế hoạch 4.6)."""
     truoc = Ngay()
     for i, d in enumerate(ngay, 1):
         giu = (d.vi + d.nt + d.ch) - (truoc.vi + truoc.nt + truoc.ch)
-        assert d.tien == d.dt + giu - (d.no - truoc.no), f"kỳ vọng ngày {i} không cân"
+        xoa = d.xoa - truoc.xoa
+        assert d.tien == d.dt - xoa + giu - (d.no - truoc.no), (
+            f"kỳ vọng ngày {i} không cân"
+        )
         truoc = d
 
 

@@ -17,7 +17,7 @@
     "src/clinicai/events/consumers/hanh_trinh.py": 410,
     "src/clinicai/main.py": 644,
     "src/clinicai/modules.py": 1021,
-    "src/clinicai/permissions/catalogue.py": 1370,
+    "src/clinicai/permissions/catalogue.py": 1312,
     "src/clinicai/phieu_kham/hanh_trinh.py": 683,
     "src/clinicai/phieu_kham/mang_sang.py": 447,
     "src/clinicai/services/agent_giam_sat.py": 687,

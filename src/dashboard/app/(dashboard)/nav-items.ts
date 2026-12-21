@@ -30,7 +30,7 @@ import {
   PhoneCall,
   Route,
   FileSpreadsheet,
-  Calculator,
+  Calculator, Wallet,
   Trash2,
   Boxes,
   Landmark,
@@ -242,9 +242,9 @@ export const NAV: NavItem[] = [
   { href: "/reports", label: "Báo cáo", icon: BarChart3 },
   { href: "/hoa-don", label: "Danh sách hoá đơn", icon: Receipt },
   { href: "/xuat-hoa-don", label: "Xuất hoá đơn", icon: FileSpreadsheet },
-  // Chỗ làm việc của kế toán (14/10/2026): lego "Kế toán" — theo hàng hoá, về sau
-  // thuế suất / hoá đơn công ty.
+  // Lego "Kế toán" (theo hàng hoá, thuế suất) và "Nợ và ví khách" (chỉ Quản lý, M14).
   { href: "/ke-toan", label: "Kế toán", icon: Calculator },
+  { href: "/no-va-vi", label: "Nợ và ví khách", icon: Wallet },
   {
     href: "/audit-log",
     label: "Lịch sử thao tác",
@@ -863,7 +863,7 @@ export const NHOM_CONG_VIEC: readonly { ma: string; ten: string; hrefs: readonly
       "/reports",
       "/hoa-don",
       "/xuat-hoa-don",
-      "/ke-toan",
+      "/ke-toan", "/no-va-vi",
       "/lich-do-ve",
       "/ops",
       "/audit-log",
