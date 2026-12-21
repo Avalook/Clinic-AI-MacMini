@@ -27,6 +27,7 @@ from clinicai.services.quay_thu_service import (
     _phong_cua_dong,
 )
 from clinicai.services.report_access_service import ReportAccessService
+from clinicai.services.tai_chinh.doc.tong_dong_tien import su_viec_trong_khung
 
 
 def _ngay_vn(v: Any) -> str | None:
@@ -324,17 +325,9 @@ class DanhSachHoaDonService:
             shift = khung_ca(a, ca, settings) if a == b else None
             if shift:
                 start, end = shift[:2]
-            rows = [
-                dict(r)
-                for r in await conn.fetch(
-                    _BILLS,
-                    identity.clinic_id,
-                    start,
-                    end,
-                    doc_co_so(location),
-                    loai if loai in ("thuoc", "dich_vu") else None,
-                )
-            ]
+            cid, cs = identity.clinic_id, doc_co_so(location)
+            lo = loai if loai in ("thuoc", "dich_vu") else None
+            rows = [dict(r) for r in await conn.fetch(_BILLS, cid, start, end, cs, lo)]
             ids = [r["id"] for r in rows]
             refunds = [
                 dict(r)
@@ -357,18 +350,14 @@ class DanhSachHoaDonService:
                 dict(r)
                 for r in await conn.fetch(_DOI_HINH_THUC, identity.clinic_id, ids)
             ]
+            # Tiền thật của kỳ: dòng tiền một luật (1b-D); projection lọc phiếu.
+            dong_tien = await su_viec_trong_khung(
+                conn, clinic_id=cid, khung=[(start, end)]
+            )
             vids = sorted({r["visit_id"] for r in rows if r.get("visit_id")})
             tien_thua = _gop_thua(
-                await tien_thua_cua_luot(conn, identity.clinic_id, vids),
-                (
-                    await _chua_lam(
-                        conn,
-                        identity.clinic_id,
-                        doc_co_so(location),
-                        loai if loai in ("thuoc", "dich_vu") else None,
-                        vids,
-                    )
-                )[0],
+                await tien_thua_cua_luot(conn, cid, vids),
+                (await _chua_lam(conn, cid, cs, lo, vids))[0],
             )
             # Mỗi khoản "chưa trả lại" kèm NGÀY của lượt nó thuộc về (giờ VN) — màn
             # chi tiết ghi "lượt ngày dd/mm" để khoản của lượt khác ngày không mồ côi.
@@ -384,19 +373,10 @@ class DanhSachHoaDonService:
             for vid, muc in tien_thua.items():
                 for d in muc["dong"]:
                     d["luot_ngay"] = ngay_luot.get(vid)
-            ton = await self._viec_ton(
-                conn,
-                identity.clinic_id,
-                doc_co_so(location),
-                loai if loai in ("thuoc", "dich_vu") else None,
-            )
+            ton = await self._viec_ton(conn, cid, cs, lo)
             # Cơ sở đã ngừng KHÔNG tính vào việc tồn khi không chọn cơ sở — màn
             # ghi một dòng trung tính để không ai tưởng mất số.
-            ngung = (
-                await doc_co_so_ngung(conn, identity.clinic_id)
-                if doc_co_so(location) is None
-                else []
-            )
+            ngung = await doc_co_so_ngung(conn, cid) if cs is None else []
         return {
             "tu": a.isoformat(),
             "den": b.isoformat(),
@@ -417,6 +397,7 @@ class DanhSachHoaDonService:
                 doi_hinh_thuc=doi_ht,
                 tien_thua=tien_thua,
                 viec_ton=ton,
+                dong_tien=dong_tien,
             ),
         }
 

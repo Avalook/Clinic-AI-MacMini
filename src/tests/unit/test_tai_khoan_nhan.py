@@ -15,7 +15,7 @@ import pytest
 
 from clinicai.api.exceptions import ValidationError
 from clinicai.services.bao_cao_cuoi_ngay_service import csv_bao_cao, gom_bao_cao
-from clinicai.services.hoa_don_projection import tach_tai_khoan
+from clinicai.services.hoa_don_projection import gom_hoa_don
 from clinicai.services.phan_thu import doc_phan, tai_khoan_chon
 from clinicai.services.tai_khoan_nhan_service import (
     CHUA_PHAN_LOAI,
@@ -25,6 +25,7 @@ from clinicai.services.tai_khoan_nhan_service import (
     doc_id,
     dung_duoc,
 )
+from tests.unit.mau_dong_tien import dong_tien_mau
 
 VN = timezone(timedelta(hours=7))
 LUC = datetime(2026, 10, 31, 9, 0, tzinfo=VN)
@@ -233,46 +234,64 @@ def test_bat_bien_bam_ngau_nhien() -> None:
         _kiem_bat_bien(_bc(lan, hoan))
 
 
+def _phieu(i: str, so: int, tk: str | None, **kw: Any) -> dict[str, Any]:
+    return {
+        "id": i,
+        "visit_id": f"v-{i}",
+        "patient_id": f"k-{i}",
+        "amount": so,
+        "status": "PAID",
+        "method": "TRANSFER",
+        "tai_khoan_id": tk,
+        "ten_tai_khoan": {A: "VCB · 01", B: "TCB · 02"}.get(tk or ""),
+        "trong_ky": True,
+        "huy_trong_ky": False,
+        **kw,
+    }
+
+
+def _theo_tk(
+    rows: list[dict[str, Any]], hoan: list[dict[str, Any]], ht: str | None = None
+) -> list[dict[str, Any]]:
+    ra: list[dict[str, Any]] = gom_hoa_don(
+        rows,
+        hoan,
+        [],
+        [],
+        tim=None,
+        trang_thai=None,
+        hinh_thuc=ht,
+        dong_tien=dong_tien_mau(rows, hoan),
+    )["theo_tai_khoan"]
+    return ra
+
+
 def test_danh_sach_hoa_don_tach_tai_khoan() -> None:
-    bills: list[dict[str, Any]] = [
+    rows = [
+        _phieu("a", 200_000, A),
+        _phieu("b", 90_000, None),
+        # Lần chờ CK đã huỷ: không phải tiền đã thu.
+        _phieu("c", 70_000, B, status="CANCELLED", trong_ky=False),
+        # Phiếu ngày trước, huỷ hôm nay: trừ vào đúng tài khoản đã nhận.
+        _phieu("d", 30_000, B, status="VOIDED", trong_ky=False, huy_trong_ky=True),
+    ]
+    hoan = [
         {
-            "chuyen_khoan": 200_000,
+            "id": "r1",
+            "cycle_id": "a",
+            "amount": 20_000,
+            "status": "COMPLETED",
+            "method": "TRANSFER",
             "tai_khoan_id": A,
             "ten_tai_khoan": "VCB · 01",
-            "trang_thai_goc": "PAID",
-            "thu_trong_ky": True,
-            "huy_trong_ky": False,
-            "hoan": [
-                {
-                    "trong_ky": True,
-                    "trang_thai": "COMPLETED",
-                    "hinh_thuc": "TRANSFER",
-                    "tai_khoan_id": A,
-                    "ten_tai_khoan": "VCB · 01",
-                    "so_tien": 20_000,
-                }
-            ],
-        },
-        {
-            "chuyen_khoan": 90_000,
-            "tai_khoan_id": None,
-            "trang_thai_goc": "PAID",
-            "thu_trong_ky": True,
-            "huy_trong_ky": False,
-            "hoan": [],
-        },
-        # Lần chờ CK đã huỷ: không phải tiền đã thu.
-        {
-            "chuyen_khoan": 70_000,
-            "tai_khoan_id": B,
-            "trang_thai_goc": "CANCELLED",
-            "thu_trong_ky": False,
-            "huy_trong_ky": False,
-            "hoan": [],
-        },
+            "trong_ky": True,
+        }
     ]
-    ra = tach_tai_khoan(bills)
-    assert [(r["ten"], r["thuc_thu"]) for r in ra] == [
-        ("VCB · 01", 180_000),
-        (CHUA_PHAN_LOAI, 90_000),
+    ra = _theo_tk(rows, hoan)
+    assert [(r["ten"], r["thu"], r["huy"], r["hoan"], r["thuc_thu"]) for r in ra] == [
+        ("TCB · 02", 0, 30_000, 0, -30_000),
+        ("VCB · 01", 200_000, 0, 20_000, 180_000),
+        (CHUA_PHAN_LOAI, 90_000, 0, 0, 90_000),
     ]
+    # Đang lọc Tiền mặt: không có dòng tài khoản nào.
+    assert _theo_tk(rows, hoan, "CASH") == []

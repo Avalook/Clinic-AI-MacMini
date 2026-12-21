@@ -15,7 +15,8 @@ from clinicai.services.phan_thu import (
     so_tien_chuyen_khoan,
 )
 from clinicai.services.quay_thu_service import ma_phieu
-from clinicai.services.tai_khoan_nhan_service import CHUA_PHAN_LOAI
+from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
+from clinicai.services.tai_chinh.doc.tien_hoa_don import theo_tai_khoan, tien_ky
 
 
 def _sum(bills: list[dict[str, Any]]) -> dict[str, int]:
@@ -335,41 +336,33 @@ def _matches(group: dict[str, Any], tim: str | None) -> bool:
     return (tim or "").strip().casefold() in haystack
 
 
-def _period(customers: list[dict[str, Any]]) -> dict[str, int]:
-    """Tiền của KỲ, mỗi khoản theo ngày nó xảy ra — cùng luật màn Báo cáo (thu:
-    giờ thu; huỷ: giờ huỷ; hoàn: giờ hoàn xong). Phiếu huỷ trong kỳ trừ ra khỏi
-    Tổng tiền hàng / Giảm giá / Tiền đã thu (huỷ cùng ngày thì triệt tiêu), nên
-    chuỗi Tổng tiền hàng − Giảm giá = Tiền đã thu; Tiền đã thu − Đã trả lại =
-    Thực thu. ``gia_tri_huy`` chỉ để biết (đã trừ)."""
+def _period(
+    customers: list[dict[str, Any]],
+    dong_tien: Sequence[SuViecTien],
+    hinh_thuc: str | None,
+) -> dict[str, int]:
+    """Tiền của KỲ. Tiền thật (đã thu, huỷ, trả lại, thực thu) = dòng tiền một
+    luật của các phiếu đang hiện (``tien_hoa_don.tien_ky``); giảm giá / chờ hoàn /
+    số phiếu đọc từ phiếu. Tổng tiền hàng − Giảm giá = Tiền đã thu."""
     bills = [p for g in customers for p in g["phieu"]]
-    refunds = [r for p in bills for r in p["hoan"] if r["trong_ky"]]
-    thu = [p for p in bills if p["thu_trong_ky"]]
     huy = [p for p in bills if p["huy_trong_ky"]]
-    completed = sum(r["so_tien"] for r in refunds if r["trang_thai"] == "COMPLETED")
-
-    def huy_rong(p: Mapping[str, Any]) -> int:
-        # Phiếu huỷ sau khi đã hoàn một phần: chỉ phần còn lại mới là tiền huỷ.
-        if "huy_rong" in p:
-            return int(p["huy_rong"])
-        xong = sum(
-            int(r["so_tien"]) for r in p["hoan"] if r["trang_thai"] == "COMPLETED"
-        )
-        return max(int(p["so_tien"]) - xong, 0)
-
-    voided = sum(huy_rong(p) for p in huy)
-    giam_huy = sum(int(p["giam_gia"]) for p in huy)
-    paid = sum(p["so_tien"] for p in thu) - voided
+    giam_gia = sum(p["giam_gia"] for p in bills if p["thu_trong_ky"]) - sum(
+        int(p["giam_gia"]) for p in huy
+    )
+    tien = tien_ky(dong_tien, {str(p["id"]) for p in bills}, chuan_hinh_thuc(hinh_thuc))
     return dict(
-        da_thu=paid,
-        tong_truoc_giam=sum(p["tong_truoc_giam"] for p in thu) - voided - giam_huy,
-        giam_gia=sum(p["giam_gia"] for p in thu) - giam_huy,
-        da_hoan=completed,
-        thu_rong=paid - completed,
-        cho_hoan=sum(r["so_tien"] for r in refunds if r["trang_thai"] == "PENDING"),
+        **tien,
+        tong_truoc_giam=tien["da_thu"] + giam_gia,
+        giam_gia=giam_gia,
+        cho_hoan=sum(
+            r["so_tien"]
+            for p in bills
+            for r in p["hoan"]
+            if r["trong_ky"] and r["trang_thai"] == "PENDING"
+        ),
         so_phieu=len(bills),
         so_khach=len(customers),
         so_huy=len(huy),
-        gia_tri_huy=voided,
         chua_tra_lai=sum(int(g["chua_tra_lai"]) for g in customers),
     )
 
@@ -449,52 +442,6 @@ def hop_nhom(bill: Mapping[str, Any], nhom: str | None) -> bool:
         "phieu_huy": "HUY" in lech,
         "hoan_tien": "HOAN" in lech,
     }.get(nhom, True)
-
-
-def tach_tai_khoan(bills: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Chuyển khoản TRONG KỲ của các phiếu đang hiện, tách theo tài khoản nhận
-    (31/10/2026). Cùng luật dòng tiền của báo cáo: thu (phiếu thu trong kỳ, trừ
-    lần chờ đã huỷ) − huỷ (phiếu huỷ trong kỳ) − hoàn chuyển khoản đã xong trong
-    kỳ (theo tài khoản chuyển trả). Thuần."""
-    o: dict[str | None, dict[str, Any]] = {}
-
-    def muc(k: Any, ten: Any) -> dict[str, Any]:
-        key = str(k) if k else None
-        ten_ = ten if key else CHUA_PHAN_LOAI
-        return o.setdefault(
-            key, {"id": key, "ten": ten_, "thu": 0, "huy": 0, "hoan": 0}
-        )
-
-    for p in bills:
-        ck = int(p.get("chuyen_khoan") or 0)
-        if ck > 0 and p.get("trang_thai_goc") != "CANCELLED":
-            m = muc(p.get("tai_khoan_id"), p.get("ten_tai_khoan"))
-            if p.get("thu_trong_ky"):
-                m["thu"] += ck
-            if p.get("huy_trong_ky"):
-                da_hoan_ck = sum(
-                    int(r["so_tien"])
-                    for r in p.get("hoan") or []
-                    if r.get("trang_thai") == "COMPLETED"
-                    and chuan_hinh_thuc(r.get("hinh_thuc")) == "TRANSFER"
-                )
-                m["huy"] += max(ck - da_hoan_ck, 0)
-        for r in p.get("hoan") or []:
-            if (
-                r.get("trong_ky")
-                and r.get("trang_thai") == "COMPLETED"
-                and chuan_hinh_thuc(r.get("hinh_thuc")) == "TRANSFER"
-            ):
-                muc(r.get("tai_khoan_id"), r.get("ten_tai_khoan"))["hoan"] += int(
-                    r["so_tien"]
-                )
-    ra = [
-        {**m, "thuc_thu": m["thu"] - m["huy"] - m["hoan"]}
-        for m in o.values()
-        if m["thu"] or m["huy"] or m["hoan"]
-    ]
-    ra.sort(key=lambda m: (m["id"] is None, str(m["ten"] or "")))
-    return ra
 
 
 def _ten_ht(v: object) -> str:
@@ -593,8 +540,11 @@ def gom_hoa_don(
     viec_ton: Sequence[Mapping[str, Any]] = (),
     nhom: str | None = None,
     hinh_thuc: str | None = None,
+    dong_tien: Sequence[SuViecTien] = (),
 ) -> dict[str, Any]:
     """Group by patient; period movement is separate from bill lifetime.
+
+    ``dong_tien``: ``su_viec_tien`` của kỳ — nguồn MỌI ô tiền thật (1b-D).
 
     ``viec_ton`` là danh sách việc còn tồn của MỌI ngày (không theo kỳ) — trả
     nguyên để màn có tab riêng, và gắn vào khách tương ứng. ``trang_thai`` =
@@ -681,9 +631,13 @@ def gom_hoa_don(
         or trang_thai == "CON_VIEC_TON"
     )
     return {
-        "theo_tai_khoan": tach_tai_khoan([p for g in ca_pham_vi for p in g["phieu"]]),
+        "theo_tai_khoan": theo_tai_khoan(
+            dong_tien,
+            [p for g in ca_pham_vi for p in g["phieu"]],
+            chuan_hinh_thuc(hinh_thuc),
+        ),
         "tong": {
-            **_period(ca_pham_vi),
+            **_period(ca_pham_vi, dong_tien, hinh_thuc),
             "so_viec_ton": len(viec_ton),
             "dung_khong_dung": {
                 "dung": so_dung,
@@ -694,7 +648,7 @@ def gom_hoa_don(
         },
         # Đang lọc nhóm / trạng thái / tìm: tiền của RIÊNG các phiếu đang hiện.
         "dang_xem": {
-            **_period(selected),
+            **_period(selected, dong_tien, hinh_thuc),
             "so_phieu": sum(len(g["phieu"]) for g in selected),
         }
         if dang_loc

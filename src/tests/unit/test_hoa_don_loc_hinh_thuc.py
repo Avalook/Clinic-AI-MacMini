@@ -11,6 +11,7 @@ import pytest
 
 from clinicai.services.bao_cao_cuoi_ngay_service import gom_bao_cao
 from clinicai.services.hoa_don_projection import gom_hoa_don
+from tests.unit.mau_dong_tien import dong_tien_mau
 
 
 def _row(
@@ -66,7 +67,16 @@ def _hoan(cycle: str, so: int, method: str) -> dict[str, Any]:
 def _tong(
     rows: list[dict[str, Any]], hoan: list[dict[str, Any]], ht: str | None
 ) -> dict[str, Any]:
-    return gom_hoa_don(rows, hoan, [], [], tim=None, trang_thai=None, hinh_thuc=ht)
+    return gom_hoa_don(
+        rows,
+        hoan,
+        [],
+        [],
+        tim=None,
+        trang_thai=None,
+        hinh_thuc=ht,
+        dong_tien=dong_tien_mau(rows, hoan),
+    )
 
 
 def _ngay_mau() -> list[dict[str, Any]]:

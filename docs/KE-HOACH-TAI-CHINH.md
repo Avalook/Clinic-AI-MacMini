@@ -270,8 +270,20 @@ tăng); hoàn tác làm xong → dòng DAO ngày hoàn tác, ngày cũ giữ ngu
 
 ## 6. Thứ tự làm — một kế hoạch, sáu chặng theo phụ thuộc
 
-Mỗi chặng một PR (luật ≤ 400 dòng ngoài test/migration), nhưng **cả khối đi theo một bảng
-kiểm này** và nghiệm thu chung bằng phương trình cân.
+**Đổi cách làm (Tuyền 21/12 tối):**
+- Từ 1b-D trở đi, viết hết code các chặng còn lại trên một nhánh, mỗi chặng một commit.
+- Trong lúc làm chỉ chạy test liên quan; vẫn viết test trước và thử ngược cho logic tiền.
+- CI máy, soát thiết kế và mở PR chỉ làm **một lần ở cuối**.
+- Đổi màn nhân viên (chặng 3–5) vẫn viết luôn. Tuyền xem trên staging trước khi merge.
+- Bỏ luật "mỗi chặng một PR ≤ 400 dòng" cho khối này.
+
+Cả khối đi theo một bảng kiểm này và nghiệm thu chung bằng phương trình cân.
+
+**Việc mang sang từ soát 1b-C:**
+- "Sổ của tôi" lệch giờ tạo phiếu và giờ tiền về. Áp cho cả ô `thuc_thu` của tab Giao dịch. Chốt ở 1c.
+- Thêm một dòng comment ở `thuc_thu_giao_dich`: không lọc cơ sở ở bước đọc dòng tiền, vì danh sách phiếu đã lọc cơ sở.
+- Bài test 1b-B: thêm một khẳng định chặt TM + CK = Tổng thu, chỉ cho phiếu do chính bài test tạo.
+- Thêm ca test cho `scope_actor`, CK chờ, và phiếu bị lọc khỏi tab.
 
 | Chặng | Làm | Migration | Đổi màn (cổng 3) | Xong khi |
 |---|---|---|---|---|

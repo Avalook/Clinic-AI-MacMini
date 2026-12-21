@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from clinicai.services.danh_sach_hoa_don_service import gom_hoa_don
+from tests.unit.mau_dong_tien import gom_hoa_don_mau as gom_hoa_don
 
 
 def _o(ws: Any, nhan: str) -> Any:
