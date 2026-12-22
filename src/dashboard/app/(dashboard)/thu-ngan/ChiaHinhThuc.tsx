@@ -18,6 +18,7 @@
 
 import { useEffect, useId, useState } from "react";
 
+import Button from "@/components/ui/Button";
 import ChipChon from "@/components/ui/ChipChon";
 import { docSoTien, tien, type PhanGui } from "@/lib/hinh-thuc-thu";
 
@@ -35,6 +36,8 @@ export interface KetQuaChia {
   coChuyenKhoan: boolean;
   /** Trả cả lần bằng ví của khách (``VI``, 3c) — không phần, không tiền vào két. */
   vi?: boolean;
+  /** Khách trả lần này khi KHÁC hoá đơn: thiếu → còn thu tiếp, dư → vào ví. */
+  thucThu?: number;
 }
 
 const O_SO =
@@ -89,12 +92,15 @@ export function tinhChia(
 }
 
 export default function ChiaHinhThuc({
-  tong,
+  tong: tongHoaDon,
   visitId,
   vi = 0,
+  choTraKhac = false,
   onDoi,
 }: {
   tong: number;
+  /** Tiền dịch vụ: cho khách trả thiếu / dư so với hoá đơn (thuốc phải trả đủ). */
+  choTraKhac?: boolean;
   /** Lượt đang thu — để máy chủ trả tài khoản nhận của đúng cơ sở. */
   visitId?: string | null;
   /** Ví khách còn (máy chủ tính); > 0 mới hiện chip Ví. Máy chủ chặn ví âm (409). */
@@ -114,6 +120,12 @@ export default function ChiaHinhThuc({
   // Tài khoản thu ngân bấm > tài khoản máy chủ chọn sẵn.
   const tk = tkChon && tkNhan.dung.some((t) => t.id === tkChon) ? tkChon : tkNhan.macDinh;
 
+  // Số khách trả LẦN NÀY (để trống = trả đủ hoá đơn); mọi ô bên dưới chia số này.
+  const [traChu, setTraChu] = useState("");
+  const traSo = choTraKhac ? docSoTien(traChu) : null;
+  const tong = traSo != null && traSo > 0 ? traSo : tongHoaDon;
+  const lech = tong - tongHoaDon;
+
   const soCk = docSoTien(soCkChu);
   const khachDua = docSoTien(khachDuaChu);
   const coVi = dungVi && vi > 0;
@@ -122,8 +134,13 @@ export default function ChiaHinhThuc({
   const kq = coVi
     ? {
         phan: [],
-        hopLe: vi >= tong,
-        nhac: vi >= tong ? null : `Ví còn ${tien(vi)} — không đủ ${tien(tong)}.`,
+        hopLe: vi >= tong && lech <= 0,
+        nhac:
+          vi < tong
+            ? `Ví còn ${tien(vi)} — không đủ ${tien(tong)}.`
+            : lech > 0
+              ? "Trả bằng ví thì không trả dư được."
+              : null,
         coChuyenKhoan: false,
         vi: true,
       }
@@ -136,9 +153,10 @@ export default function ChiaHinhThuc({
   const phanTm = kq.phan.find((p) => p.hinh_thuc === "CASH")?.so_tien ?? (tm && !ck ? tong : null);
   const traLai = tm && !coVi && khachDua != null && phanTm != null && khachDua > phanTm ? khachDua - phanTm : null;
 
-  const dauVet = JSON.stringify(kq) + (anh ? `${anh.name}:${anh.size}` : "");
+  const thucThu = lech !== 0 ? tong : undefined;
+  const dauVet = JSON.stringify([kq, thucThu]) + (anh ? `${anh.name}:${anh.size}` : "");
   useEffect(() => {
-    onDoi({ ...kq, anh: ck && !coVi ? anh : null });
+    onDoi({ ...kq, thucThu, anh: ck && !coVi ? anh : null });
     // `dauVet` gói đủ mọi thứ cha cần — tránh gọi lại mỗi lần cha vẽ lại.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dauVet]);
@@ -210,6 +228,41 @@ export default function ChiaHinhThuc({
           </label>
           {traLai != null ? (
             <span className="text-body font-semibold text-success">Trả lại khách {tien(traLai)}</span>
+          ) : null}
+          {choTraKhac && traLai != null ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="soft"
+              onClick={() => {
+                setTraChu(String(tong + traLai));
+                setKhachDuaChu("");
+              }}
+            >
+              Giữ {tien(traLai)} vào ví khách
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {choTraKhac ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <label className="flex items-center gap-2 text-meta text-ink-soft" htmlFor={`${id}-tra`}>
+            Khách trả lần này
+            <input
+              id={`${id}-tra`}
+              inputMode="numeric"
+              value={traChu}
+              onChange={(e) => setTraChu(e.target.value)}
+              placeholder="để trống = đủ"
+              className={O_SO}
+            />
+          </label>
+          {lech < 0 ? (
+            <span className="text-body font-semibold text-warning">Còn thiếu {tien(-lech)} — thu tiếp lần sau</span>
+          ) : null}
+          {lech > 0 ? (
+            <span className="text-body font-semibold text-success">Dư {tien(lech)} — vào ví khách</span>
           ) : null}
         </div>
       ) : null}

@@ -126,7 +126,7 @@ interface TienThua {
     line_id?: string;
     ten: string | null;
     so_tien: number;
-    loai: "BO_CHI_DINH" | "KHONG_LAM" | "BO_DICH_VU_KHAM";
+    loai: "BO_CHI_DINH" | "KHONG_LAM" | "BO_DICH_VU_KHAM" | "GUI_VI";
     ly_do: string | null;
   }[];
 }
@@ -495,7 +495,7 @@ export default function QuayThuNgan({
           ? `Đã chốt dịch vụ của ${l.full_name ?? "khách"} (không có khoản thu tại quầy).`
           : mienPhi
             ? `Đã ghi nhận miễn phí (${l.full_name ?? "khách"}).`
-            : `Đã thu ${tien(p.tongSauGiam ?? p.tong)} (${nhanPhan(p.phan ?? [])}) của ${l.full_name ?? "khách"}.`;
+            : `Đã thu ${tien(p.thucThu ?? p.tongSauGiam ?? p.tong)} (${nhanPhan(p.phan ?? [])}) của ${l.full_name ?? "khách"}.`;
       const ok = await gui(
         `${l.visit_id}:dich_vu`,
         {
@@ -507,14 +507,9 @@ export default function QuayThuNgan({
           amount: p.amount,
           method: p.method,
           chon: p.chon,
+          thucThu: p.thucThu,
           ...(p.phan ? { phan: p.phan } : {}),
-          ...(p.discount
-            ? {
-                discount_type: p.discount.discount_type,
-                discount_value: p.discount.discount_value,
-                discount_reason: p.discount.discount_reason,
-              }
-            : {}),
+          ...(p.discount ?? {}),
           ...(p.congTyId ? { congTyId: p.congTyId } : {}),
         },
         cau,
@@ -1086,7 +1081,9 @@ function TienThuaKhoi({
                   ? "Đã bỏ chỉ định"
                   : d.loai === "BO_DICH_VU_KHAM"
                     ? "Đã bỏ dịch vụ khám"
-                    : "Không làm"}
+                    : d.loai === "GUI_VI"
+                      ? "Khách gửi vào ví"
+                      : "Không làm"}
               </Chip>
               {d.ly_do ? <span className="text-meta text-ink-muted">{d.ly_do}</span> : null}
             </span>

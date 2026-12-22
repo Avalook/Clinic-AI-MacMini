@@ -11,6 +11,7 @@ import Chip from "@/components/ui/Chip";
 import HopXacNhan from "@/components/ui/HopXacNhan";
 import ONhap from "@/components/ui/ONhap";
 import { tien } from "@/lib/hinh-thuc-thu";
+import SoKhach from "./SoKhach";
 
 type DongNo = {
   khach_id: string; ten_khach: string | null; ma_khach: string | null; so_dien_thoai: string | null;
@@ -62,6 +63,7 @@ export default function NoVaVi() {
   const [dangChay, setDangChay] = useState(false);
   const [loiHop, setLoiHop] = useState<string | null>(null);
   const [vua, setVua] = useState<string | null>(null);
+  const [xem, setXem] = useState<{ id: string; ten: string } | null>(null);
 
   const apDung = useCallback((kq: Data | string) => {
     if (typeof kq === "string") { setLoi(kq); return; }
@@ -113,6 +115,10 @@ export default function NoVaVi() {
 
   const dem = (n: string) => data.no.filter(d => d.nhom_tuoi === n).length;
   const hien = loc ? data.no.filter(d => d.nhom_tuoi === loc) : data.no;
+  const nutXemSo = (d: DongNo | DongVi) => (
+    <Button size="sm" aria-label={`Xem sổ tiền của ${d.ten_khach ?? "khách"}`}
+      onClick={() => setXem({ id: d.khach_id, ten: d.ten_khach ?? "khách" })}>Xem sổ</Button>
+  );
 
   return (
     <div className="min-w-0 space-y-4">
@@ -154,6 +160,7 @@ export default function NoVaVi() {
                 <span className="flex flex-wrap items-center gap-2">
                   {d.can_nhac ? <Chip tone="warning">Cần nhắc</Chip> : null}
                   <span className="text-body font-semibold tabular-nums text-ink">{tien(d.so_tien)}</span>
+                  {nutXemSo(d)}
                   {d.co_the_xoa ? <Button size="sm" variant="ghost" onClick={() => moHop({ loai: "xoa", dong: d })}>Xoá nợ</Button> : null}
                 </span>
               </li>
@@ -178,6 +185,7 @@ export default function NoVaVi() {
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="text-body font-semibold tabular-nums text-ink">{tien(d.so_tien)}</span>
+                  {nutXemSo(d)}
                   {d.co_the_hoan ? <Button size="sm" variant="ghost" onClick={() => moHop({ loai: "hoan_vi", dong: d })}>Hoàn ví</Button> : null}
                 </span>
               </li>
@@ -213,6 +221,8 @@ export default function NoVaVi() {
           </ul>
         )}
       </section>
+
+      {xem ? <SoKhach khachId={xem.id} tenKhach={xem.ten} onDong={() => setXem(null)} /> : null}
 
       <HopXacNhan
         mo={lenh !== null}

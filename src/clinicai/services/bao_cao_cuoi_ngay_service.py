@@ -273,7 +273,7 @@ def gom_bao_cao(
     for ln in dong:
         if str(ln.get("cycle_id")) not in cycle_paid:
             continue
-        if ln.get("source_type") == "prescription":
+        if ln.get("source_type") in ("prescription", "nap_vi"):
             continue
         ten = str(ln.get("ten") or "Không tên")
         t = top.setdefault(ten, {"ten": ten, "so_luong": 0.0, "doanh_thu": 0})

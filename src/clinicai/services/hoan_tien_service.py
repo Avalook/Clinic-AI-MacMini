@@ -558,9 +558,9 @@ async def _con_hoan(
             SELECT b.id::text AS id, b.name_snapshot AS ten, b.source_type,
                    b.source_id, b.quantity AS so_luong, b.unit AS don_vi,
                    b.unit_price AS don_gia, b.line_total,
-                   coalesce(b.discount_allocated, 0) AS discount_allocated,
-                   b.billing_owner,
-                   coalesce(h.da_hoan, 0) AS da_hoan,
+                   -- giảm giá + phần khách còn thiếu: hoàn theo tiền thật đã trả
+                   coalesce(b.discount_allocated, 0) + b.con_no AS discount_allocated,
+                   b.billing_owner, coalesce(h.da_hoan, 0) AS da_hoan,
                    b.quantity - coalesce(h.da_hoan, 0) AS con_hoan,
                    coalesce(h.da_hoan_tien, 0) AS da_hoan_tien
               FROM public.payment_bill_line b

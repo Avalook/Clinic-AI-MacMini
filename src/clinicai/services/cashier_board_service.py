@@ -168,9 +168,9 @@ _CU_CO_THE_NO_KHAM = """(NOT EXISTS(SELECT 1 FROM public.payment_cycle pc
                       WHERE pc.clinic_id=old.clinic_id AND pc.visit_id=old.visit_id
                         AND pc.kind='dich_vu'
                         AND pc.status IN ('PAID','PENDING_VERIFICATION'))))"""
-_CU_CK_CHUA_VE = """EXISTS(SELECT 1 FROM public.payment_cycle pc
-                   WHERE pc.clinic_id=old.clinic_id AND pc.visit_id=old.visit_id
-                     AND pc.status='PENDING_VERIFICATION')"""
+_CU_CK_CHUA_VE = """old.visit_id IN (SELECT visit_id FROM public.payment_cycle
+    WHERE clinic_id=$1::uuid AND status='PENDING_VERIFICATION' UNION ALL -- + còn thiếu
+    SELECT visit_id FROM public.payment_dong_con_thieu WHERE clinic_id=$1::uuid)"""
 
 
 def _chua_ngung(visit: str) -> str:

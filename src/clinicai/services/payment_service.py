@@ -95,6 +95,13 @@ from clinicai.services.tai_chinh.ghi.han_hoan_tac import CAU_QUA_CA, chan_qua_ca
 from clinicai.services.tai_chinh.ghi.hoan_tac_thu import phat_hoan_tac as _phat_hoan_tac
 from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
 from clinicai.services.tai_chinh.ghi.su_kien_ck_cho import phat_neu_ck_cho
+from clinicai.services.tai_chinh.thu_mot_phan import (
+    chan_da_tra_not,
+    chia_con_no,
+    doc_thuc_thu,
+    ghi_dong_nap_vi,
+    so_thu,
+)
 from clinicai.services.tai_chinh.vi import tra_bang_vi
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu
 from clinicai.services.thuoc.het_hang import khoa_lo_cua_luot
@@ -379,8 +386,12 @@ class PaymentService:
         discount_type: str | None = None,
         discount_value: float | None = None,
         discount_reason: str | None = None,
+        thuc_thu: object = None,
     ) -> dict[str, Any]:
         """Một LẦN THU (payment_cycle) cho ``(visit_id, kind)``.
+
+        ``thuc_thu`` (chỉ tiền dịch vụ): số khách trả lần này khi KHÁC hoá đơn —
+        thiếu thì phần còn lại là khoản còn thu, dư thì vào ví (``thu_mot_phan``).
 
         ``quay`` (01/10/2026): quầy màn đang đứng — khác ``kind`` thì 409
         ``QUAY_KHAC_LOAI`` (``kiem_quay``); thuốc và dịch vụ thu riêng hẳn.
@@ -419,6 +430,7 @@ class PaymentService:
             await self._assert_kind_allowed(kind, identity, visit_id)
         if method not in PAYMENT_METHODS:
             raise ValidationError(f"Phương thức thanh toán không hợp lệ: {method!r}")
+        khach_tra = doc_thuc_thu(thuc_thu, kind)
         ds_phan = doc_phan(phan)
         # QR gộp vào Chuyển khoản (01/10/2026): sổ chỉ còn ghi CASH / TRANSFER.
         method = (
@@ -448,6 +460,7 @@ class PaymentService:
                 chon=chon,
                 phan=ds_phan,
                 giam=giam_input,
+                thuc_thu=khach_tra,
             )
         if chon is not None:
             raise ValidationError("Lựa chọn dịch vụ chỉ đi kèm lần thu tiền dịch vụ.")
@@ -734,6 +747,7 @@ class PaymentService:
         chon: Mapping[str, Any] | None = None,
         phan: Sequence[PhanThu] | None = None,
         giam: dict[str, Any] | None = None,
+        thuc_thu: int | None = None,
     ) -> dict[str, Any]:
         """Một lần thu TIỀN DỊCH VỤ theo OUTSTANDING BILL (Lifecycle v1 Slice 3).
 
@@ -764,6 +778,8 @@ class PaymentService:
         if phan:
             # Chỉ thêm khi có: lần thu một hình thức giữ nguyên dấu băm cũ.
             payload["phan"] = [p.ra_dict() for p in phan]
+        if thuc_thu is not None:
+            payload["thuc_thu"] = thuc_thu
         if giam:
             # Idempotency payload bao gồm lựa chọn giảm giá (review 13/10).
             payload["discount"] = {
@@ -814,6 +830,7 @@ class PaymentService:
                         chi_chot_khi_rong=kq_chon is not None,
                         phan=phan,
                         giam=giam,
+                        thuc_thu=thuc_thu,
                     )
                     if kq_chon is not None:
                         kq["chon"] = kq_chon
@@ -855,6 +872,7 @@ class PaymentService:
         chi_chot_khi_rong: bool = False,
         phan: Sequence[PhanThu] | None = None,
         giam: dict[str, Any] | None = None,
+        thuc_thu: int | None = None,
     ) -> dict[str, Any]:
         cho = await conn.fetchrow(
             """
@@ -910,7 +928,7 @@ class PaymentService:
             await ghi_chot_0d(conn, identity, visit_id, hoa_don)
             return {"payment_cycle_id": None, "status": KHONG_CON_KHOAN}
         # ── Giảm giá dịch vụ (13/10/2026) ──────────────────────────────
-        original_amount, discount_amount, amount_after = _ap_giam(hoa_don, giam)
+        original_amount, discount_amount, phai_thu = _ap_giam(hoa_don, giam)
         if original_amount <= 0:
             if hoa_don.chi_doi_tac_thu:
                 raise ValidationError(
@@ -928,6 +946,9 @@ class PaymentService:
                 f"Số tiền {so_trinh_duyet:,}đ khác hoá đơn máy chủ "
                 f"{original_amount:,}đ — tải lại rồi thu theo hoá đơn mới."
             )
+        # Khách trả thiếu / dư so với hoá đơn: két ghi đúng số thật nhận.
+        so = so_thu(phai_thu, thuc_thu, method)
+        amount_after = so.thuc_thu
         mien_phi = amount_after == 0
         if mien_phi:
             method = "CASH"
@@ -941,12 +962,13 @@ class PaymentService:
                 payment_cycle_id, clinic_id, visit_id, kind, amount,
                 bill_revision, method, status, created_by, paid_at, confirmed_by,
                 discount_type, discount_value, discount_amount,
-                discount_reason, discount_by, original_amount, tai_khoan_nhan_id
+                discount_reason, discount_by, original_amount, tai_khoan_nhan_id,
+                con_no, gui_vi
             )
             VALUES ($1::uuid, $2::uuid, $3::uuid, 'dich_vu', $4, $5, $6, $7,
                     $8::uuid, CASE WHEN $7 = 'PAID' THEN now() END,
                     CASE WHEN $7 = 'PAID' THEN $8::uuid END,
-                    $9, $10, $11, $12, $13::uuid, $14, $15::uuid)
+                    $9, $10, $11, $12, $13::uuid, $14, $15::uuid, $16, $17)
             """,
             cycle_id,
             identity.clinic_id,
@@ -963,6 +985,8 @@ class PaymentService:
             identity.staff_id if giam else None,
             original_amount if giam else None,
             tk_nhan,
+            so.con_no,
+            so.gui_vi,
         )
         await _ghi_phan(conn, identity.clinic_id, cycle_id, phan_ghi)
         await ghi_quay_lap_phieu(conn, identity, payment_cycle_id=cycle_id)
@@ -985,6 +1009,8 @@ class PaymentService:
             payment_cycle_id=cycle_id,
             hoa_don=hoa_don,
             discount_amount=discount_amount,
+            con_no=so.con_no,
+            gui_vi=so.gui_vi,
         )
         await tra_bang_vi(conn, identity, patient_id, method, amount_after)
         await dong_bo_ban_vat_tu(conn, identity, visit_id, lan_thu=cycle_id)
@@ -1457,6 +1483,7 @@ class PaymentService:
                         "Lần thu này chưa phải phiếu đã thu — không huỷ phiếu được."
                     )
                 await chan_qua_ca(conn, identity.clinic_id, payment_cycle_id)  # M7
+                await chan_da_tra_not(conn, identity.clinic_id, payment_cycle_id, kind)
                 # Khoản hoàn chuyển khoản còn chờ: số phải trả khách chưa chốt được
                 # (khoản ấy có thể thành công hoặc bị huỷ) — xử lý xong mới hoàn tác.
                 if kind == "thuoc" and await conn.fetchval(
@@ -2143,20 +2170,24 @@ async def _ghi_anh_hoa_don(
     payment_cycle_id: str,
     hoa_don: HoaDon,
     discount_amount: int = 0,
+    con_no: int = 0,
+    gui_vi: int = 0,
 ) -> None:
     """Ảnh chụp từng dòng hoá đơn của LẦN THU này (C4) — chỉ thêm, bất biến.
     Cột ``payment_id`` để NULL: bảng ``payment`` ngừng ghi 22/12/2026."""
     phan_giam = phan_bo_giam(hoa_don.dong, discount_amount)
+    thieu = chia_con_no(hoa_don.dong, phan_giam, con_no)
+    await ghi_dong_nap_vi(conn, clinic_id, payment_cycle_id, hoa_don.visit_id, gui_vi)
     await conn.executemany(
         """
         INSERT INTO public.payment_bill_line (
             clinic_id, payment_cycle_id, visit_id, kind,
             source_type, source_id, name_snapshot, quantity, unit,
             unit_price, line_total, billing_owner, drug_catalog_id,
-            discount_allocated, he_so
+            discount_allocated, he_so, con_no, tra_cho
         )
         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9,
-                $10, $11, $12, $13::uuid, $14, $15)
+                $10, $11, $12, $13::uuid, $14, $15, $16, $17::uuid)
         """,
         [
             (
@@ -2171,12 +2202,14 @@ async def _ghi_anh_hoa_don(
                 d.don_vi,
                 # Chưa biết giá là NULL, không phải 0đ (review CP1 #5).
                 d.don_gia,
-                # SAU giảm: mọi chỗ cộng line_total làm "đã thu" tự đúng.
-                (d.thanh_tien - phan_giam[i]) if d.thanh_tien is not None else None,
+                # SAU giảm, trừ phần khách còn thiếu: cộng line_total = đã thu.
+                None if (t := d.thanh_tien) is None else t - phan_giam[i] - thieu[i],
                 d.ben_thu,
                 d.drug_catalog_id,
                 phan_giam[i],
                 d.he_so,
+                thieu[i],
+                d.tra_cho,
             )
             for i, d in enumerate(hoa_don.dong)
         ],
@@ -2204,7 +2237,7 @@ async def _phat_da_thu_dich_vu(
             "SELECT source_id FROM payment_bill_line"
             " WHERE clinic_id = $1::uuid AND payment_cycle_id = $2::uuid"
             "   AND source_type = 'service_order' AND billing_owner = 'CLINIC'"
-            " ORDER BY source_id",
+            "   AND tra_cho IS NULL ORDER BY source_id",
             identity.clinic_id,
             cycle_id,
         )

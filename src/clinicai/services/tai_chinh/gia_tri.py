@@ -24,6 +24,7 @@ from typing import Any
 import asyncpg
 
 from clinicai.services.bill_service import HoaDon, hoa_don_con_no_lo
+from clinicai.services.tai_chinh.thu_mot_phan import NAP_VI, con_thieu_theo_nguon
 
 #: Khoá một nguồn: đúng cặp ``payment_bill_line.source_type / source_id``.
 Nguon = tuple[str, str]
@@ -34,6 +35,7 @@ NHOM_THEO_NGUON = {
     "exam": "KHAM",
     "prescription": "THUOC",
     "vat_tu": "VAT_TU",
+    NAP_VI: "DICH_VU",  # tiền khách gửi vào ví: không bao giờ ghi nhận doanh thu
 }
 _GIA_NIEM_YET = ("service_order", "phu_thu", "exam")
 
@@ -52,6 +54,9 @@ class DongNguon:
     da_thu: bool = False
     #: Σ line_total còn hiệu lực − đã hoàn − khách trả thuốc
     tien_thu: int = 0
+    #: phần các lần thu còn THIẾU (thu một phần): khách chưa trả nhưng dịch vụ vẫn
+    #: đáng giá đủ — trả thiếu không bớt doanh thu (AC03)
+    con_thieu: int = 0
     #: đơn giá × số lượng ở lần thu gần nhất (kể cả đã huỷ) — giá dự phòng
     gia_cu: int | None = None
     #: đơn giá chốt, nếu là buổi liệu trình
@@ -80,7 +85,7 @@ def gia_tri(d: DongNguon, niem_yet: int | None) -> int:
     if not d.ghi_nhan:
         return 0
     if d.da_thu:
-        thu = max(d.tien_thu, 0)
+        thu = max(d.tien_thu + d.con_thieu, 0)
         # M6: phí khám mặc định chỉ còn đáng bằng dịch vụ khám tick sau nó.
         return thu if d.tran is None else min(thu, d.tran)
     if d.gia_lieu_trinh is not None:
@@ -145,7 +150,7 @@ WITH dong AS (
       JOIN public.payment_cycle pc
         ON pc.clinic_id = bl.clinic_id AND pc.payment_cycle_id = bl.payment_cycle_id
      WHERE bl.clinic_id = $1::uuid AND bl.billing_owner = 'CLINIC'
-       AND ((bl.source_type IN ('exam', 'prescription', 'vat_tu')
+       AND ((bl.source_type IN ('exam', 'prescription', 'vat_tu', 'nap_vi')
              AND bl.visit_id::text = ANY($2::text[]))
          OR (bl.source_type IN ('service_order', 'phu_thu')
              AND bl.source_id = ANY($3::text[])))
@@ -242,10 +247,10 @@ def dung_nguon(
             )
         )
     for (st, sid), x in sorted(t.items()):
-        if st not in ("exam", "prescription", "vat_tu"):
+        if st not in ("exam", "prescription", "vat_tu", NAP_VI):
             continue  # chỉ định / phụ thu đã sang lượt khác: lượt ấy tự tính
         visit = str(x["visit_id"])
-        xong = kham_ghi_nhan(sid, kham.get(visit)) if st == "exam" else True
+        xong = kham_ghi_nhan(sid, kham.get(visit)) if st == "exam" else st != NAP_VI
         _, chon, gia = sid.partition("-selected-")
         song = set((kham.get(visit) or {}).get("kham_song") or ())
         out.append(
@@ -258,8 +263,9 @@ def dung_nguon(
                 da_thu=bool(x["da_thu"]),
                 tien_thu=int(x["tien_thu"] or 0),
                 gia_cu=None if x["gia_cu"] is None else int(x["gia_cu"]),
-                # dịch vụ khám đã thu rồi bỏ tick (E7) — như tiền thừa
-                bo=st == "exam" and bool(chon) and gia not in song,
+                # dịch vụ khám đã thu rồi bỏ tick (E7) — như tiền thừa; tiền khách
+                # gửi vào ví cũng không trả cho việc nào
+                bo=st == NAP_VI or (st == "exam" and bool(chon) and gia not in song),
                 giu=int(x["giu"] or 0),
                 cho_hoan=int(x["cho"] or 0),
                 cho_ck=int(x.get("cho_ck") or 0),
@@ -289,7 +295,11 @@ async def gia_tri_cac_luot(
     viec = await conn.fetch(_VIEC_SQL, clinic_id, ids)
     tien = await conn.fetch(_TIEN_SQL, clinic_id, ids, [str(r["id"]) for r in viec])
     kham = {str(r["visit_id"]): r for r in await conn.fetch(_KHAM_SQL, clinic_id, ids)}
-    nguon = dung_nguon(viec, tien, kham)
+    thieu = await con_thieu_theo_nguon(conn, clinic_id, ids)
+    nguon = [
+        dataclasses.replace(d, con_thieu=thieu.get((d.nguon_loai, d.nguon_id), 0))
+        for d in dung_nguon(viec, tien, kham)
+    ]
     co = {(d.nguon_loai, d.nguon_id) for d in nguon}
     gia: dict[Nguon, int] = {}
     # Cả lô một lần: nạp đầu kỳ 17.422 lượt tính từng lượt mất hơn 15 phút.

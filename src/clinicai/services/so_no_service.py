@@ -95,9 +95,9 @@ SELECT v.clinic_patient_id::text AS clinic_patient_id,
  WHERE v.clinic_id = $1::uuid AND v.visit_id = $2::uuid
 """
 
-#: Lần thu CHỜ xác minh của lượt — số GỐC (trước giảm) mà lần chờ đang phủ.
+#: Lần thu CHỜ xác minh — số GỐC (trước giảm) đang phủ, trừ phần thiếu / gửi ví.
 _CK_CHO_SQL = """
-SELECT coalesce(c.original_amount, c.amount) AS goc
+SELECT coalesce(c.original_amount - c.con_no, c.amount - c.gui_vi) AS goc
   FROM public.payment_cycle c
  WHERE c.clinic_id = $1::uuid AND c.visit_id = $2::uuid
    AND c.status = 'PENDING_VERIFICATION'

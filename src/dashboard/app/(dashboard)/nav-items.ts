@@ -242,7 +242,7 @@ export const NAV: NavItem[] = [
   { href: "/reports", label: "Báo cáo", icon: BarChart3 },
   { href: "/hoa-don", label: "Danh sách hoá đơn", icon: Receipt },
   { href: "/xuat-hoa-don", label: "Xuất hoá đơn", icon: FileSpreadsheet },
-  // Lego "Kế toán" (theo hàng hoá, thuế suất) và "Nợ và ví khách" (chỉ Quản lý, M14).
+  { href: "/bao-cao-tai-chinh", label: "Báo cáo tài chính", icon: BarChart3 },
   { href: "/ke-toan", label: "Kế toán", icon: Calculator },
   { href: "/no-va-vi", label: "Nợ và ví khách", icon: Wallet },
   {
@@ -863,7 +863,7 @@ export const NHOM_CONG_VIEC: readonly { ma: string; ten: string; hrefs: readonly
       "/reports",
       "/hoa-don",
       "/xuat-hoa-don",
-      "/ke-toan", "/no-va-vi",
+      "/ke-toan", "/no-va-vi", "/bao-cao-tai-chinh",
       "/lich-do-ve",
       "/ops",
       "/audit-log",

@@ -91,6 +91,8 @@ export async function POST(request: Request) {
       selected_order_ids: string[];
       expected_selection_revision: number;
     };
+    /** Khách trả lần này khi khác hoá đơn (thiếu / dư) — chỉ tiền dịch vụ. */
+    thucThu?: number | null;
     /** Giảm giá (13/10/2026). */
     discount_type?: "AMOUNT" | "PERCENT" | null;
     discountType?: "AMOUNT" | "PERCENT" | null;
@@ -197,6 +199,7 @@ export async function POST(request: Request) {
       cong_ty_id: p.congTyId ?? null,
       ...(p.chon ? { chon: p.chon } : {}),
       ...(p.phan ? { phan: p.phan } : {}),
+      ...(p.thucThu != null ? { thuc_thu: p.thucThu } : {}),
     },
     request.headers.get("Idempotency-Key") ?? undefined,
   );

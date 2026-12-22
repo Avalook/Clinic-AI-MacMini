@@ -111,6 +111,7 @@ const LY_DO_THUA: Record<string, string> = {
   BO_CHI_DINH: "Chỉ định đã bỏ sau khi thu",
   KHONG_LAM: "Không làm sau khi thu",
   BO_DICH_VU_KHAM: "Bỏ dịch vụ khám sau khi thu",
+  GUI_VI: "Khách trả dư, gửi vào ví",
   CHUA_LAM: "Đã thu, khách về mà chưa làm xong",
 };
 /** "2026-10-13" → "13/10". */
