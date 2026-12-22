@@ -32,7 +32,7 @@ from clinicai.services.so_sua_chi_dinh_service import (
     dat_ngu_canh,
     dong_bo_moi_nhat,
 )
-from clinicai.services.tai_chinh.ghi.khach_khong_lam import chan_vi_am_cua_luot
+from clinicai.services.tai_chinh.ghi.bu_no import bu_no_cung_luot, nha_bu_no
 
 #: Có MỘT trong các quyền này thì tick được (khám, bệnh án, tư vấn, quầy thu).
 QUYEN_TICK = (
@@ -394,8 +394,9 @@ class PhiKhamService:
                     identity.staff_id,
                 )
             if them:  # tick lại dịch vụ đã thu mà ví đã tiêu tiền ấy → 409
-                await chan_vi_am_cua_luot(conn, cid, vid)
+                await nha_bu_no(conn, identity, vid)
             if bo or them:
+                await bu_no_cung_luot(conn, identity, vid)
                 # Sổ sự kiện (C18, 02/10/2026): dịch vụ khám con lên Hành trình
                 # khách — ai tick / bỏ tick, tên + giá lúc ấy.
                 moc = {x["id"]: x for x in hien["lua_chon"]}

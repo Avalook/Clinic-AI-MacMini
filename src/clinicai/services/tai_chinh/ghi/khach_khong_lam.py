@@ -61,13 +61,19 @@ async def chan_vi_am_cua_luot(
     ví về dòng; nếu ví đã tiêu số ấy cho lượt khác thì ví âm → 409, cả lệnh huỷ."""
     from clinicai.services.tai_chinh.vi import chan_vi_am
 
+    await chan_vi_am(conn, cid, await khach_cua_luot(conn, cid, visit_id))
+
+
+async def khach_cua_luot(
+    conn: asyncpg.Connection, cid: str, visit_id: str
+) -> str | None:
     khach = await conn.fetchval(
         "SELECT clinic_patient_id::text FROM public.visit"
         " WHERE clinic_id = $1::uuid AND visit_id = $2::uuid",
         cid,
         visit_id,
     )
-    await chan_vi_am(conn, cid, khach)
+    return None if khach is None else str(khach)
 
 
 _DONG_SQL = """

@@ -30,7 +30,7 @@ type Dong = {
   ly_do_khong: string | null;
 };
 type DanhSach = { co_quyen: boolean; dong: Dong[] };
-type KetQua = { ten: string; vaoVi: number; giu: number; soSuaId: string | null };
+type KetQua = { ten: string; vaoVi: number; buNo: number; giu: number; soSuaId: string | null; lyDoKhong: string | null };
 
 export default function KhachKhongLam({
   visitId,
@@ -68,8 +68,10 @@ export default function KhachKhongLam({
     setKq({
       ten: d.ten ?? "dịch vụ",
       vaoVi: Number(r.data.tien_thua ?? 0),
+      buNo: Number(r.data.bu_no ?? 0),
       giu: Number(r.data.giu_trong_lieu_trinh ?? 0),
       soSuaId: typeof r.data.so_sua_id === "string" ? r.data.so_sua_id : null,
+      lyDoKhong: typeof r.data.ly_do_khong_hoan === "string" ? r.data.ly_do_khong_hoan : null,
     });
     setChon(null);
     setLyDo("");
@@ -97,13 +99,14 @@ export default function KhachKhongLam({
       <div className="space-y-2 rounded-card bg-success-bg p-3">
         <p className="text-body text-ink">
           Đã ghi khách không làm “{kq.ten}”.{" "}
+          {kq.buNo > 0 ? `${tien(kq.buNo)} đã trừ vào khoản khách còn thiếu của lượt này. ` : ""}
           {kq.vaoVi > 0 ? `${tien(kq.vaoVi)} đã vào ví khách. ` : ""}
           {kq.giu > 0 ? `${tien(kq.giu)} giữ lại trong liệu trình. ` : ""}
         </p>
         {loi ? <p className="text-meta text-danger">{loi}</p> : null}
         <div className="flex flex-wrap items-start gap-2">
           {kq.vaoVi > 0 ? (
-            <NutHoanTienThua visitId={visitId} tong={kq.vaoVi} nhan="Hoàn cho khách" onDoi={xong} />
+            <NutHoanTienThua visitId={visitId} tong={kq.vaoVi} nhan="Hoàn cho khách" lyDoKhong={kq.lyDoKhong} onDoi={xong} />
           ) : null}
           {kq.soSuaId ? (
             <Button type="button" size="sm" variant="secondary" disabled={dang} onClick={() => void hoanTac()}>
@@ -111,7 +114,7 @@ export default function KhachKhongLam({
             </Button>
           ) : null}
           <Button type="button" size="sm" variant="ghost" onClick={xong}>
-            Để trong ví
+            {kq.vaoVi > 0 ? "Để trong ví" : "Đóng"}
           </Button>
         </div>
       </div>
@@ -178,7 +181,7 @@ export default function KhachKhongLam({
                 cau={
                   d.giu_trong_goi
                     ? `${tien(d.so_tien)} giữ lại trong liệu trình (thành 1 buổi đã trả trước).`
-                    : `${tien(d.so_tien)} vào ví khách — dùng trả lần sau, hoặc hoàn cho khách ngay sau bước này.`
+                    : `${tien(d.so_tien)} trừ phần khách còn thiếu của lượt này (nếu có), còn lại vào ví khách — dùng trả lần sau, hoặc hoàn cho khách ngay sau bước này.`
                 }
                 nhanDongY="Ghi khách không làm"
                 onDongY={() => void bo(d)}

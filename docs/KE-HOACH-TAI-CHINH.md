@@ -520,6 +520,14 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   khôi phục nợ rồi mới huỷ phiếu — nếu không, thu lại bị trừ hai lần và doanh thu hụt.
 - **Trả dư (AC04):** thu ngân bấm "Giữ … vào ví khách"; không bấm thì thối lại như cũ.
 - **Hoàn một phần ví:** quản lý nhập số tiền; phần còn lại ở trong ví.
+- **Bù nợ cùng lượt trước, còn dư mới vào ví (Tuyền chốt 22/12: "Sửa cả hai"),
+  `tai_chinh/ghi/bu_no.py`.** Khách trả thiếu rồi bỏ một món: tiền thừa trả phần còn thiếu của
+  CHÍNH lượt đó, bằng một lần thu hình thức Ví máy tự ghi (`bill_revision = bu-no-cung-luot`).
+  Làm lại món đã bỏ thì máy tự huỷ lần bù. Khách đã trả nốt sau đó thì phải huỷ lần trả nốt trước.
+  Không bù cho lượt khác, không bù nợ quản lý đã xoá.
+- **Phiếu ngày cũ chỉ Quản lý hoàn, mọi cửa (Tuyền chốt 22/12: "Sửa cả hai").** Nút "Hoàn tiền
+  thừa" ở quầy, ở check-out và hoàn ví cũng theo luật này (`tai_chinh/ghi/hoan_phieu_cu.py`);
+  người khác thấy một câu thay cho nút.
 - **Xem riêng bốn số và truy nguồn (AC07, AC08):** màn `/bao-cao-tai-chinh`, bấm vào số ra từng
   dòng: khách, giờ, loại dòng, sự kiện nguồn, lượt khám hoặc phiếu.
 - **"Giá trị dịch vụ chốt mới"** = Σ giá sau giảm của dịch vụ khách chốt trong kỳ. **"Đã chốt,

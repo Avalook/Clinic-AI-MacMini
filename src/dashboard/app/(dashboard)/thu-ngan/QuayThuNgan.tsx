@@ -121,6 +121,7 @@ interface DaBoChiDinh {
 
 interface TienThua {
   tong: number;
+  ly_do_khong_hoan?: string | null;
   dong: {
     order_id: string | null;
     line_id?: string;
@@ -1094,7 +1095,7 @@ function TienThuaKhoi({
       <div className="mt-2">
         {/* HOÀN TIỀN THỪA (E2b; G4d R6): máy hoàn ĐÚNG số còn thừa, mặc định
             theo hình thức khách đã trả, đổi được. Máy chủ kiểm lego lại. */}
-        <NutHoanTienThua visitId={visitId} tong={tt.tong} nhan="Hoàn tiền thừa" onDoi={onDoi} />
+        <NutHoanTienThua visitId={visitId} tong={tt.tong} nhan="Hoàn tiền thừa" lyDoKhong={tt.ly_do_khong_hoan} onDoi={onDoi} />
       </div>
       <p className="mt-1 text-meta text-ink-muted">
         Máy hoàn đúng số còn thừa của từng dòng. Khách không lấy lại: tiền nằm trong ví khách, lần sau

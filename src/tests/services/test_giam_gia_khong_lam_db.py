@@ -87,18 +87,13 @@ async def test_tra_lai_dung_tien_that(
 
 
 async def test_tra_thieu_bo_mot_mon_khong_mat_tien(pool: asyncpg.Pool) -> None:  # noqa: F811
-    """Trả 200k trên 405k rồi bỏ b: khách còn thiếu 225 − 200 = 25k.
-
-    CHỖ HỞ (22/12/2026, chờ Tuyền chốt): hai món chỉ định cùng lúc thì phần trả
-    thiếu rơi vào món nào là theo mã ngẫu nhiên (``chia_con_no``). Rơi vào b thì ví 0,
-    nợ 25k; rơi vào a thì ví 180k mà vẫn nợ 205k. Cả hai cùng hiệu số, nên chỉ kiểm
-    hiệu số; chốt luật "bù nợ trước" xong thì kiểm từng số.
-    """
+    """Trả 200k trên 405k rồi bỏ b: khách còn thiếu 225 − 200 = 25k, ví 0. Từng thứ
+    tự trả và hoàn tác: ``test_bu_no_cung_luot_db``."""
     ca, ma = await _ca(pool, a=250, b=200)
     v, o, _ = await _luot(pool, ca, ma, "nghia_vu")
     await _tra(pool, ca, v, 200, **G45)
     await _bo(pool, ca, o["b"])
-    assert await _vi(pool, v) - await _con_no(pool, v) == -25 * K
+    assert (await _vi(pool, v), await _con_no(pool, v)) == (0, 25 * K)
 
 
 @pytest.mark.parametrize("bo_truoc", [True, False])

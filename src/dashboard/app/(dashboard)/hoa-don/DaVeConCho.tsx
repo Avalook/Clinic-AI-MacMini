@@ -41,7 +41,7 @@ type Dong = {
 };
 type DanhSach = { co_quyen: boolean; tong: number; dong: Dong[]; da_hen: Dong[] };
 type DangMo = { id: string; viec: "hen" | "bo" };
-type VuaBo = { ten: string; vaoVi: number; soSuaId: string | null };
+type VuaBo = { ten: string; vaoVi: number; buNo: number; soSuaId: string | null };
 
 async function guiJson(url: string, body: unknown): Promise<string | null> {
   try {
@@ -106,7 +106,7 @@ export default function DaVeConCho({ coSo }: { coSo: string }) {
       const r = await guiThaoTac("huy-chi-dinh", d.order_id, { ly_do: chu.trim(), xac_nhan: true });
       if (!r.ok) return r.loi;
       const id = r.data.so_sua_id;
-      setVuaBo({ ten: d.ten_dv ?? "dịch vụ", vaoVi: Number(r.data.tien_thua ?? 0), soSuaId: typeof id === "string" ? id : null });
+      setVuaBo({ ten: d.ten_dv ?? "dịch vụ", vaoVi: Number(r.data.tien_thua ?? 0), buNo: Number(r.data.bu_no ?? 0), soSuaId: typeof id === "string" ? id : null });
       return null;
     });
   const hoanTac = (id: string) =>
@@ -163,7 +163,7 @@ export default function DaVeConCho({ coSo }: { coSo: string }) {
             cau={
               dangMo === "hen"
                 ? "Ghi đã hẹn khách làm đợt sau. Tiền vẫn giữ cho khách; khách quay lại thì bàn khám bấm Làm hôm nay."
-                : `${tien(d.so_tien)} vào ví khách (buổi liệu trình thì giữ trong gói). Hoàn tác được ngay sau bước này.`
+                : `${tien(d.so_tien)} trừ phần khách còn thiếu của lượt này (nếu có), còn lại vào ví khách (buổi liệu trình thì giữ trong gói). Hoàn tác được ngay sau bước này.`
             }
             nhanDongY={dangMo === "hen" ? "Ghi làm đợt sau" : "Ghi khách không làm"}
             onDongY={() => void (dangMo === "hen" ? hen(d) : khongLam(d))}
@@ -199,7 +199,7 @@ export default function DaVeConCho({ coSo }: { coSo: string }) {
       ) : null}
       {vuaBo ? (
         <div className="flex flex-wrap items-center gap-2 rounded-control bg-success-bg p-3 text-body">
-          <span>Đã ghi khách không làm “{vuaBo.ten}”. {vuaBo.vaoVi > 0 ? `${tien(vuaBo.vaoVi)} đã vào ví khách.` : ""}</span>
+          <span>Đã ghi khách không làm “{vuaBo.ten}”. {vuaBo.buNo > 0 ? `${tien(vuaBo.buNo)} đã trừ vào khoản khách còn thiếu của lượt này. ` : ""}{vuaBo.vaoVi > 0 ? `${tien(vuaBo.vaoVi)} đã vào ví khách.` : ""}</span>
           {vuaBo.soSuaId ? (
             <Button type="button" size="sm" variant="secondary" disabled={dang} onClick={() => void hoanTac(vuaBo.soSuaId ?? "")}>Hoàn tác</Button>
           ) : null}

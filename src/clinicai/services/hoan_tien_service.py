@@ -200,6 +200,7 @@ class HoanTienService:
                 ids: list[str] = []
                 theo_hinh_thuc: dict[str, int] = {}
                 for (vid, cycle, ht), yeu_cau in sorted(nhom.items()):
+                    await chan_hoan_phieu_cu(conn, identity, cycle)
                     kq = await _tao_trong(
                         conn,
                         identity=identity,

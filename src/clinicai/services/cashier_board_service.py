@@ -55,7 +55,7 @@ from clinicai.services.quay_thu_tong import tong_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
 from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL, vi_cac_khach
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import lan_thu_qua_ca
-from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import gan_co_hoan
+from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import gan_co_hoan, gan_ly_do_hoan
 
 if TYPE_CHECKING:
     from clinicai.services.bill_service import HoaDon
@@ -901,7 +901,7 @@ class CashierBoardService:
             cong_ty = await cong_ty_cua_khach(conn, identity.clinic_id, khach)
             vi = await vi_cac_khach(conn, identity.clinic_id, khach)
             for item in out["items"]:
-                item["tien_thua"] = thua.get(item["visit_id"])
+                item["tien_thua"] = gan_ly_do_hoan(identity, thua.get(item["visit_id"]))
                 item["cong_ty"] = cong_ty.get(str(item.get("clinic_patient_id")), [])
                 item["vi"] = vi.get(str(item.get("clinic_patient_id")), 0)
                 if want_svc:
