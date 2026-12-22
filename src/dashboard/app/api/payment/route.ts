@@ -12,8 +12,8 @@
 //          → đổi hình thức phiếu ĐÃ THU (V7; 01/10 thêm CHIA TM + CK) — sổ chỉ thêm.
 //   POST   { action: "doi-tai-khoan", paymentCycleId, taiKhoanId, taiKhoanCu?, lyDo? }
 //          → sửa TÀI KHOẢN NHẬN chuyển khoản của phiếu (31/10/2026) — có vết.
-//   POST   { action: "hoan-tac", paymentCycleId, lyDo? } → HOÀN TÁC lần thu (01/10/2026):
-//          đã thu → huỷ phiếu; chuyển khoản chờ → huỷ lần chờ. Lý do tuỳ chọn.
+//   POST   { action: "hoan-tac", paymentCycleId, lyDo } → HOÀN TÁC lần thu (01/10/2026):
+//          đã thu → huỷ phiếu; chuyển khoản chờ → huỷ lần chờ. Bắt buộc có lý do.
 //   POST   (thu) thêm `phan: [{hinh_thuc, so_tien, khach_dua?}]` — chia Tiền mặt +
 //          Chuyển khoản (01/10/2026); QR cũ = Chuyển khoản.
 //   DELETE { paymentCycleId, visitId, kind, reason }     → huỷ đúng phiếu, có lý do.

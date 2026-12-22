@@ -694,6 +694,13 @@ Báo cáo: `S/bao_cao_cuoi_ngay_service.py::gom_bao_cao` → `theo_tai_khoan` (c
 `DoiTaiKhoan` ở `LichSuThu`), `D/reports/TomTatCuoiNgay.tsx`, `D/hoa-don/DanhSachHoaDon.tsx` + `ChiTietHoaDon.tsx`.
 Test: `T/unit/test_tai_khoan_nhan.py` (bất biến bấm ngẫu nhiên), `T/services/test_tai_khoan_nhan_db.py`.
 
+**Tiền theo thu ngân, tiền lẻ đầu ca, báo cáo vận hành (22/12/2026)** — ai thu bao nhiêu:
+`S/tai_chinh/doc/theo_thu_ngan.py` (một bảng cho ba nơi: `/bao-cao-tai-chinh`, Cuối ngày, Lịch sử thu);
+quầy: `S/tai_chinh/doc/bang_thu_quay.py` + `S/tai_chinh/ghi/tien_le_dau_ca.py`; bấm số cuối ngày:
+`S/tai_chinh/doc/dong_cuoi_ngay.py` ← `R/tien_quay.py`. Vận hành một ngày: một lịch / lượt / khách nằm ở
+hàng nào → `S/van_hanh/xep_hang.py`; đọc dữ liệu `mot_ngay.py`, `bac_si.py`, `tra_ket_qua.py` ←
+`R/bao_cao_van_hanh.py`. Test: `T/services/test_tien_quay_va_van_hanh_db.py`, `T/unit/test_van_hanh_xep_hang.py`.
+
 **Mua thêm vật tư / đầu dò** (khối "Món kèm" cũ đã gỡ 02/10, C17; dòng `luot_phu_thu` cũ
 vẫn đọc ở `bill_service._PHU_THU_SQL`) — `D/thu-ngan/VatTuQuay.tsx`. **Thanh ngày quầy thu
 (xem lại ngày cũ)** — `D/thu-ngan/TabThuNgan.tsx` + `S/cashier_board_service.py::khoang_ngay_xem`;

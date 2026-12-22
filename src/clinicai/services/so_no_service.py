@@ -224,11 +224,11 @@ async def ghi_chenh_lech(
 # ── đọc sổ cho báo cáo ─────────────────────────────────────────────────────
 
 #: Dòng sổ trong kỳ; dòng THU kèm lần thu đã đóng nợ (để tách TM / CK).
-_KY_SQL = """
+KY_SQL = """
 SELECT n.chieu, n.loai, n.so_tien, c.amount AS lan_thu_tien, c.method AS lan_thu_ht,
-       (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                   'hinh_thuc', p.hinh_thuc, 'so_tien', p.so_tien)), '[]'::jsonb)
-          FROM public.payment_cycle_phan p
+       n.luc, n.visit_id::text AS visit_id, c.payment_cycle_id::text AS phieu_id,
+       (SELECT coalesce(jsonb_agg(jsonb_build_object('hinh_thuc', p.hinh_thuc,
+                   'so_tien', p.so_tien)), '[]'::jsonb) FROM public.payment_cycle_phan p
          WHERE p.clinic_id = c.clinic_id AND p.cycle_id = c.payment_cycle_id) AS phan
   FROM public.so_no n
   LEFT JOIN public.domain_event e
@@ -327,7 +327,7 @@ async def doc_so_no_ky(
     """Sổ nợ của kỳ [tu_luc, den_luc): phát sinh / giảm theo loại + số dư đầu,
     cuối kỳ mỗi chiều. Đầu + phát sinh − giảm (+ đầu kỳ bật sổ) = cuối."""
     ky = gom_so_no_ky(
-        dict(r) for r in await conn.fetch(_KY_SQL, clinic_id, tu_luc, den_luc, co_so)
+        dict(r) for r in await conn.fetch(KY_SQL, clinic_id, tu_luc, den_luc, co_so)
     )
     for ten, moc in (("so_du_dau", tu_luc), ("so_du_cuoi", den_luc)):
         so_du = {

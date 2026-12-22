@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 import asyncpg
@@ -100,28 +100,67 @@ async def dong_cua_o_tien(
     loai: str | None = None,
     nguoi: str | None = None,
 ) -> dict[str, Any]:
-    """Các khoản tiền vào / ra của một ô tiền (có dấu). ``loai`` dich_vu | thuoc;
-    ``nguoi`` = ô của một thu ngân (rỗng = không rõ người)."""
-    if o not in O_TIEN:
-        raise ValidationError("Không có ô tiền này.")
+    """Các khoản tiền vào / ra của một ô tiền (có dấu), toàn phòng khám trong kỳ."""
+    kiem_o_tien(o)
     tu_luc, den_luc, _, _ = khung_ky(tu, den)
     async with phien_doc(pool, identity) as conn:
         cid = identity.clinic_id
-        tat_ca = await su_viec_tien(conn, clinic_id=cid, tu=tu_luc, den=den_luc)
-        if loai is not None:
-            tat_ca = [s for s in tat_ca if s.kind == loai]
-        if nguoi is not None:
-            thu = await nguoi_thu_cac_phieu(conn, cid, tat_ca)
-            tat_ca = [s for s in tat_ca if (nguoi_cua(s, thu) or "") == nguoi]
-        ds = sorted(
-            _loc_tien(tat_ca, o, hinh_thuc, tai_khoan),
-            key=lambda s: (s.luc, s.payment_cycle_id),
-            reverse=True,
+        return await danh_sach_tien(
+            conn,
+            cid,
+            await su_viec_tien(conn, clinic_id=cid, tu=tu_luc, den=den_luc),
+            o=o,
+            hinh_thuc=hinh_thuc,
+            tai_khoan=tai_khoan,
+            loai=loai,
+            nguoi=nguoi,
         )
-        hien = ds[:TRAN_DONG]
-        luot = sorted({s.visit_id for s in hien if s.visit_id})
-        khach = {r["visit_id"]: r for r in await conn.fetch(_KHACH_LUOT_SQL, cid, luot)}
-        ten_tk = await ten_cac_tai_khoan(conn, cid)
+
+
+def kiem_o_tien(o: str) -> None:
+    if o not in O_TIEN:
+        raise ValidationError("Không có ô tiền này.")
+
+
+async def khach_cua_cac_luot(
+    conn: asyncpg.Connection, clinic_id: str, luot: Iterable[str | None]
+) -> dict[str, dict[str, Any]]:
+    """lượt → {khach_id, ten_khach, ma_khach} để ghi tên lên dòng truy ngược."""
+    ds = sorted({x for x in luot if x})
+    return {
+        r["visit_id"]: {k: r[k] for k in ("khach_id", "ten_khach", "ma_khach")}
+        for r in await conn.fetch(_KHACH_LUOT_SQL, clinic_id, ds)
+    }
+
+
+async def danh_sach_tien(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    tat_ca: Sequence[SuViecTien],
+    *,
+    o: str,
+    hinh_thuc: str | None = None,
+    tai_khoan: str | None = None,
+    loai: str | None = None,
+    nguoi: str | None = None,
+) -> dict[str, Any]:
+    """Phần của ``tat_ca`` nằm trong ô được bấm, mới nhất trước. Mọi cửa truy ngược
+    tiền dùng chung hàm này; mỗi cửa chỉ khác cách lấy ``tat_ca`` (phạm vi được xem).
+    ``loai`` dich_vu | thuoc; ``nguoi`` = ô của một thu ngân (rỗng = không rõ người)."""
+    kiem_o_tien(o)
+    if loai is not None:
+        tat_ca = [s for s in tat_ca if s.kind == loai]
+    if nguoi is not None:
+        thu = await nguoi_thu_cac_phieu(conn, clinic_id, tat_ca)
+        tat_ca = [s for s in tat_ca if (nguoi_cua(s, thu) or "") == nguoi]
+    ds = sorted(
+        _loc_tien(tat_ca, o, hinh_thuc, tai_khoan),
+        key=lambda s: (s.luc, s.payment_cycle_id),
+        reverse=True,
+    )
+    hien = ds[:TRAN_DONG]
+    khach = await khach_cua_cac_luot(conn, clinic_id, (s.visit_id for s in hien))
+    ten_tk = await ten_cac_tai_khoan(conn, clinic_id)
     return goi_danh_sach(
         "tai_chinh.dong_tien",
         [_dong_tien(s, khach, ten_tk) for s in hien],
@@ -130,4 +169,10 @@ async def dong_cua_o_tien(
     )
 
 
-__all__ = ["O_TIEN", "dong_cua_o_tien"]
+__all__ = [
+    "O_TIEN",
+    "danh_sach_tien",
+    "dong_cua_o_tien",
+    "khach_cua_cac_luot",
+    "kiem_o_tien",
+]

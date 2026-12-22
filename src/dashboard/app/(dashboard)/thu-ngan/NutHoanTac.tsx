@@ -10,7 +10,7 @@
 //
 // KHÁC HOÀN TIỀN: hoàn tác = thu nhầm, trả lại ngay (như chưa từng thu); hoàn
 // tiền = khách đã trả đúng, giờ trả lại (phiếu thu vẫn đứng) — nút "Hoàn tiền".
-// Lý do không bắt buộc; ai / lúc nào máy chủ tự ghi.
+// Lý do BẮT BUỘC (khối tài chính SKB v2, 22/12); ai / lúc nào máy chủ tự ghi.
 
 import { useState } from "react";
 
@@ -124,13 +124,15 @@ export default function NutHoanTac({
           onDongY={() => void lam()}
           onThoi={() => setMo(false)}
           dangGui={dang}
+          choDongY={lyDo.trim() !== ""}
         >
           <input
             value={lyDo}
             onChange={(e) => setLyDo(e.target.value)}
             maxLength={500}
-            placeholder="Lý do (không bắt buộc) — vd thu nhầm hình thức"
-            aria-label="Lý do hoàn tác (không bắt buộc)"
+            required
+            placeholder="Lý do hoàn tác, vd thu nhầm hình thức"
+            aria-label="Lý do hoàn tác"
             className="min-h-10 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink sm:min-h-8"
           />
         </XacNhanTaiCho>

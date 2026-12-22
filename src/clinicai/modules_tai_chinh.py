@@ -108,16 +108,32 @@ def khai_module_xu_ly_no_vi() -> Module:
     )
 
 
+def khai_module_tien_quay() -> Module:
+    """Thu ngân đối chiếu ca: bảng tiền của mình và tiền lẻ đầu ca. Chỉ đọc sổ thu;
+    tiền lẻ là khoản cấp để thối, không phải tiền thu nên không phát sự kiện tiền."""
+    from clinicai.modules import Module
+
+    return Module(
+        ma="tien_quay",
+        ten="Đối chiếu tiền ở quầy (tiền lẻ đầu ca)",
+        lenh=["GhiTienLeDauCa"],
+        bang=["tien_le_dau_ca"],
+        quyen=["payment.service.collect"],
+    )
+
+
 def khai_module_tai_chinh() -> list[Module]:
     """Mọi module của khối tài chính — `modules.py` gọi một lần."""
     return [
         khai_module_so_doanh_thu(),
         khai_module_so_nghia_vu(),
         khai_module_xu_ly_no_vi(),
+        khai_module_tien_quay(),
     ]
 
 
 __all__ = [
+    "khai_module_tien_quay",
     "khai_module_so_doanh_thu",
     "khai_module_so_nghia_vu",
     "khai_module_tai_chinh",

@@ -75,13 +75,15 @@ def gioi_han_theo_quyen(bc: dict[str, Any], access: dict[str, Any]) -> dict[str,
     """Báo cáo cuối ngày cắt theo quyền — MỘT luật cho JSON, CSV và Excel.
 
     Khối ``tai_chinh`` (dòng tiền đầy đủ) chỉ trả khi ``tai_chinh_day_du``: trước
-    đây chỉ Excel cắt, JSON vẫn trả cho mọi người xem được tài chính."""
+    đây chỉ Excel cắt, JSON vẫn trả cho mọi người xem được tài chính. Tiền của từng
+    thu ngân cùng mức ấy: thu ngân tự đối chiếu phần mình ở tab Lịch sử của quầy."""
     if not access["tai_chinh"]:
         return gioi_han_ban_hang(bc)
     if not access["legacy"]:
         bc = gioi_han_tai_chinh_ca(bc)
     if not access.get("tai_chinh_day_du", False):
-        bc = {key: value for key, value in bc.items() if key != "tai_chinh"}
+        day_du = {"tai_chinh", "theo_thu_ngan", "dem_no"}
+        bc = {key: value for key, value in bc.items() if key not in day_du}
     return bc
 
 

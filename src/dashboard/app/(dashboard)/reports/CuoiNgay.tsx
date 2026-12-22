@@ -238,7 +238,7 @@ export default function CuoiNgay({ coSo = [], dayDu = false, access, ngay }: { n
     const doc = frame.contentDocument;
     if (!doc || !frame.contentWindow) { frame.remove(); return; }
     const style = doc.createElement("style");
-    style.textContent = "body{font:14px system-ui;padding:24px;color:#102a43}h1{font-size:20px}h3{background:#f5f8fb;padding:12px}dl{margin:0}dl>div{display:flex;justify-content:space-between;border-bottom:1px solid #e5e9f0;padding:12px}dd{margin:0}p{font-size:12px}";
+    style.textContent = "body{font:14px system-ui;padding:24px;color:#102a43}h1{font-size:20px}h3{background:#f5f8fb;padding:12px}dl{margin:0}dl>div{display:flex;justify-content:space-between;border-bottom:1px solid #e5e9f0;padding:12px}dd{margin:0;text-align:right}p{font-size:12px}button{all:unset}a{color:inherit;text-decoration:none}dl a[class*='print:hidden'],[role=tablist]{display:none}span[class*=block]{display:block;font-size:12px}ul{list-style:none;padding:0 12px}li{display:flex;justify-content:space-between}table{width:100%;border-collapse:collapse}th,td{padding:6px;border-bottom:1px solid #e5e9f0;text-align:right}th:first-child{text-align:left}";
     doc.head.appendChild(style);
     const titre = doc.createElement("h1"); titre.textContent = "Báo cáo cuối ngày";
     const meta = doc.createElement("p");

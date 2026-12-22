@@ -23,7 +23,8 @@ import { khopTimKhach } from "@/lib/tim-khach-phong";
 import TheKhachHangCho from "../_lam-viec/TheKhachHangCho";
 import CaiDat from "./CaiDat";
 import { useNgheBang } from "../dung-nghe-bang";
-import { ConTon, TienThuHo } from "./CacTab";
+import ConTon from "./ConTon";
+import TienThuHo from "./TienThuHo";
 import KetQuaKhach from "./KetQuaKhach";
 import KhungMauMoi from "./KhungMauMoi";
 import { gioMoc, homNayVN, type Ban, type Khach, type Viec } from "./kieu";
@@ -70,8 +71,7 @@ export default function BanXetNghiem() {
   const [popup, setPopup] = useState<string | null>(null);
   const [moVua, setMoVua] = useState<string | null>(null);
 
-  // Ngày đang xem: mặc định hôm nay, chọn ở thanh ngày (giống phòng dịch vụ) — có cả
-  // ngày không có việc và ngày cũ hơn cửa sổ 30 ngày.
+  // Ngày đang xem: mặc định hôm nay; chọn được cả ngày không có việc, ngày cũ hơn 30 ngày.
   const homNay = homNayVN();
   const ngayChon = ngay || homNay;
   // Bàn đang vẽ là của ngày nào: khác ngày đang chọn ⇒ đang tải (không chớp "trống").

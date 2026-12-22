@@ -62,6 +62,8 @@ export type Mo =
   | { loai: "doanh_thu"; tieuDe: string; o: keyof OGiaGoc; nhom?: string }
   /** `kind` dich_vu | thuoc; `nguoi` rỗng = không rõ người thu. */
   | { loai: "tien"; tieuDe: string; o: keyof OTien | KhoiThuNgan; hinhThuc?: string; taiKhoan?: string; kind?: string; nguoi?: string }
+  /** Danh sách khách trả nợ của Báo cáo cuối ngày. */
+  | { loai: "tra_no"; tieuDe: string; url: string }
   | { loai: "chot"; tieuDe: string; khoi: KhoiChot };
 
 export const TEN_NHOM: Record<string, string> = {
