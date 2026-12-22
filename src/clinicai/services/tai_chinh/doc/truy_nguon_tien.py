@@ -81,6 +81,7 @@ def _dong_tien(
         "hinh_thuc": TEN_HINH_THUC.get(s.hinh_thuc or KHAC, "Khác (dữ liệu cũ)"),
         "tai_khoan": ten_tk.get(s.tai_khoan_id or ""),
         "phieu_id": s.payment_cycle_id,
+        "phieu_hoan_id": s.refund_id,
         "visit_id": s.visit_id,
         "khach_id": k.get("khach_id"),
         "ten_khach": k.get("ten_khach"),

@@ -173,6 +173,8 @@ class DongTien(Khach):
     hinh_thuc: str
     tai_khoan: str | None
     phieu_id: str
+    #: Chỉ khoản hoàn tiền có; ``phieu_id`` khi ấy là phiếu thu gốc.
+    phieu_hoan_id: str | None
     visit_id: str | None
 
 

@@ -5,6 +5,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import HopChiTiet from "@/components/ui/HopChiTiet";
+import NutInPhieu from "@/components/ui/NutInPhieu";
 import { fmtDateTime } from "@/lib/datetime";
 import { tien } from "@/lib/hinh-thuc-thu";
 import NutXemLuot from "../_lam-viec/NutXemLuot";
@@ -17,16 +18,17 @@ function TenKhach({ k }: { k: Khach }) {
     : <span className="font-medium">{ten}</span>;
 }
 
-/** Một dòng nguồn: bên trái là việc gì, bên phải số tiền + nút xem lượt. */
-function Dong({ trai, phu, so, visitId }: { trai: ReactNode; phu: ReactNode; so: string; visitId: string | null }) {
+/** Một dòng nguồn: bên trái là việc gì, bên phải số tiền + nút xem phiếu, xem lượt. */
+function Dong({ trai, phu, so, visitId, phieu }: { trai: ReactNode; phu: ReactNode; so: string; visitId: string | null; phieu?: ReactNode }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-2">
       <span className="min-w-0 flex-1 basis-60">
         {trai}
         <span className="block text-meta text-ink-muted">{phu}</span>
       </span>
-      <span className="flex items-center gap-3">
-        <span className="font-semibold tabular-nums">{so}</span>
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 font-semibold tabular-nums">{so}</span>
+        {phieu}
         {visitId ? <NutXemLuot visitId={visitId} nhan="Xem lượt" variant="secondary" /> : null}
       </span>
     </li>
@@ -62,8 +64,15 @@ const veDoanhThu = (d: DongDoanhThu, i: number) => (
     phu={`${d.dich_vu} · ${fmtDateTime(d.luc)} · ${d.nhan}${d.su_kien ? ` · ${d.su_kien}` : ""}`} />
 );
 
+const phieuCua = (d: DongTien) => (
+  <>
+    {d.phieu_hoan_id ? <NutInPhieu href={`/print/phieu-thu/${encodeURIComponent(d.phieu_hoan_id)}?loai=hoan`}>Phiếu hoàn</NutInPhieu> : null}
+    <NutInPhieu href={`/print/phieu-thu/${encodeURIComponent(d.phieu_id)}?loai=thu`}>Phiếu thu</NutInPhieu>
+  </>
+);
+
 const veTien = (d: DongTien, i: number) => (
-  <Dong key={i} trai={<TenKhach k={d} />} so={tien(d.so_tien)} visitId={d.visit_id}
+  <Dong key={i} trai={<TenKhach k={d} />} so={tien(d.so_tien)} visitId={d.visit_id} phieu={phieuCua(d)}
     phu={`${fmtDateTime(d.luc)} · ${d.nhan} · ${d.hinh_thuc}${d.tai_khoan ? ` · ${d.tai_khoan}` : ""}`} />
 );
 
