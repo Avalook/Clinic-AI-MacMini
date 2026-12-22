@@ -17,11 +17,13 @@ import pytest
 
 from clinicai.core.clock import CLINIC_TZ
 from clinicai.core.shifts import CAC_CA, ca_tu_settings, khung_chot_ca
+from clinicai.events.catalogue_tai_chinh import SO_DOANH_THU
 from clinicai.services.bao_cao_cuoi_ngay_service import (
     BaoCaoCuoiNgayService,
     csv_bao_cao,
     csv_hang_hoa,
 )
+from tests.chay_nguoi_dua_tin import chay_ben_nhan
 from tests.services.test_doi_tac_tu_thu_db import _nguoi_vai
 from tests.services.test_tien_thuoc_cp1_db import tao_quay
 from tests.services.test_tien_thuoc_cp3_db import _san_sang
@@ -51,6 +53,8 @@ async def test_thuoc_theo_khach_va_loc_ca(
         rx,
     )
 
+    # Doanh thu thuần đọc sổ doanh thu (tài chính chặng 4) — worker ghi ngay sau thu.
+    await chay_ben_nhan(pool, SO_DOANH_THU)
     svc = BaoCaoCuoiNgayService(pool)
     bc = await svc.bao_cao(identity=ql, loai="thuoc")
     k = _khach(bc, q.visit_id)

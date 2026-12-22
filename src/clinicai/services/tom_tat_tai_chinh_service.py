@@ -7,7 +7,11 @@ nợ của kỳ là dòng sổ ghi trong kỳ, mở lại kỳ cũ không đổi
 Công thức khách đưa (recap 13/10/2026), đúng theo từng số:
 
     Thực thu        = Tổng thu về − Trả lại − Nợ − Giảm giá + Nợ thu được
-    Doanh thu thuần = Tổng thu về − Giảm giá − Trả lại
+
+"Doanh thu thuần" KHÔNG còn suy từ tiền (tài chính chặng 4): đọc SỔ DOANH THU —
+dịch vụ ghi lúc làm xong, thuốc / vật tư lúc thu; giảm giá, trả lại, hoàn tác là
+dòng giảm ở ngày xảy ra. Một số cho cả khối Dòng tiền, khối tóm tắt và tổng cột
+"Doanh thu thuần" của bảng Hàng hoá (``bao_cao_hang_hoa``).
 
   Mỗi khoản tính vào NGÀY NÓ XẢY RA (thu: giờ thu; huỷ: giờ huỷ; hoàn: giờ hoàn
   xong) — cùng luật màn Danh sách hoá đơn, nên hai màn ra cùng một số.
@@ -38,6 +42,13 @@ from typing import Any
 
 def _o(tong: int = 0, tm: int = 0, ck: int = 0) -> dict[str, int]:
     return {"tong": int(tong), "tien_mat": int(tm), "chuyen_khoan": int(ck)}
+
+
+def doanh_thu_thuan_bao_cao(bao_cao: Mapping[str, Any]) -> int:
+    """Doanh thu thuần của tập báo cáo = Σ cột thuần của bảng Hàng hoá (sổ doanh
+    thu, đã lọc khoảng, ca, cơ sở, loại). Thuần."""
+    hang_hoa = bao_cao.get("hang_hoa") or {}
+    return sum(int(v["tong"]["doanh_thu_thuan"]) for v in hang_hoa.values())
 
 
 def dong_tien(bao_cao: Mapping[str, Any]) -> dict[str, Any]:
@@ -92,7 +103,7 @@ def dong_tien(bao_cao: Mapping[str, Any]) -> dict[str, Any]:
         "giam_gia": giam_gia,
         "no_thu_duoc": no_thu,
         "thuc_thu": thuc_thu,
-        "doanh_thu_thuan": dong_tien_vao - giam_gia - tra_lai["tong"],
+        "doanh_thu_thuan": doanh_thu_thuan_bao_cao(bao_cao),
         # Đẳng thức của khách — luôn đúng theo cách dựng; để màn / test thấy.
         "khop": dong_tien_vao - tra_lai["tong"] - no - giam_gia + no_thu["tong"]
         == thuc_thu["tong"],
@@ -109,7 +120,6 @@ def tom_tat_tai_chinh(bao_cao: Mapping[str, Any]) -> dict[str, Any]:
     tong = bao_cao.get("tong") or {}
     hang_hoa = bao_cao.get("hang_hoa") or {}
     doanh_thu = sum(int(v["tong"]["doanh_thu"]) for v in hang_hoa.values())
-    doanh_thu_thuan = sum(int(v["tong"]["doanh_thu_thuan"]) for v in hang_hoa.values())
     hoan = {r["ma"]: int(r.get("hoan") or 0) for r in bao_cao.get("theo_hinh_thuc", ())}
     return {
         "so_phieu_thu": int(tong.get("so_phieu_thu") or 0),
@@ -117,16 +127,19 @@ def tom_tat_tai_chinh(bao_cao: Mapping[str, Any]) -> dict[str, Any]:
         "hoan_tien_mat": hoan.get("CASH", 0),
         "hoan_chuyen_khoan": hoan.get("TRANSFER", 0) + hoan.get("QR", 0),
         "giam_gia": int((bao_cao.get("giam_gia") or {}).get("giam") or 0),
-        "doanh_thu_thuan": doanh_thu_thuan,
+        "doanh_thu_thuan": doanh_thu_thuan_bao_cao(bao_cao),
         "thuc_thu": int(tong.get("thuc_thu") or 0),
         "chua_co_du_lieu": [],
         "dong_tien": dong_tien(bao_cao),
+        # H6: khách còn nợ đầu / cuối kỳ (sổ nghĩa vụ); None khi lọc quầy thuốc.
+        "khach_no_ky": bao_cao.get("khach_no_ky"),
         "pham_vi": {
             "so_phieu_thu": "Phiếu có ngày thu trong khoảng, gồm phiếu đã huỷ.",
             "doanh_thu": "Dòng hàng của phiếu còn hiệu lực, theo ngày thu.",
             "hoan": "Khoản đã hoàn, theo ngày lập khoản hoàn trong khoảng.",
             "doanh_thu_thuan": (
-                "Doanh thu trừ giá trị dòng hàng đã hoàn trong tập báo cáo."
+                "Sổ doanh thu: dịch vụ lúc làm xong, thuốc / vật tư lúc thu; trừ"
+                " giảm giá, trả lại, hoàn tác — theo ngày xảy ra."
             ),
             "thuc_thu": "Tiền thu trừ phiếu huỷ và khoản đã hoàn trong tập báo cáo.",
         },

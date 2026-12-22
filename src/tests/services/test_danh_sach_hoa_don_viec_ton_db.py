@@ -30,8 +30,12 @@ def _cua_luot(data: dict[str, Any], visit_id: str) -> list[dict[str, Any]]:
 
 #: "Đã làm" phải có phòng (CHECK service_order_room_when_assigned) — lấy một
 #: phòng có sẵn của phòng khám.
+#: Làm xong như đường thật: chỉ định chỉ được xếp phòng / làm khi khách đã CHỌN
+#: (``service_routing_service._DA_TRA_CHUA_LAM``); cột mới ``execution_status`` là
+#: nguồn (sổ doanh thu / nghĩa vụ đọc nó — tài chính chặng 4), ``exec_status`` theo.
 _DA_LAM = (
-    "UPDATE service_order SET exec_status='performed', room_id=(SELECT id FROM"
+    "UPDATE service_order SET selection_status='SELECTED',"
+    " execution_status='COMPLETED', exec_status='performed', room_id=(SELECT id FROM"
     " clinic_room WHERE clinic_id=service_order.clinic_id ORDER BY id LIMIT 1)"
     " WHERE id=$1::uuid"
 )

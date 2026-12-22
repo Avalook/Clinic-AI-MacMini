@@ -71,6 +71,16 @@ class DaHoanTien(PayloadSuKien):
     so_tien: int
 
 
+class ChuyenKhoanCho(PayloadSuKien):
+    """`payment.transfer_pending` — lần thu chuyển khoản đang chờ xác minh
+    (`tai_chinh/ghi/su_kien_ck_cho.py`). ``kind``: dich_vu / thuoc / vat_tu."""
+
+    visit_id: str
+    payment_cycle_id: str
+    kind: str
+    so_tien: int
+
+
 class XoaNo(PayloadSuKien):
     """`debt.written_off` / `debt.write_off_undone` — quản lý xoá nợ của một lượt
     và lệnh bù khôi phục (M14). ``so_tien``: nợ của lượt lúc bấm xoá."""
@@ -122,6 +132,17 @@ SU_KIEN_TAI_CHINH: tuple[SuKien, ...] = (
     _tra_thuoc("medicine.customer_return_undone", "Hoàn tác phiếu khách trả thuốc"),
     _hoan("payment.refund_requested", "Lập phiếu hoàn, chờ chi"),
     _hoan("payment.refund_closed", "Phiếu hoàn chờ đã đóng, không chi"),
+    # Sổ nợ nghe (khách về rồi mới trả CK); hai sổ mới tự nghe theo luật "như SO_NO".
+    SuKien(
+        ten="payment.transfer_pending",
+        version=1,
+        aggregate_type="payment_cycle",
+        source_module="payment",
+        payload=ChuyenKhoanCho,
+        nhan="Thu chuyển khoản, chờ xác minh",
+        consumers=["so_no"],
+        is_public=False,
+    ),
     _xoa_no("debt.written_off", "Quản lý xoá nợ"),
     _xoa_no("debt.write_off_undone", "Khôi phục nợ đã xoá"),
 )

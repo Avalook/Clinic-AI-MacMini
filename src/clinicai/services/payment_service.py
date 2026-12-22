@@ -96,6 +96,7 @@ from clinicai.services.service_selection_service import (
     validate_input,
 )
 from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
+from clinicai.services.tai_chinh.ghi.su_kien_ck_cho import phat_neu_ck_cho
 from clinicai.services.tai_chinh.vi import tra_bang_vi
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu
 from clinicai.services.thuoc.het_hang import khoa_lo_cua_luot
@@ -208,11 +209,10 @@ def allowed_kinds(role: ClinicRole) -> frozenset[str]:
     return frozenset()
 
 
-#: AI HUỶ ĐƯỢC PHIẾU NGƯỜI KHÁC THU (mở full lego, Tuyền 30/09/2026: "lúc nào,
-#: ai thu cũng được"). Trước đây (15/09) chỉ chính người thu hoặc vai Quản lý —
-#: nay ai có quyền thu loại tiền ấy (`_assert_kind_allowed`) huỷ được. Vết không
-#: mất: lý do bắt buộc, dòng phiếu giữ nguyên (VOIDED + void_reason + người huỷ),
-#: sự kiện `payment.voided`. Đặt False là về luật 15/09 (người thu hoặc Quản lý).
+#: AI HUỶ ĐƯỢC PHIẾU NGƯỜI KHÁC THU: ai có quyền thu loại tiền ấy
+#: (`_assert_kind_allowed`). Vết không mất: lý do bắt buộc, dòng phiếu giữ nguyên
+#: (VOIDED + void_reason + người huỷ), sự kiện `payment.voided`. False = chỉ người
+#: thu hoặc Quản lý.
 HUY_PHIEU_NGUOI_KHAC = True
 
 
@@ -414,8 +414,7 @@ class PaymentService:
         kiem_quay(quay, kind)
         if kind == "dich_vu":
             # Tiền DỊCH VỤ hỏi QUYỀN `payment.service.collect` trong chính giao
-            # dịch thu (CORE-B3, 23/09/2026) — xem `_thu_dich_vu`. Tiền thuốc
-            # hỏi `payment.medicine.collect` (24/09/2026).
+            # dịch thu (`_thu_dich_vu`); tiền thuốc hỏi `payment.medicine.collect`.
             if kind not in PAYMENT_KINDS:
                 raise SafetyGateError(f"Loại thanh toán không hợp lệ: {kind!r}")
         else:
@@ -1487,10 +1486,9 @@ class PaymentService:
                         "Phiếu này còn khoản hoàn chuyển khoản đang chờ — xác nhận "
                         "hoặc huỷ khoản hoàn đó trước khi hoàn tác."
                     )
-                # Phiếu DỊCH VỤ huỷ không còn giữ phủ (thu lại được — 24/09/2026),
-                # nên phiếu đã có khoản hoàn (đang chờ hoặc đã xong) không được
-                # huỷ: huỷ thêm nữa là trả tiền khách hai lần. Tiền thuốc giữ
-                # luật CP5 R7 riêng (đã hoàn vẫn huỷ được).
+                # Phiếu DỊCH VỤ huỷ không còn giữ phủ (thu lại được), nên phiếu đã
+                # có khoản hoàn (chờ hoặc xong) không được huỷ: huỷ thêm là trả
+                # tiền khách hai lần. Thuốc giữ luật CP5 R7 (đã hoàn vẫn huỷ được).
                 if kind == "dich_vu" and await conn.fetchval(
                     "SELECT EXISTS (SELECT 1 FROM payment_refund"
                     " WHERE clinic_id = $1::uuid AND payment_cycle_id = $2::uuid"
@@ -2232,8 +2230,7 @@ async def _ghi_da_thu(
             clinic_id=identity.clinic_id,
         )
     # Sự kiện CHUẨN khi tiền thật sự đã nhận (CHECKPOINT §6): tiền mặt thu
-    # xong, hoặc chuyển khoản/QR xác minh xong. Trước 22/09/2026 tên là
-    # "payment.recorded" — lịch sử cũ giữ nguyên, không viết lại.
+    # xong, hoặc chuyển khoản xác minh xong (CK chờ: `payment.transfer_pending`).
     if kind == "thuoc":
         # Sổ sự kiện mới (dòng thời gian). Tiền dịch vụ phát riêng sau khi ảnh
         # chụp hoá đơn đã ghi (`_phat_da_thu_dich_vu`).
@@ -2499,4 +2496,7 @@ async def _log_payment_event(
         ),
         f"api:{event_type.replace('.', '-')}",
         identity.clinic_id,
+    )
+    await phat_neu_ck_cho(
+        conn, event_type, payment_cycle_id, visit_id, kind, amount, identity
     )

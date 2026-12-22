@@ -35,6 +35,7 @@ from clinicai.services.so_no_service import (
 )
 from clinicai.services.tai_chinh.so_nghia_vu import ghi_chenh_nghia_vu
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
+from tests.no_khach_luot import no_khach_luot
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
@@ -172,12 +173,14 @@ async def test_r13_bam_xong_muon_sau_khi_ve_thanh_no(pool: asyncpg.Pool) -> None
 
 async def test_da_thu_chua_lam_ve_la_no_khach_hoan_xong_het(pool: asyncpg.Pool) -> None:  # noqa: F811
     """Khách D: đã thu, về chưa làm → phòng khám nợ khách. Không làm (vẫn nợ,
-    cùng số — không ghi) → hoàn tiền thừa → hết."""
+    cùng số) → hoàn tiền thừa → hết. Chặng 4: con số đọc ở sổ nghĩa vụ, sổ nợ
+    không ghi chiều PHAI_TRA nữa."""
     ca = await _dung(pool)
     v, o = await _luot(pool, ca)
     await _thu(pool, ca, v)
     await _ve(pool, ca, v)
-    assert await _so(pool, v) == [("PHAI_TRA", 300_000, 300_000, "KHI_VE")]
+    assert await _so(pool, v) == []
+    assert await no_khach_luot(pool, v) == 300_000
     d = await _don(pool, o)
     await ServiceExecutionService(pool).khong_lam(
         order_id=o,
@@ -187,9 +190,10 @@ async def test_da_thu_chua_lam_ve_la_no_khach_hoan_xong_het(pool: asyncpg.Pool) 
         identity=ca.dd,
         idempotency_key=_khoa(),
     )
-    assert len(await _so(pool, v)) == 1
+    assert await no_khach_luot(pool, v) == 300_000
     await HoanTienService(pool).hoan_tien_thua(identity=ca.thu_ngan, visit_id=v)
-    assert (await _so(pool, v))[-1] == ("PHAI_TRA", -300_000, 0, "HOAN_TIEN")
+    assert await no_khach_luot(pool, v) == 0
+    assert await _so(pool, v) == []
 
 
 async def test_hoan_tien_thua_chi_dinh_mang_sang_thu_o_lan_thu_luot_khac_so_cu_ve_0(
@@ -212,7 +216,7 @@ async def test_hoan_tien_thua_chi_dinh_mang_sang_thu_o_lan_thu_luot_khac_so_cu_v
         identity=ca.dd,
         idempotency_key=_khoa(),
     )
-    assert (await _so(pool, va))[-1][:3] == ("PHAI_TRA", 300_000, 300_000)
+    assert await no_khach_luot(pool, va) == 300_000
     # Chỉ định mang sang: lần thu và dòng hoá đơn thuộc lượt B, chỉ định ở lượt A.
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SET LOCAL session_replication_role = replica")
@@ -224,13 +228,16 @@ async def test_hoan_tien_thua_chi_dinh_mang_sang_thu_o_lan_thu_luot_khac_so_cu_v
                 vb,
             )
     await HoanTienService(pool).hoan_tien_thua(identity=ca.thu_ngan, visit_id=va)
-    so_a = await _so(pool, va)
-    assert so_a[-1] == ("PHAI_TRA", -300_000, 0, "HOAN_TIEN"), so_a
+    async with pool.acquire() as conn, conn.transaction():
+        # Sửa DB thẳng ở trên không phát sự kiện → đối chiếu lại như lượt định kỳ.
+        luc = await conn.fetchval("SELECT now()")
+        await ghi_chenh_nghia_vu(conn, clinic_id=CLINIC, visit_ids=[va], luc=luc)
+    assert await no_khach_luot(pool, va) == 0
 
 
 async def test_tien_thua_khong_hoan_van_la_no_khach(pool: asyncpg.Pool) -> None:  # noqa: F811
-    """Khách về không lấy tiền thừa (3d: không còn bấm "giữ lại") — sổ nợ cũ
-    vẫn ghi phòng khám nợ khách cho tới chặng 4 tắt PHAI_TRA."""
+    """Khách về không lấy tiền thừa (3d: không còn bấm "giữ lại") — tiền nằm
+    trong ví khách ở sổ nghĩa vụ; sổ nợ cũ không ghi PHAI_TRA (chặng 4)."""
     ca = await _dung(pool)
     v, o = await _luot(pool, ca)
     await _thu(pool, ca, v)
@@ -238,7 +245,8 @@ async def test_tien_thua_khong_hoan_van_la_no_khach(pool: asyncpg.Pool) -> None:
         order_id=o, identity=ca.bac_si, xac_nhan=True, ly_do="Khách đổi ý"
     )
     await _ve(pool, ca, v)
-    assert await _so(pool, v) == [("PHAI_TRA", 300_000, 300_000, "KHI_VE")]
+    assert await _so(pool, v) == []
+    assert await no_khach_luot(pool, v) == 300_000
 
 
 async def test_so_chi_them_va_so_du_phai_khop(pool: asyncpg.Pool) -> None:  # noqa: F811
@@ -341,7 +349,8 @@ async def test_dau_ky_cho_luot_cu_roi_doi_chieu_bat_thay_doi_khong_su_kien(
 
 async def test_bam_lon_xon_so_luon_khop_so_tinh_lai(pool: asyncpg.Pool) -> None:  # noqa: F811
     """Bấm ngẫu nhiên như người thật (cùng bộ thao tác với bộ giả lập): sau mỗi
-    bước, số dư cuối trong sổ = số dư tính lại từ đầu, ở cả hai chiều."""
+    bước, số dư cuối trong sổ = số dư tính lại từ đầu (chiều khách nợ — chiều
+    phải trả ngừng ghi từ chặng 4, sổ nghĩa vụ có bài bấm ngẫu nhiên riêng)."""
     ca = await _dung(pool)
     lech: list[str] = []
     for hat in range(40):
@@ -360,33 +369,17 @@ async def test_bam_lon_xon_so_luon_khop_so_tinh_lai(pool: asyncpg.Pool) -> None:
                 sd, _pid = await so_du_hien_tai(
                     conn, CLINIC, v, await conn.fetchval("SELECT now()")
                 )
-                for chieu in ("PHAI_THU", "PHAI_TRA"):
-                    so = int(
-                        await conn.fetchval(
-                            "SELECT so_du FROM so_no WHERE visit_id = $1::uuid"
-                            " AND chieu = $2 ORDER BY seq DESC LIMIT 1",
-                            v,
-                            chieu,
-                        )
-                        or 0
+                so = int(
+                    await conn.fetchval(
+                        "SELECT so_du FROM so_no WHERE visit_id = $1::uuid"
+                        " AND chieu = 'PHAI_THU' ORDER BY seq DESC LIMIT 1",
+                        v,
                     )
-                    if so == sd.cua(chieu):
-                        continue
-                    # Lỗ đã biết — test_ck_cho_sau_khi_ve_so_no_dung_yen.
-                    if chieu == "PHAI_THU" and await conn.fetchval(_CK_SAU_VE, v):
-                        continue
+                    or 0
+                )
+                if so != sd.phai_thu:
                     lech.append(
-                        f"hạt {hat}: {' → '.join(da_lam)} ⇒ {chieu} sổ {so:,}"
-                        f" ≠ tính lại {sd.cua(chieu):,}"
+                        f"hạt {hat}: {' → '.join(da_lam)} ⇒ sổ {so:,}"
+                        f" ≠ tính lại {sd.phai_thu:,}"
                     )
     assert lech == []
-
-
-#: Lượt đã về rồi mới có lần thu CHUYỂN KHOẢN đang chờ xác minh — lỗ đã biết,
-#: ghim ở ``test_so_no_ck_cho_sau_ve_db.py``.
-_CK_SAU_VE = """
-SELECT EXISTS (
-    SELECT 1 FROM payment_cycle c JOIN visit v ON v.visit_id = c.visit_id
-     WHERE c.visit_id = $1::uuid AND c.status = 'PENDING_VERIFICATION'
-       AND v.closed_at IS NOT NULL AND c.created_at > v.closed_at)
-"""

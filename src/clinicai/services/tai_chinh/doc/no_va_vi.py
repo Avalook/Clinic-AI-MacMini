@@ -15,6 +15,7 @@ from clinicai.api.identity import StaffIdentity
 from clinicai.core.tran import canh_bao_neu_day
 from clinicai.permissions.can import doi_quyen
 from clinicai.services.cong_no_service import tien_vn
+from clinicai.services.tai_chinh.doc.nghia_vu import sql_luot_da_ve
 from clinicai.services.tai_chinh.ghi.xu_ly_no import QUYEN_XU_LY, so_ngay_nhac
 
 NHOM_TUOI = ("0–7 ngày", "8–30 ngày", "31–60 ngày", "Trên 60 ngày")
@@ -28,7 +29,8 @@ def nhom_tuoi(ngay: int) -> str:
     return NHOM_TUOI[-1]
 
 
-_NO_SQL = """
+_NO_SQL = (
+    """
 WITH cuoi AS (
     SELECT DISTINCT ON (clinic_patient_id, phan)
            clinic_patient_id, phan, visit_id, so_du_khach_no
@@ -54,8 +56,13 @@ SELECT n.clinic_patient_id::text AS khach, n.phan, n.visit_id::text AS visit_id,
                  AND z.clinic_patient_id = n.clinic_patient_id
                  AND z.phan = n.phan AND z.so_du_khach_no = 0), 0)) b
  WHERE n.so_du_khach_no > 0
+   -- Nợ theo lượt chỉ là NỢ khi lượt đã về (cùng luật "Khách còn nợ", 22/12).
+   AND (n.phan NOT LIKE 'luot:%' OR (v.visit_id IS NOT NULL AND """
+    + sql_luot_da_ve("v")
+    + """))
  ORDER BY tuoi_ngay DESC, so_tien DESC
 """
+)
 
 _XOA_SQL = """
 SELECT x.id::text AS id, x.visit_id::text AS visit_id, x.so_tien, x.ly_do, x.luc,

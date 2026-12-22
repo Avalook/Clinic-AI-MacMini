@@ -17,11 +17,13 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
+from clinicai.events.catalogue import SO_NGHIA_VU
 from clinicai.services.checkout_service import CheckoutService
 from clinicai.services.hoan_tac_service import HoanTacService, tien_thua_cua_luot
 from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.so_sua_chi_dinh_service import SoSuaChiDinhService
 from clinicai.services.tien_thua_service import bao_cao_tien_thua
+from tests.chay_nguoi_dua_tin import chay_ben_nhan
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_thu_dich_vu_nhieu_lan_db import _cd, _hd, _thu
 from tests.services.test_tien_thuoc_cp1_db import Quay, tao_quay
@@ -110,6 +112,34 @@ async def test_e2b_hoan_tien_thua_dung_so_theo_lego_va_bao_cao(q: Quay) -> None:
     lai = await hts.hoan_tien_thua(identity=q.thu_ngan, visit_id=q.visit_id)
     assert lai["already"] is True and lai["amount"] == 0
     assert await _bat_bien(q) == []
+
+
+async def test_bao_cao_tien_thua_doc_vi_o_so_nghia_vu(q: Quay) -> None:
+    """Chặng 4: "giữ lại / còn treo" thay bằng "còn trong ví" đọc sổ nghĩa vụ —
+    cùng con số quầy và màn Nợ và ví thấy. DB test chung → so chênh lệch."""
+    hom_nay = datetime.now(UTC).astimezone().date()
+
+    async def _bc() -> dict[str, int]:
+        await chay_ben_nhan(q.pool, SO_NGHIA_VU)
+        async with q.pool.acquire() as conn:
+            return await bao_cao_tien_thua(
+                conn, CLINIC, hom_nay - timedelta(days=1), hom_nay + timedelta(days=1)
+            )
+
+    truoc = await _bc()
+    await _da_thu_roi_bo(q, 250_000)
+    co = await _bc()
+    assert co["trong_vi"] - truoc["trong_vi"] == 250_000
+    assert co["so_luot_trong_vi"] - truoc["so_luot_trong_vi"] == 1
+    await HoanTienService(q.pool).hoan_tien_thua(
+        identity=q.thu_ngan, visit_id=q.visit_id
+    )
+    sau = await _bc()
+    assert (sau["trong_vi"], sau["so_luot_trong_vi"]) == (
+        truoc["trong_vi"],
+        truoc["so_luot_trong_vi"],
+    )
+    assert sau["da_hoan"] - co["da_hoan"] == 250_000
 
 
 async def test_e5_hoan_tac_bo_sau_khi_da_hoan_tien_la_no_moi(q: Quay) -> None:

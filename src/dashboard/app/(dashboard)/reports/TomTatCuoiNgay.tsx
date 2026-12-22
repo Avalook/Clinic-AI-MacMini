@@ -31,6 +31,8 @@ export interface TaiChinh {
  thuc_thu: number; hoan_tien_mat: number; hoan_chuyen_khoan: number;
  giam_gia: number | null;
  dong_tien?: DongTien;
+ /** H6 — khách còn nợ đầu / cuối kỳ (sổ nghĩa vụ); null khi xem quầy thuốc. */
+ khach_no_ky?: { dau: number; cuoi: number } | null;
 }
 
 /** Bộ lọc đang xem — để link sang danh sách hoá đơn giữ đúng ngày / ca / cơ sở. */
@@ -178,7 +180,11 @@ export default function TomTatCuoiNgay({ data, dangTai, dayDu = false, loc }: {
           giaiThich="Nợ của ngày trước, khách trả trong ngày đang xem" />
         <MucDongTien nhan="Thực thu" tong={dt?.thuc_thu.tong} tmCk={dt?.thuc_thu} href={linkHoaDon(loc)} tien={tien} noiBat />
         <MucDongTien nhan="Doanh thu thuần" tong={dt?.doanh_thu_thuan} tien={tien}
-          giaiThich="Giá trị đã bán sau giảm giá và trả lại, kể cả phần khách còn nợ" />
+          giaiThich="Dịch vụ tính lúc làm xong, thuốc tính lúc thu; đã trừ giảm giá và trả lại, kể cả phần khách còn nợ" />
+        {data?.tai_chinh?.khach_no_ky ? (
+          <MucDongTien nhan="Khách còn nợ cuối ngày" tong={data.tai_chinh.khach_no_ky.cuoi} href={linkViecTon(loc, "no_khach")} tien={tien}
+            giaiThich={`Khách đã về còn nợ, tính tới cuối ngày đang xem (đầu ngày ${tien(data.tai_chinh.khach_no_ky.dau)})`} />
+        ) : null}
         {dt?.phieu_huy ? (
           <MucDongTien nhan="Phiếu huỷ" tong={dt.phieu_huy.tong}
             giaTri={`${dt.phieu_huy.so_phieu.toLocaleString("vi-VN")} phiếu · ${tien(dt.phieu_huy.tong)}`}

@@ -40,9 +40,10 @@ def khai_module_so_doanh_thu() -> Module:
             "visit.checked_out",
             "visit.left_early",
             "visit.reopened",
-            # Tiền: thu, huỷ, hoàn; thuốc giao / đính chính / khách trả
+            # Tiền: thu (cả CK chờ xác minh), huỷ, hoàn; thuốc giao / đính chính / trả
             "payment.service_collected",
             "payment.medicine_collected",
+            "payment.transfer_pending",
             "payment.collection_undone",
             "payment.refunded",
             "medicine.dispensed",

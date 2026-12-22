@@ -16,6 +16,7 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.exceptions import SafetyGateError
 from clinicai.events.catalogue import SO_NGHIA_VU
+from clinicai.services.cong_no_service import CongNoService
 from clinicai.services.tai_chinh.doc.no_va_vi import no_va_vi
 from clinicai.services.tai_chinh.ghi.xu_ly_no import (
     dat_so_ngay_nhac,
@@ -28,7 +29,7 @@ from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     pool,
 )
 from tests.services.test_luot_kham_service_db import _nguoi
-from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _thu
+from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _thu, _ve
 from tests.services.test_tai_chinh_kb_dich_vu_db import (  # noqa: F401
     _ca,
     _lam_truoc_thu_sau,
@@ -149,6 +150,12 @@ async def test_hai_nguoi_cung_xoa_mot_luot_mot_nguoi_thang(
 async def test_man_no_va_vi_va_so_ngay_nhac(pool: asyncpg.Pool) -> None:  # noqa: F811
     ca, v, _ = await _no_500(pool)
     ql = await _quan_ly(pool, ca)
+    await chay_ben_nhan(pool, SO_NGHIA_VU)
+    # Khách còn trong phòng khám: chưa là NỢ (cùng luật "Khách còn nợ", 22/12).
+    man = await no_va_vi(pool, ql)
+    assert not [d for d in man["no"] if d["visit_id"] == v]
+    await CongNoService(pool).ghi(identity=ca.le_tan, visit_id=v, ly_do="Quên ví")
+    await _ve(pool, ca, v)
     await chay_ben_nhan(pool, SO_NGHIA_VU)
     man = await no_va_vi(pool, ql)
     (dong,) = [d for d in man["no"] if d["visit_id"] == v]

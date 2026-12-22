@@ -73,7 +73,8 @@ async def test_ghi_no_co_nut_thu_no_ve_dung_quay_va_khach(pool: asyncpg.Pool) ->
     await _lam_xong(pool, ca, o)
     await CongNoService(pool).ghi(identity=ca.le_tan, visit_id=v, ly_do="Quên ví")
     await _ve(pool, ca, v)
-    await chay_ben_nhan(pool, CONG_NO, SO_NO)
+    # Khách nợ đọc sổ nghĩa vụ (tài chính chặng 4).
+    await chay_ben_nhan(pool, CONG_NO, SO_NO, SO_NGHIA_VU)
     t = (await _ton(pool, v))["GHI_NO"]
     assert t["kind"] == "dich_vu"
     assert _dich(t) == {

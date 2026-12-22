@@ -12,8 +12,8 @@ Nay:
   * **Check-out** (`tien_thua_khi_ve`): hộp check-out báo tiền thừa đã vào ví
     khách và cho hoàn ngay nếu khách muốn — KHÔNG chặn check-out (Tuyền chốt
     21/12, tài chính 3d: tiền thừa tự nằm trong ví, quản lý hoàn sau ở màn Nợ
-    và ví). "Giữ lại" (bảng `tien_thua_giu_lai`) đã bỏ: bảng chỉ còn là lịch sử
-    cho báo cáo cũ đọc (`giu_lai_dang_co`), Postgres cấm ghi thêm.
+    và ví). "Giữ lại" (bảng `tien_thua_giu_lai`) đã bỏ: bảng chỉ còn lịch sử,
+    Postgres cấm ghi; báo cáo đọc ví ở sổ nghĩa vụ (chặng 4).
 
 Luật ở đây; TSX chỉ vẽ hộp và gửi lệnh.
 """
@@ -26,6 +26,8 @@ from typing import Any
 from uuid import UUID
 
 import asyncpg
+
+from clinicai.services.tai_chinh.doc.nghia_vu import vi_theo_luot
 
 #: Dòng hoá đơn ĐÃ THU còn tiền thừa — theo lượt của CHỈ ĐỊNH (mang sang vẫn
 #: là của lượt đang giữ chỉ định) hoặc theo lượt của dòng tiền khám.
@@ -165,36 +167,6 @@ async def dong_tien_thua(
     return dict(out)
 
 
-async def giu_lai_dang_co(
-    conn: asyncpg.Connection, clinic_id: str, visit_ids: list[str]
-) -> dict[str, dict[str, Any]]:
-    """Lần "giữ lại tiền thừa" còn hiệu lực của các lượt."""
-    if not visit_ids:
-        return {}
-    rows = await conn.fetch(
-        """
-        SELECT g.id::text, g.visit_id::text, g.so_tien, g.ly_do, g.luc,
-               s.full_name AS boi
-          FROM public.tien_thua_giu_lai g
-          LEFT JOIN public.staff s ON s.id = g.boi
-         WHERE g.clinic_id = $1::uuid AND g.visit_id::text = ANY($2::text[])
-           AND g.huy_luc IS NULL
-        """,
-        clinic_id,
-        [str(v) for v in visit_ids],
-    )
-    return {
-        r["visit_id"]: {
-            "id": r["id"],
-            "so_tien": int(r["so_tien"]),
-            "ly_do": r["ly_do"],
-            "boi": r["boi"],
-            "luc": r["luc"].isoformat() if r["luc"] else None,
-        }
-        for r in rows
-    }
-
-
 def tom_tat_khi_ve(dong: list[dict[str, Any]]) -> dict[str, Any]:
     """Hộp tiền thừa lúc check-out (chỉ báo, không chặn). Hàm thuần."""
     tong = sum(int(d["so_tien"]) for d in dong)
@@ -265,8 +237,8 @@ async def bao_cao_tien_thua(
     den: Any,
     co_so: str | None = None,
 ) -> dict[str, int]:
-    """Tiền thừa của các lượt trong khoảng ngày (giờ VN) cho báo cáo cuối ngày
-    (06/10/2026, E2c): đã hoàn · giữ lại · còn treo (chưa hoàn, chưa giữ lại)."""
+    """Tiền thừa của các lượt trong khoảng ngày (giờ VN) cho báo cáo cuối ngày:
+    đã hoàn · còn trong ví khách (sổ nghĩa vụ — không còn "giữ lại", 3d)."""
     vids = [
         str(v)
         for v in await conn.fetchval(
@@ -284,30 +256,19 @@ async def bao_cao_tien_thua(
         )
     ]
     if not vids:
-        return {"da_hoan": 0, "giu_lai": 0, "con_treo": 0, "so_luot_con_treo": 0}
-    dong = await dong_tien_thua(conn, clinic_id, vids)
-    giu = await giu_lai_dang_co(conn, clinic_id, vids)
-    giu_lai = con_treo = so_luot = 0
-    for vid, ds in dong.items():
-        tong = sum(int(d["so_tien"]) for d in ds)
-        g = int(giu[vid]["so_tien"]) if vid in giu else 0
-        giu_lai += min(g, tong)
-        if tong > g:
-            con_treo += tong - g
-            so_luot += 1
+        return {"da_hoan": 0, "trong_vi": 0, "so_luot_trong_vi": 0}
+    vi = await vi_theo_luot(conn, clinic_id, vids)
     da_hoan = int(await conn.fetchval(_HOAN_TIEN_THUA_SQL, clinic_id, vids) or 0)
     return {
         "da_hoan": da_hoan,
-        "giu_lai": giu_lai,
-        "con_treo": con_treo,
-        "so_luot_con_treo": so_luot,
+        "trong_vi": sum(vi.values()),
+        "so_luot_trong_vi": len(vi),
     }
 
 
 __all__ = [
     "bao_cao_tien_thua",
     "dong_tien_thua",
-    "giu_lai_dang_co",
     "tien_thua_khi_ve",
     "tom_tat_khi_ve",
 ]

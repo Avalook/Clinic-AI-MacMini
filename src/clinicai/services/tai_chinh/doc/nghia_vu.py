@@ -117,6 +117,145 @@ _VI_LUOT_MO_DOC_SQL = (
 )
 
 
+async def vi_theo_luot(
+    conn: asyncpg.Connection, clinic_id: str, visit_ids: list[str]
+) -> dict[str, int]:
+    """Tiền thừa còn trong ví của từng lượt đã cho (> 0 mới có mặt) — cùng luật
+    ``VI_LUOT_MO_SQL``, cho báo cáo theo khoảng ngày."""
+    if not visit_ids:
+        return {}
+    rows = await conn.fetch(
+        "SELECT w.visit_id::text AS v, sum(w.so_tien) AS so_tien FROM ("
+        + VI_LUOT_MO_SQL
+        + ") w WHERE w.visit_id::text = ANY($2::text[]) GROUP BY w.visit_id",
+        clinic_id,
+        [str(v) for v in visit_ids],
+    )
+    return {str(r["v"]): int(r["so_tien"]) for r in rows}
+
+
+#: Lượt ĐÃ VỀ còn KHÁCH NỢ (chặng 4 — thay số dư PHAI_THU của sổ nợ cũ). Tuyền
+#: chốt 22/12: chỉ lượt đã về (khách đang ở quầy chưa là nợ — "đã về" cùng luật sổ
+#: nợ cũ: đã check-out, hoặc lượt của ngày trước chưa đóng); CK chờ xác minh là
+#: ĐÃ TRẢ (có dòng "chờ xác minh" riêng). Thuốc / vật tư ghi doanh thu lúc thu (T1,
+#: M3) nên khách nợ chỉ là dịch vụ / khám — quầy dịch vụ thu.
+def sql_luot_da_ve(v: str, moc: str = "now()") -> str:
+    """Lượt ``v`` (bí danh bảng visit) ĐÃ VỀ tại ``moc``: đã đóng, hoặc mở từ hôm
+    trước. Khoản khách nợ chỉ thành NỢ khi lượt đã về (Tuyền chốt 22/12) — mọi màn
+    nợ dùng chung."""
+    return (
+        f"({v}.closed_at <= {moc}"
+        f" OR ({v}.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
+        f" < ({moc} AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)"
+    )
+
+
+_NO_LUOT_SQL = (
+    """
+SELECT c.visit_id::text AS visit_id, c.clinic_patient_id::text AS patient_id,
+       c.so_du_khach_no AS so_tien, c.loai, c.luc,
+       p.full_name AS ten, p.patient_code AS ma_bn, s.full_name AS nguoi,
+       v.created_at AS luot_tao_luc, v.closed_at AS luot_dong_luc,
+       k.id::text AS cong_no_id, k.ly_do AS ly_do_ghi_no
+  FROM (SELECT DISTINCT ON (phan) visit_id, clinic_patient_id, so_du_khach_no,
+               loai, luc, boi
+          FROM public.so_nghia_vu
+         WHERE clinic_id = $1::uuid AND phan LIKE 'luot:%'
+         ORDER BY phan, seq DESC) c
+  JOIN public.visit v ON v.clinic_id = $1::uuid AND v.visit_id = c.visit_id
+  JOIN public.patient p ON p.clinic_patient_id = c.clinic_patient_id
+  LEFT JOIN public.staff s ON s.id = c.boi
+  LEFT JOIN LATERAL (
+       SELECT id, ly_do FROM public.cong_no
+        WHERE clinic_id = $1::uuid AND visit_id = c.visit_id
+        ORDER BY ghi_luc DESC LIMIT 1) k ON true
+ WHERE c.so_du_khach_no > 0
+   AND """
+    + sql_luot_da_ve("v")
+    + """
+   AND ($2::uuid IS NULL
+        OR public.co_so_cua_luot($1::uuid, c.visit_id) = $2::uuid)
+   -- Không chọn cơ sở → không đếm lượt của cơ sở NGỪNG (như sổ nợ cũ).
+   AND ($2::uuid IS NOT NULL OR NOT """
+    + sql_cua_co_so_ngung("$1", "public.co_so_cua_luot($1::uuid, c.visit_id)")
+    + """)
+ ORDER BY c.luc DESC
+"""
+)
+
+#: Vì sao lượt đang nợ khi lễ tân không ghi lý do — theo loại dòng sổ cuối.
+NHAN_NO = {
+    "DAU_KY": "Nợ từ trước khi bật sổ",
+    "LAM_XONG": "Đã làm, chưa thu",
+    "HUY_PHIEU": "Huỷ phiếu sau khi khách về",
+    "HOAN": "Hoàn tiền",
+    "KHOI_PHUC_NO": "Khôi phục nợ đã xoá",
+    "DOI_CHIEU": "Máy đối chiếu phát hiện",
+}
+
+
+async def no_luot_da_ve(
+    conn: asyncpg.Connection, clinic_id: str, co_so: str | None = None
+) -> list[dict[str, Any]]:
+    """Các lượt đã về còn khách nợ (mọi ngày, mới nhất trước): lượt, khách,
+    ``so_tien``, ``ly_do`` (của lễ tân nếu có, không thì vì sao sổ ghi),
+    ``nguoi``, ``luc`` (giờ dòng sổ), ngày thật của lượt, ``cong_no_id``."""
+    out: list[dict[str, Any]] = []
+    for r in await conn.fetch(_NO_LUOT_SQL, clinic_id, co_so):
+        d = dict(r)
+        d["so_tien"] = int(d["so_tien"])
+        loai = str(d["loai"])
+        d["ly_do"] = d.pop("ly_do_ghi_no") or NHAN_NO.get(loai, "Đã làm, chưa thu")
+        out.append(d)
+    return out
+
+
+#: Tổng khách nợ TẠI mốc $2 (dòng sổ trước mốc, lượt đã về tại mốc) — H6.
+_KHACH_NO_TAI_SQL = (
+    """
+SELECT c.visit_id::text AS visit_id, c.so_du_khach_no AS so_tien
+  FROM (SELECT DISTINCT ON (phan) visit_id, so_du_khach_no
+          FROM public.so_nghia_vu
+         WHERE clinic_id = $1::uuid AND phan LIKE 'luot:%' AND luc < $2
+         ORDER BY phan, seq DESC) c
+  JOIN public.visit v ON v.clinic_id = $1::uuid AND v.visit_id = c.visit_id
+ WHERE c.so_du_khach_no > 0
+   AND """
+    + sql_luot_da_ve("v", "$2::timestamptz")
+    + """
+   AND ($3::uuid IS NULL
+        OR public.co_so_cua_luot($1::uuid, c.visit_id) = $3::uuid)
+   AND ($3::uuid IS NOT NULL OR NOT """
+    + sql_cua_co_so_ngung("$1", "public.co_so_cua_luot($1::uuid, c.visit_id)")
+    + """)
+"""
+)
+
+
+async def khach_no_ky(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    *,
+    tu_luc: datetime,
+    den_luc: datetime,
+    co_so: str | None = None,
+) -> dict[str, int]:
+    """ "Khách còn nợ" ĐẦU và CUỐI kỳ [tu_luc, den_luc) — H6, đọc sổ nghĩa vụ, cùng
+    luật với ``no_luot_da_ve`` nhưng tại mốc (xem ngày cũ ra đúng số ngày ấy)."""
+    return {
+        ten: sum((await no_luot_tai(conn, clinic_id, moc, co_so)).values())
+        for ten, moc in (("dau", tu_luc), ("cuoi", den_luc))
+    }
+
+
+async def no_luot_tai(
+    conn: asyncpg.Connection, clinic_id: str, moc: datetime, co_so: str | None = None
+) -> dict[str, int]:
+    """{lượt: khách nợ} TẠI ``moc`` — dòng sổ trước mốc, lượt đã về tại mốc."""
+    rows = await conn.fetch(_KHACH_NO_TAI_SQL, clinic_id, moc, co_so)
+    return {r["visit_id"]: int(r["so_tien"]) for r in rows}
+
+
 async def vi_luot_mo(
     conn: asyncpg.Connection, clinic_id: str, co_so: str | None = None
 ) -> list[dict[str, Any]]:

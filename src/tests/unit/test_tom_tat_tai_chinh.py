@@ -18,7 +18,9 @@ def test_tach_doanh_thu_va_tien_thu_khong_gia_lap_giam_gia() -> None:
     }
     got = tom_tat_tai_chinh(bc)
     assert got["doanh_thu"] == 700_000
-    assert got["doanh_thu_thuan"] == 650_000
+    # MỘT số doanh thu thuần (tài chính chặng 4): khối tóm tắt = khối Dòng tiền =
+    # Σ cột thuần bảng Hàng hoá (sổ doanh thu).
+    assert got["doanh_thu_thuan"] == got["dong_tien"]["doanh_thu_thuan"] == 650_000
     assert got["thuc_thu"] == 650_000
     assert got["hoan_tien_mat"] == 20_000
     assert got["hoan_chuyen_khoan"] == 30_000
@@ -51,7 +53,6 @@ def _ngay(**kw: Any) -> dict[str, Any]:
                 },
                 "dau_ky": 0,
             },
-            "PHAI_TRA": {"phat_sinh": 0, "giam": 0, "dau_ky": 0},
         },
     }
 
@@ -91,7 +92,9 @@ def test_bang_vang_doi_soat_hai_ngay() -> None:
     assert d1["no"] == 400_000
     assert (d1["giam_gia"], d1["no_thu_duoc"]["tong"]) == (100_000, 0)
     assert d1["thuc_thu"] == {"tong": 800_000, "tien_mat": 800_000, "chuyen_khoan": 0}
-    assert d1["doanh_thu_thuan"] == 1_200_000
+    # Doanh thu thuần không còn = Tổng thu về − Giảm − Trả lại (1.200k cũ): tài
+    # chính chặng 4 đọc sổ doanh thu; báo cáo dựng tay không có bảng Hàng hoá → 0.
+    assert d1["doanh_thu_thuan"] == 0
     assert d1["khop"] is True
 
     d2 = tom_tat_tai_chinh(

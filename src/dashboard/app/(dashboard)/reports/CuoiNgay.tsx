@@ -105,13 +105,12 @@ interface BaoCao {
     ly_do: string | null;
   }[];
   top_dich_vu: { ten: string; so_luong: number; doanh_thu: number }[];
-  /** Tiền thừa của các lượt trong khoảng (06/10/2026): đã hoàn / giữ lại / còn
-   *  treo (chưa hoàn, chưa giữ lại). Báo cáo quầy thuốc: null. */
+  /** Tiền thừa của các lượt trong khoảng: đã hoàn / còn trong ví khách (sổ
+   *  nghĩa vụ). Báo cáo quầy thuốc: null. */
   tien_thua?: {
     da_hoan: number;
-    giu_lai: number;
-    con_treo: number;
-    so_luot_con_treo: number;
+    trong_vi: number;
+    so_luot_trong_vi: number;
   } | null;
   /** Khách còn nợ (01/10/2026): khoản ghi nợ lúc check-out còn CHƯA THU — tính
    *  tới hiện tại, không theo khoảng ngày. */

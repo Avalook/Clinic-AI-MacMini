@@ -46,16 +46,6 @@ def luc_that(r: dict[str, Any]) -> Any:
     return r.get("luc")
 
 
-def quay_cua_no(chi_tiet: list[dict[str, Any]]) -> str:
-    """Quầy thu khoản nợ: chỉ toàn thuốc → ``thuoc``; còn lại → ``dich_vu``."""
-    khoan = [x for x in chi_tiet if x.get("loai") != "CK_CHO"]
-    return (
-        "thuoc"
-        if khoan and all(x.get("loai") == "prescription" for x in khoan)
-        else "dich_vu"
-    )
-
-
 _BILLS = """
 SELECT pc.payment_cycle_id::text id, pc.visit_id::text visit_id, pc.kind,
  pc.amount, pc.status, pc.created_at, pc.paid_at, pc.closed_at, pc.close_reason,
@@ -407,12 +397,10 @@ class DanhSachHoaDonService:
         """Việc còn tồn của mọi ngày: hoàn đang chờ, CK chưa về, khách còn nợ,
         phòng khám còn nợ khách. Quầy / CSKH xử lý bằng nút có sẵn thì tự hết.
 
-        Nợ hai chiều đọc từ SỔ NỢ (14/10/2026) — mọi lượt đã về còn số dư, không
-        hạn ngày, gồm cả nợ không ai bấm "Ghi nợ" (huỷ phiếu sau khi về, bấm Xong
-        muộn…). Phần chuyển khoản đang chờ đã có dòng "CK chưa về" riêng → dòng
-        nợ chỉ còn phần chưa chuyển (không hiện cùng một số hai lần)."""
-        from clinicai.services.so_no_service import PHAI_THU, doc_so_du_mo
-        from clinicai.services.tai_chinh.doc.nghia_vu import vi_luot_mo
+        Nợ hai chiều đọc từ SỔ NGHĨA VỤ (chặng 4) — mọi lượt đã về còn số dư,
+        không hạn ngày, gồm cả nợ không ai bấm "Ghi nợ" (huỷ phiếu sau khi về, bấm
+        Xong muộn…). CK đang chờ là đã trả (dòng "CK chưa về" riêng)."""
+        from clinicai.services.tai_chinh.doc.nghia_vu import no_luot_da_ve, vi_luot_mo
 
         args = (clinic_id, co_so, loai)
         hoan = [
@@ -422,32 +410,18 @@ class DanhSachHoaDonService:
         ]
         ck = [dict(r) for r in await conn.fetch(_TON_CK, *args)]
 
-        def hop_loai(x: dict[str, Any]) -> bool:
-            if loai is None:
-                return True
-            la_thuoc = x.get("loai") == "prescription"
-            return la_thuoc if loai == "thuoc" else not la_thuoc
-
-        no: list[dict[str, Any]] = []
-        for r in await doc_so_du_mo(conn, clinic_id, PHAI_THU, co_so):
-            # Phần CK đang chờ (đọc hiện tại) đã có dòng "CK chưa về" riêng.
-            con = r["so_du"] - r["dang_cho_ck"]
-            if loai is not None:
-                # Lọc một loại: tỉ lệ theo các khoản của dòng sổ cuối.
-                ds = [x for x in r["chi_tiet"] if x.get("loai") != "CK_CHO"]
-                tong = sum(int(x.get("so_tien") or 0) for x in ds)
-                hop = sum(int(x.get("so_tien") or 0) for x in ds if hop_loai(x))
-                con = con * hop // tong if tong > 0 else 0
-            if con > 0:
-                no.append(
-                    {
-                        **r,
-                        "id": r["cong_no_id"] or r["id"],
-                        "so_tien": con,
-                        "ghi_luc": luc_that(r),
-                        "quay": quay_cua_no(r["chi_tiet"]),
-                    }
-                )
+        # Thuốc / vật tư ghi doanh thu lúc thu (T1, M3) → khách nợ chỉ là dịch vụ,
+        # quầy dịch vụ thu; lọc quầy thuốc thì không có dòng nào.
+        no_luot = [] if loai == "thuoc" else await no_luot_da_ve(conn, clinic_id, co_so)
+        no = [
+            {
+                **r,
+                "id": r["cong_no_id"] or r["visit_id"],
+                "ghi_luc": luc_that(r),
+                "quay": "dich_vu",
+            }
+            for r in no_luot
+        ]
         # Phòng khám nợ khách = TIỀN THỪA TRONG VÍ (3d, Tuyền chốt 21/12): thuốc đã
         # thu chưa giao là tiền nhận trước, không vào đây. Hoàn qua phiếu hoàn tiền
         # thừa (quầy dịch vụ) → lọc quầy thuốc thì không có dòng nào.

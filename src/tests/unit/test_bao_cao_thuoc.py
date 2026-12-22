@@ -170,10 +170,8 @@ def _hh(kind: str, khoa: str, so: int, tien: int, **kw: object) -> dict[str, obj
 
 
 def test_hang_hoa_khuon_kiotviet() -> None:
-    from clinicai.services.bao_cao_cuoi_ngay_service import (
-        csv_hang_hoa,
-        gom_hang_hoa,
-    )
+    from clinicai.services.bao_cao_cuoi_ngay_service import csv_hang_hoa
+    from clinicai.services.bao_cao_hang_hoa import gom_hang_hoa
 
     kq = gom_hang_hoa(
         [
@@ -200,6 +198,11 @@ def test_hang_hoa_khuon_kiotviet() -> None:
             _hh("la", "x", 1, 1),  # loại lạ → bỏ
         ],
         [_hh("thuoc", "d2", 1, 240000, ma="SP000009", ten="Duphaston")],
+        # Doanh thu thuần từ sổ doanh thu (tài chính chặng 4), cùng khoá mặt hàng.
+        [
+            {"kind": "thuoc", "hh_khoa": "d1", "thuan": Decimal(1320000)},
+            {"kind": "thuoc", "hh_khoa": "d2", "thuan": Decimal(240000)},
+        ],
     )
     th = kq["thuoc"]
     assert [m["ma"] for m in th["dong"]] == ["SP000118", "SP000009"]  # DT giảm dần

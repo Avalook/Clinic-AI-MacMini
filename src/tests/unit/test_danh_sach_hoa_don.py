@@ -475,8 +475,8 @@ def test_tien_thua_trong_vi_la_mot_viec_ton_cua_luot() -> None:
 def test_luc_that_dau_ky_lay_ngay_that_cua_luot() -> None:
     """ "1 giờ" gây hiểu lầm: dòng DAU_KY có `luc` = mốc BẬT SỔ, không phải tuổi
     khoản nợ. Hiện ngày thật của lượt (đóng, không thì tạo)."""
-    from clinicai.services.danh_sach_hoa_don_service import luc_that, quay_cua_no
-    from clinicai.services.so_no_service import NHAN_LOAI
+    from clinicai.services.danh_sach_hoa_don_service import luc_that
+    from clinicai.services.tai_chinh.doc.nghia_vu import NHAN_NO as NHAN_LOAI
 
     bat_so = _tg(14, 8)
     dau_ky = dict(
@@ -488,13 +488,6 @@ def test_luc_that_dau_ky_lay_ngay_that_cua_luot() -> None:
     # Dòng sổ thường: giờ sự kiện sinh ra khoản ấy.
     assert luc_that(dict(dau_ky, loai="KHI_VE", luc=_tg(12))) == _tg(12)
     assert NHAN_LOAI["DAU_KY"] == "Nợ từ trước khi bật sổ"
-    # Quầy thu khoản nợ: chỉ toàn thuốc → thuốc; còn lại → dịch vụ.
-    assert quay_cua_no([dict(loai="prescription"), dict(loai="CK_CHO")]) == "thuoc"
-    assert (
-        quay_cua_no([dict(loai="prescription"), dict(loai="service_order")])
-        == "dich_vu"
-    )
-    assert quay_cua_no([]) == "dich_vu"
 
 
 def test_moi_sheet_co_ma_khach_deu_co_ten_khach() -> None:

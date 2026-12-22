@@ -1,14 +1,14 @@
-"""SỔ NỢ HAI CHIỀU theo lượt (Tuyền chốt 14/10/2026 — kế hoạch G4b).
+"""SỔ NỢ KHÁCH theo lượt (Tuyền chốt 14/10/2026 — kế hoạch G4b).
 
-Kế toán giữ hai sổ cho mỗi lượt ĐÃ VỀ:
+Sổ cho mỗi lượt ĐÃ VỀ — PHAI_THU, khách nợ phòng khám: đúng luật chặn check-out
+``no_khi_ve`` (dịch vụ đã/đang làm, vật tư đã thêm, thuốc đã lấy mà chưa có lần
+thu nào phủ) + chuyển khoản CHỜ xác minh (tiền chưa về thì vẫn là nợ — một khoản,
+ghi chú "chờ xác minh"; xác minh xong mới là "nợ thu được", đúng ngày).
 
-  * PHAI_THU — khách nợ phòng khám: đúng luật chặn check-out ``no_khi_ve``
-    (dịch vụ đã/đang làm, vật tư đã thêm, thuốc đã lấy mà chưa có lần thu nào
-    phủ) + chuyển khoản CHỜ xác minh (tiền chưa về thì vẫn là nợ — một khoản,
-    ghi chú "chờ xác minh"; xác minh xong mới là "nợ thu được", đúng ngày).
-  * PHAI_TRA — phòng khám nợ khách: tiền thừa (chỉ định đã bỏ / không làm, dịch
-    vụ khám đã bỏ tick — ``dong_tien_thua``) + đã thu mà chưa làm khi khách đã
-    về. "Giữ lại tiền thừa" vẫn là nợ khách. Không có hạn 90 ngày.
+Chiều "phải trả" (phòng khám nợ khách) NGỪNG GHI từ tài chính chặng 4 (21/12/2026):
+tiền thừa nằm trong ví khách, đã thu chưa làm là nhận trước, thuốc đã thu là
+doanh thu (T1) — đọc ở sổ nghĩa vụ (``tai_chinh/doc/nghia_vu.py``). Dòng chiều ấy
+còn trong bảng là lịch sử; báo cáo bỏ qua.
 
 "Đã về" = lượt đã check-out, hoặc lượt của ngày trước (giờ VN) chưa đóng — cùng
 điều kiện mục "Đã thu – khách về chưa làm". Lượt đang ở phòng khám hôm nay thì
@@ -20,8 +20,8 @@ sửa dòng cũ — số của ngày đã qua không bao giờ đổi. Vì đọ
 nên sự kiện tới trễ / tới hai lần vẫn ra một kết quả; sự kiện đã ghi thì im
 (chỉ mục duy nhất theo sự kiện). Postgres ép số dư sau = trước + chênh.
 
-Đang làm dở lúc khách về (``in_progress``) = khách ĐÃ NHẬN dịch vụ ở cả hai
-chiều (14/10/2026): chưa thu thì là nợ, đã thu thì không phải nợ khách.
+Đang làm dở lúc khách về (``in_progress``) = khách ĐÃ NHẬN dịch vụ (14/10/2026):
+chưa thu thì là nợ.
 """
 
 from __future__ import annotations
@@ -30,24 +30,18 @@ import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import asyncpg
 import structlog
 
-from clinicai.services.co_so_bao_cao import sql_cua_co_so_ngung
 from clinicai.services.cong_no_service import no_khi_ve
-from clinicai.services.hoan_tac_service import tien_da_thu_cua_chi_dinh
-from clinicai.services.tien_thua_service import dong_tien_thua
 
 logger = structlog.get_logger(__name__)
 
 PHAI_THU = "PHAI_THU"
-#: Loại khoản "phòng khám nợ khách" từ thuốc (G4d · R3/T2).
-THUOC = "THUOC"
-PHAI_TRA = "PHAI_TRA"
-CHIEU = (PHAI_THU, PHAI_TRA)
+#: Chiều được ghi (chiều "phải trả" ngừng ghi từ chặng 4, chỉ còn lịch sử).
+CHIEU = [PHAI_THU]
 
 #: Sự kiện → vì sao số dư đổi (cột ``loai``). Sự kiện lạ = ĐỐI CHIẾU.
 LOAI_THEO_SU_KIEN: dict[str, str] = {
@@ -58,6 +52,7 @@ LOAI_THEO_SU_KIEN: dict[str, str] = {
     "cong_no.huy": "GHI_NO",
     "payment.service_collected": "THU",
     "payment.medicine_collected": "THU",
+    "payment.transfer_pending": "THU",
     "payment.collection_undone": "HUY_PHIEU",
     "payment.refunded": "HOAN_TIEN",
     "service_order.cancelled": "DOI_CHI_DINH",
@@ -100,75 +95,12 @@ SELECT v.clinic_patient_id::text AS clinic_patient_id,
  WHERE v.clinic_id = $1::uuid AND v.visit_id = $2::uuid
 """
 
-#: Chỉ định đã thu mà CHƯA làm (chưa bắt đầu) — khách về là phòng khám nợ khách.
-_CHUA_LAM_SQL = """
-SELECT o.id::text AS id, o.service_name AS ten
-  FROM public.service_order o
- WHERE o.clinic_id = $1::uuid AND o.visit_id = $2::uuid
-   AND o.exec_status IN ('authorized', 'assigned')
-   AND o.selection_status IS DISTINCT FROM 'NOT_SELECTED'
-"""
-
 #: Lần thu CHỜ xác minh của lượt — số GỐC (trước giảm) mà lần chờ đang phủ.
 _CK_CHO_SQL = """
 SELECT coalesce(c.original_amount, c.amount) AS goc
   FROM public.payment_cycle c
  WHERE c.clinic_id = $1::uuid AND c.visit_id = $2::uuid
    AND c.status = 'PENDING_VERIFICATION'
-"""
-
-#: THUỐC phòng khám nợ khách (G4d · R3 + T2, Tuyền chốt E/T2 14/10) — theo DÒNG
-#: ĐƠN (kể cả dòng đã gỡ vì đính chính — tiền vẫn nằm ở dòng cũ):
-#:   đã thu (lần thu PAID) − đã hoàn (đang chờ / xong) − đã giao + khách trả lại.
-#: > 0 = thu rồi chưa giao mà khách về, khách trả thuốc chọn "Giữ lại", hoặc dòng
-#: đã thu bị đính chính chưa giao. Lượt BÁN LẺ tự đóng lúc thu → chỉ tính từ hôm
-#: sau (cùng ngày khách còn đứng ở quầy chờ giao). Cùng luật cho lần thu thuốc
-#: xảy ra SAU khi lượt đã đóng và CÙNG ngày với `$3` (check-out trước, quay lại
-#: quầy mua thuốc sau — Tuyền 14/10: không báo động giả); qua ngày vẫn là nợ thật.
-_THUOC_PHAI_TRA_SQL = """
-WITH dong AS (
-    SELECT bl.source_id AS rx_id, max(bl.name_snapshot) AS ten,
-           sum(bl.quantity) AS da_thu, max(bl.unit_price) AS don_gia,
-           coalesce(sum(h.sl), 0) AS da_hoan,
-           max(coalesce(c.paid_at, c.created_at)) AS luc_thu
-      FROM public.payment_bill_line bl
-      JOIN public.payment_cycle c
-        ON c.clinic_id = bl.clinic_id AND c.payment_cycle_id = bl.payment_cycle_id
-      LEFT JOIN LATERAL (
-           SELECT sum(l.quantity) AS sl
-             FROM public.payment_refund_line l
-             JOIN public.payment_refund r
-               ON r.refund_id = l.refund_id AND r.clinic_id = l.clinic_id
-            WHERE l.clinic_id = bl.clinic_id AND l.payment_bill_line_id = bl.id
-              AND r.status IN ('PENDING', 'COMPLETED')) h ON true
-      JOIN public.visit vt
-        ON vt.clinic_id = c.clinic_id AND vt.visit_id = c.visit_id
-     WHERE bl.clinic_id = $1::uuid AND c.visit_id = $2::uuid AND c.status = 'PAID'
-       AND bl.source_type = 'prescription' AND bl.billing_owner = 'CLINIC'
-       AND NOT (vt.closed_at IS NOT NULL
-                AND coalesce(c.paid_at, c.created_at) > vt.closed_at
-                AND (coalesce(c.paid_at, c.created_at)
-                       AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-                    = ($3 AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
-     GROUP BY bl.source_id
-)
-SELECT d.ten, d.don_gia,
-       d.da_thu - d.da_hoan - p.dispensed_qty
-         + coalesce((SELECT sum(coalesce(t.so_luong_ban, t.returned_qty))
-                       FROM public.drug_return t
-                      WHERE t.clinic_id = $1::uuid
-                        AND t.prescription_id = p.id
-                        AND t.phieu_kho_id IS NULL  -- phiếu HT: sổ riêng
-                        -- Lần trả của lần thu đã hoàn tác không thuộc lần thu này.
-                        AND t.returned_at >= d.luc_thu), 0) AS con
-  FROM dong d
-  JOIN public.prescription p
-       /* rx:gom-ca-lich-su: tiền thu ở dòng đã đính chính vẫn là nợ khách */
-    ON p.clinic_id = $1::uuid AND p.id::text = d.rx_id
-  JOIN public.visit v ON v.clinic_id = $1::uuid AND v.visit_id = $2::uuid
- WHERE NOT (coalesce(v.ban_le, false)
-            AND (v.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-                = ($3 AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
 """
 
 _CUOI_SQL = """
@@ -191,16 +123,12 @@ RETURNING id::text
 
 @dataclass
 class SoDu:
-    """Số dư HIỆN TẠI của một lượt ở hai chiều, kèm các khoản tạo nên nó."""
+    """Số dư HIỆN TẠI của một lượt (khách nợ), kèm các khoản tạo nên nó."""
 
     phai_thu: int = 0
-    phai_tra: int = 0
     chi_tiet: dict[str, list[dict[str, Any]]] = field(
-        default_factory=lambda: {PHAI_THU: [], PHAI_TRA: []}
+        default_factory=lambda: {PHAI_THU: []}
     )
-
-    def cua(self, chieu: str) -> int:
-        return self.phai_thu if chieu == PHAI_THU else self.phai_tra
 
 
 def chenh_lech(truoc: int, sau: int) -> int:
@@ -246,29 +174,6 @@ async def so_du_hien_tai(
         )
     sd.chi_tiet[PHAI_THU] = thu
     sd.phai_thu = sum(int(d["so_tien"] or 0) for d in thu)
-    thua = (await dong_tien_thua(conn, clinic_id, [visit_id])).get(visit_id, [])
-    tra = [
-        {"ten": d["ten"], "so_tien": int(d["so_tien"]), "loai": d["loai"]} for d in thua
-    ]
-    chua = await conn.fetch(_CHUA_LAM_SQL, clinic_id, visit_id)
-    tien = await tien_da_thu_cua_chi_dinh(conn, clinic_id, [str(r["id"]) for r in chua])
-    for r in chua:
-        t = tien.get(str(r["id"]))
-        con = (t["da_thu"] - t["da_hoan"]) if t else 0
-        if con > 0:
-            tra.append({"ten": r["ten"], "so_tien": int(con), "loai": "CHUA_LAM"})
-    for r in await conn.fetch(_THUOC_PHAI_TRA_SQL, clinic_id, visit_id, luc):
-        con_sl = Decimal(str(r["con"] or 0))
-        if con_sl > 0 and r["don_gia"] is not None:
-            tien_thuoc = int(
-                (con_sl * Decimal(str(r["don_gia"]))).quantize(
-                    Decimal(1), rounding=ROUND_HALF_UP
-                )
-            )
-            if tien_thuoc > 0:
-                tra.append({"ten": r["ten"], "so_tien": tien_thuoc, "loai": THUOC})
-    sd.chi_tiet[PHAI_TRA] = tra
-    sd.phai_tra = sum(int(d["so_tien"]) for d in tra)
     return sd, luot["clinic_patient_id"]
 
 
@@ -283,7 +188,7 @@ async def ghi_chenh_lech(
     su_kien_ten: str | None = None,
     boi: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Tính lại số dư của lượt, ghi phần chênh mỗi chiều. Trả các dòng đã ghi.
+    """Tính lại số dư của lượt, ghi phần chênh. Trả các dòng đã ghi.
 
     Gọi trong giao dịch của nơi gọi (bên nhận sự kiện / lượt đối chiếu).
     """
@@ -291,31 +196,29 @@ async def ghi_chenh_lech(
     sd, patient_id = await so_du_hien_tai(conn, clinic_id, visit_id, luc)
     if patient_id is None:
         return []
-    out: list[dict[str, Any]] = []
-    for chieu in CHIEU:
-        truoc = int(await conn.fetchval(_CUOI_SQL, clinic_id, visit_id, chieu) or 0)
-        sau = sd.cua(chieu)
-        so = chenh_lech(truoc, sau)
-        if so == 0:
-            continue
-        rid = await conn.fetchval(
-            _GHI_SQL,
-            clinic_id,
-            visit_id,
-            patient_id,
-            chieu,
-            so,
-            sau,
-            loai,
-            su_kien_id,
-            su_kien_ten,
-            boi,
-            luc,
-            json.dumps(sd.chi_tiet[chieu], ensure_ascii=False),
-        )
-        if rid is not None:
-            out.append({"id": rid, "chieu": chieu, "so_tien": so, "so_du": sau})
-    return out
+    truoc = int(await conn.fetchval(_CUOI_SQL, clinic_id, visit_id, PHAI_THU) or 0)
+    sau = sd.phai_thu
+    so = chenh_lech(truoc, sau)
+    if so == 0:
+        return []
+    rid = await conn.fetchval(
+        _GHI_SQL,
+        clinic_id,
+        visit_id,
+        patient_id,
+        PHAI_THU,
+        so,
+        sau,
+        loai,
+        su_kien_id,
+        su_kien_ten,
+        boi,
+        luc,
+        json.dumps(sd.chi_tiet[PHAI_THU], ensure_ascii=False),
+    )
+    if rid is None:
+        return []
+    return [{"id": rid, "chieu": PHAI_THU, "so_tien": so, "so_du": sau}]
 
 
 # ── đọc sổ cho báo cáo ─────────────────────────────────────────────────────
@@ -380,9 +283,9 @@ def gom_so_no_ky(dong: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
     PHAI_THU: ``phat_sinh`` (tăng, trừ đầu kỳ) · ``dieu_chinh`` (giảm không phải
     do thu: bỏ chỉ định sau khi về, huỷ ghi nợ, mở lại lượt…) · ``thu`` (giảm do
-    lần thu: tổng / tiền mặt / chuyển khoản / phần giảm giá). PHAI_TRA:
-    ``phat_sinh`` · ``giam`` (hoàn, làm bù, điều chỉnh). ``dau_ky``: số dư ghi lúc
-    bật sổ trong kỳ (chỉ để biết, không là phát sinh)."""
+    lần thu: tổng / tiền mặt / chuyển khoản / phần giảm giá). ``dau_ky``: số dư
+    ghi lúc bật sổ trong kỳ (chỉ để biết, không là phát sinh). Dòng chiều "phải
+    trả" cũ (lịch sử, ngừng ghi từ chặng 4) bị bỏ qua."""
     out: dict[str, Any] = {
         PHAI_THU: {
             "phat_sinh": 0,
@@ -390,7 +293,6 @@ def gom_so_no_ky(dong: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             "thu": {"tong": 0, "tien_mat": 0, "chuyen_khoan": 0, "giam_gia": 0},
             "dau_ky": 0,
         },
-        PHAI_TRA: {"phat_sinh": 0, "giam": 0, "dau_ky": 0},
     }
     for d in dong:
         chieu = d.get("chieu")
@@ -402,8 +304,6 @@ def gom_so_no_ky(dong: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             o["dau_ky"] += so
         elif so > 0:
             o["phat_sinh"] += so
-        elif chieu == PHAI_TRA:
-            o["giam"] += -so
         elif d.get("loai") == "THU":
             tm, ck = _phan_tien(d)
             t = o["thu"]
@@ -439,91 +339,8 @@ async def doc_so_no_ky(
     return ky
 
 
-#: Vì sao lượt đang có số dư — khi lễ tân không ghi nợ (không có lý do người gõ).
-NHAN_LOAI: dict[str, str] = {
-    "DAU_KY": "Nợ từ trước khi bật sổ",
-    "KHI_VE": "Khách về khi còn khoản này",
-    "MO_LAI_LUOT": "Mở lại lượt",
-    "GHI_NO": "Ghi nợ",
-    "THU": "Thu còn thiếu",
-    "HUY_PHIEU": "Huỷ phiếu sau khi khách về",
-    "HOAN_TIEN": "Hoàn tiền",
-    "DOI_CHI_DINH": "Dịch vụ / thuốc đổi sau khi khách về",
-    "DOI_CHIEU": "Máy đối chiếu phát hiện",
-}
-
-#: Số dư CUỐI còn > 0 của từng lượt ở một chiều, mới nhất trước.
-_SO_DU_MO_SQL = (
-    """
-WITH cuoi AS (
-    SELECT DISTINCT ON (n.visit_id)
-           n.id, n.visit_id, n.clinic_patient_id, n.so_du, n.chi_tiet, n.loai,
-           n.luc, n.boi
-      FROM public.so_no n
-     WHERE n.clinic_id = $1::uuid AND n.chieu = $2
-     ORDER BY n.visit_id, n.seq DESC
-)
-SELECT c.id::text AS id, c.visit_id::text AS visit_id,
-       c.clinic_patient_id::text AS patient_id, c.so_du, c.chi_tiet, c.loai,
-       c.luc, p.full_name AS ten, p.patient_code AS ma_bn, s.full_name AS nguoi,
-       -- NGÀY THẬT của lượt (G4a nối màn, 14/10/2026): `c.luc` là giờ DÒNG SỔ — với
-       -- DAU_KY là mốc bật sổ, không phải tuổi khoản nợ ("1 giờ" gây hiểu lầm).
-       v.created_at AS luot_tao_luc, v.closed_at AS luot_dong_luc,
-       k.id::text AS cong_no_id, k.ly_do AS ly_do_ghi_no,
-       -- Đọc HIỆN TẠI, không lấy từ chi_tiet: huỷ lần chờ không đổi số dư nên
-       -- sổ không có dòng mới — chi_tiet dòng cũ vẫn ghi "chờ CK".
-       (SELECT coalesce(sum(coalesce(pc.original_amount, pc.amount)), 0)
-          FROM public.payment_cycle pc
-         WHERE pc.clinic_id = $1::uuid AND pc.visit_id = c.visit_id
-           AND pc.status = 'PENDING_VERIFICATION')::bigint AS dang_cho_ck
-  FROM cuoi c
-  LEFT JOIN public.visit v ON v.clinic_id = $1::uuid AND v.visit_id = c.visit_id
-  LEFT JOIN public.patient p ON p.clinic_patient_id = c.clinic_patient_id
-  LEFT JOIN public.staff s ON s.id = c.boi
-  LEFT JOIN LATERAL (
-       SELECT id, ly_do FROM public.cong_no
-        WHERE clinic_id = $1::uuid AND visit_id = c.visit_id
-        ORDER BY ghi_luc DESC LIMIT 1) k ON true
- WHERE c.so_du > 0
-   AND ($3::uuid IS NULL OR public.co_so_cua_luot($1::uuid, c.visit_id) = $3::uuid)
-   -- Không chọn cơ sở → không đếm lượt của cơ sở NGỪNG (14/10/2026); sổ không đổi.
-   AND ($3::uuid IS NOT NULL OR NOT $4::boolean OR NOT """
-    + sql_cua_co_so_ngung("$1", "public.co_so_cua_luot($1::uuid, c.visit_id)")
-    + """)
- ORDER BY c.luc DESC
-"""
-)
-
-
-async def doc_so_du_mo(
-    conn: asyncpg.Connection,
-    clinic_id: str,
-    chieu: str,
-    co_so: str | None = None,
-    *,
-    bo_co_so_ngung: bool = True,
-) -> list[dict[str, Any]]:
-    """Các lượt đang có số dư ở ``chieu`` (mọi ngày, không hạn). Mỗi dòng: lượt,
-    khách, ``so_du``, ``chi_tiet`` (các khoản), ``ly_do`` (lý do ghi nợ của lễ
-    tân nếu có, không thì vì sao sổ ghi), ``nguoi``, ``luc`` (giờ dòng sổ),
-    ``luot_tao_luc`` / ``luot_dong_luc`` (ngày thật của lượt), ``cong_no_id``.
-
-    ``co_so`` rỗng + ``bo_co_so_ngung`` (mặc định): không đếm lượt của cơ sở đã
-    NGỪNG hoạt động — chỉ ẩn khỏi màn tồn đọng, sổ không đổi; chọn đúng cơ sở
-    ngừng thì vẫn đọc đủ."""
-    out: list[dict[str, Any]] = []
-    for r in await conn.fetch(_SO_DU_MO_SQL, clinic_id, chieu, co_so, bo_co_so_ngung):
-        d = dict(r)
-        ct = d["chi_tiet"]
-        d["chi_tiet"] = json.loads(ct) if isinstance(ct, str) else list(ct or [])
-        d["so_du"] = int(d["so_du"])
-        d["dang_cho_ck"] = int(d["dang_cho_ck"] or 0) if chieu == PHAI_THU else 0
-        ly_do = d.pop("ly_do_ghi_no") or NHAN_LOAI.get(str(d["loai"]), str(d["loai"]))
-        if d["dang_cho_ck"]:
-            ly_do = f"{ly_do} — đã chuyển khoản, chờ xác minh"
-        d["ly_do"] = ly_do
-        out.append(d)
-    return out
+#: "Khách còn nợ" / việc tồn ĐỌC sổ nghĩa vụ (chặng 4 — ``tai_chinh/doc/nghia_vu
+#: .no_luot_da_ve``); sổ nợ chỉ còn cho khối Nợ trong kỳ của Dòng tiền.
 
 
 # ── lượt đối chiếu định kỳ ─────────────────────────────────────────────────
@@ -671,7 +488,6 @@ __all__ = [
     "CHIEU",
     "LOAI_THEO_SU_KIEN",
     "PHAI_THU",
-    "PHAI_TRA",
     "SoDu",
     "chenh_lech",
     "dau_ky_mot_vong",

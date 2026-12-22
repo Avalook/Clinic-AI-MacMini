@@ -319,7 +319,9 @@ def test_huy_qua_dem_tinh_vao_ngay_huy_so_ngay_thu_khong_doi() -> None:
     t30 = dong_tien(d30)
     assert t30["phieu_huy"]["tong"] == 500_000 and t30["tra_lai"]["tong"] == 0
     assert (t30["dong_tien_vao"], t30["thuc_thu"]["tien_mat"]) == (-600_000, -500_000)
-    assert t30["doanh_thu_thuan"] == -500_000 and t30["khop"] is True
+    # Doanh thu thuần không suy từ tiền nữa (tài chính chặng 4 — đọc sổ doanh thu,
+    # ``test_tom_tat_tai_chinh``): huỷ phiếu chỉ đổi tiền, ở đây không có sổ → 0.
+    assert t30["doanh_thu_thuan"] == 0 and t30["khop"] is True
     # Cộng hai ngày = như chưa từng thu.
     assert t29["thuc_thu"]["tong"] + t30["thuc_thu"]["tong"] == 0
 
@@ -340,7 +342,8 @@ def test_huy_cung_ngay_trieu_tieu_khong_phong_dong_tien_vao() -> None:
     assert t["tra_lai"]["tong"] == 0
     assert (t["phieu_huy"]["tong"], t["phieu_huy"]["so_phieu"]) == (500_000, 1)
     assert t["thuc_thu"] == {"tong": 500_000, "tien_mat": 0, "chuyen_khoan": 500_000}
-    assert t["doanh_thu_thuan"] == 500_000 and t["khop"] is True
+    # Doanh thu thuần đọc sổ doanh thu (tài chính chặng 4), không từ lần thu.
+    assert t["doanh_thu_thuan"] == 0 and t["khop"] is True
 
 
 def test_hoan_tinh_vao_ngay_hoan_xong() -> None:

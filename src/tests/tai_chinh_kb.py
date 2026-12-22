@@ -23,6 +23,7 @@ from clinicai.events.catalogue import CONG_NO, SO_DOANH_THU, SO_NGHIA_VU, SO_NO
 from clinicai.services.tai_chinh.doc.doanh_thu import doanh_thu_thuan
 from clinicai.services.tai_chinh.doc.dong_tien import thuc_thu_rong
 from clinicai.services.tai_chinh.doc.nghia_vu import SoDu, so_du
+from clinicai.services.tai_chinh.doc.tong_hop import lech_cac_khach
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
 
 # Bên nhận chạy trước mỗi lần đọc, như worker thật.
@@ -117,3 +118,14 @@ class SoKB:
             doc_lai = await self._doc(i)
             assert self.chup[i] == doc_lai, f"ngày {i + 1}: mở lại khác lúc chốt"
             assert doc_lai == self._mong(d), f"ngày {i + 1} ({self.lop})"
+        # Chặng 4: SỔ THẬT cũng phải cân TỪNG NGÀY (cùng hàm máy canh đêm dùng) —
+        # không chỉ kỳ vọng viết tay. Cả khoảng thì nhận trước / chờ hoàn thường về
+        # 0 ở hai đầu, lỗi bị che. Lệch = có đường ghi thiếu sự kiện.
+        async with self.pool.acquire() as conn:
+            for i in range(len(self.ky_vong)):
+                lech = await lech_cac_khach(
+                    conn, self.clinic_id, tu=self.moc[i], den=self.moc[i + 1]
+                )
+                assert self.pid not in lech, (
+                    f"ngày {i + 1}: sổ không cân, lệch {lech.get(self.pid)}đ"
+                )

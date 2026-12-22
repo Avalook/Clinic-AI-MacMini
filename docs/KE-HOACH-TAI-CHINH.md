@@ -257,7 +257,7 @@ tăng); hoàn tác làm xong → dòng DAO ngày hoàn tác, ngày cũ giữ ngu
 | Đường cũ | Xử lý | Chặng |
 |---|---|---|
 | 5 hàm "thu trong ngày" (`gom_bao_cao`, `tong_lich_su`/`gom_theo_khach`, tổng tự cộng ở `GiaoDich.tsx:152`, `_period`, `tom_tat_tai_chinh`) | gọi `doc/dong_tien` (`su_viec_tien`, 1a) | 1 |
-| `dung_hoa_don` (xuất hoá đơn MISA) — dựng dòng hàng đã thu, là doanh thu chứ không phải dòng tiền (soát 1b, 21/12) | `doc/doanh_thu` | 4 (dời từ 2: đổi số trên tệp xuất) |
+| ~~`dung_hoa_don` (xuất hoá đơn MISA) → `doc/doanh_thu`~~ | **GIỮ theo ngày thu** (Tuyền chốt 22/12): hoá đơn MISA xuất theo phiếu thu như cũ, không chuyển sang sổ doanh thu — số trên tệp thuế không đổi. Không phải đường cũ cần giết | — |
 | Đọc bảng `payment` (`cashier_board_service.py:435`, `xem_luot_service.py:724`) | đọc `payment_cycle`; sau đó ngừng ghi `payment` | 1, 6 |
 | Hai "doanh thu thuần" (`tom_tat_tai_chinh_service.py:95,112`) + "doanh thu thuần" theo hàng hoá (`bao_cao_cuoi_ngay_service.py:458,470`, màn `BangHangHoa.tsx` — sót ở bản đồ, tìm ra 21/12) | `doc/doanh_thu`; xoá cả ba | 4 (dời từ 2: đổi số trên màn = cổng 3) |
 | 4 hàm "phòng khám nợ khách" + `tien_thua_giu_lai` + `so_no` chiều PHAI_TRA | `nghia_vu()`; bảng giữ lại thành chỉ đọc lịch sử | 3 (3d: giữ lại xoá, quầy + việc tồn đọc ví — test `test_duong_giu_lai_da_xoa.py`); báo cáo + ngừng ghi PHAI_TRA ở 4 |
@@ -427,6 +427,46 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
     (`payment_service`, `if not dien_tu`). Ghim bằng `test_so_no_ck_cho_sau_ve_db.py` (xfail strict);
   - báo cáo tiền thừa (`bao_cao_tien_thua`, `bao_cao_viec_tien`) và chiều PHAI_TRA của `so_no` vẫn ghi /
     đọc như cũ. Chặng 4 đổi báo cáo rồi ngừng ghi.
+
+**Chặng 4 đã làm (22/12) — báo cáo đọc ba khối:**
+- Tuyền chốt bốn câu (22/12):
+  - "Khách còn nợ" chỉ tính **lượt đã về**;
+  - CK chờ xác minh **không** là nợ;
+  - "Doanh thu thuần" theo hàng hoá tính lại từ **sổ doanh thu**;
+  - file xuất hoá đơn MISA **giữ theo ngày thu** (mục 5).
+- Một luật "lượt đã về" cho mọi nơi đọc nợ: `nghia_vu.sql_luot_da_ve(v, moc)`.
+  Đã ra về lúc mốc, hoặc lượt của ngày trước. Dùng ở:
+  - `no_luot_da_ve`: quầy, việc tồn, "Khách còn nợ" của công nợ;
+  - `no_luot_tai` / `khach_no_ky`: báo cáo xem ngày cũ ra đúng số của ngày ấy;
+  - màn "Nợ và ví" (`no_va_vi`): lượt khách còn trong phòng khám không hiện nợ.
+- Sổ nợ cũ (`so_no`) chỉ còn ghi chiều PHAI_THU:
+  - chiều PHAI_TRA ngừng ghi; dòng PHAI_TRA cũ trên prod để nguyên, không ai đọc;
+  - đã xoá `doc_so_du_mo`, `quay_cua_no`, `NHAN_LOAI` (test đếm `test_duong_giu_lai_da_xoa.py` cấm gọi lại);
+  - luật "thuốc đã thu chưa giao là PHAI_TRA" không còn: docstring 3d viết sai, đã sửa.
+- Tiền thừa và việc tồn đọc ví theo lượt (`vi_theo_luot`, `vi_luot_mo`) thay vì sổ nợ.
+- CK chờ xác minh nay lên bus bằng sự kiện `payment.transfer_pending` (`tai_chinh/ghi/su_kien_ck_cho.py`).
+  Lỗ "khách về rồi mới trả CK" của 3d đã vá; `test_so_no_ck_cho_sau_ve_db.py` hết xfail.
+- Báo cáo cuối ngày:
+  - hàng hoá tách ra `services/bao_cao_hang_hoa.py`;
+  - cột "Doanh thu thuần" đọc sổ doanh thu, nên dịch vụ làm xong chưa thu vẫn có doanh thu;
+  - thêm dòng **"Khách còn nợ cuối ngày"** (`khach_no_ky`, có số đầu ngày).
+- Cửa mới `GET /api/v1/tai-chinh/tong-hop?tu&den` (`tai_chinh/doc/tong_hop.py`):
+  - trả ba khối của kỳ (dòng tiền, doanh thu theo nhóm, nghĩa vụ đầu/cuối) và **phép cân theo khách**;
+  - quyền `accounting.finance.full`. Không dùng `report.view`, vì lễ tân có quyền ấy;
+  - tối đa 92 ngày; ngày rác thành hôm nay; tu > den trả 422;
+  - chỉ cả phòng khám, không lọc cơ sở/ca: ví không thuộc cơ sở nào, và luật ca còn chờ Tuyền.
+- Phép cân (mỗi khách, mỗi kỳ):
+  - công thức: thực thu ròng = DT thuần − Δ nợ đã xoá + Δ (ví + nhận trước + chờ hoàn) − Δ khách nợ;
+  - khung KB kiểm phép cân **từng ngày** của mọi kịch bản. Kiểm cả kỳ thì bỏ sót nhận trước / chờ hoàn
+    (bằng 0 ở hai đầu); thử ngược đã cho thấy điều đó.
+- Máy canh mỗi đêm (`services/canh_gac_tai_chinh.py`, gọi từ `canh_gac.mot_vong`):
+  - cảnh báo `tai_chinh_khong_can`: phép cân của hôm qua lệch;
+  - cảnh báo `vi_khach_am`: có ví khách âm;
+  - tính một lần mỗi ngày; nội dung chỉ số đếm và số tiền;
+  - lỗi không làm chết vòng canh gác.
+- Còn lại cho chặng 6:
+  - hai dòng "nợ" của khối dòng tiền vẫn đọc `doc_so_no_ky` (sổ nợ cũ);
+  - 17 chỗ `coalesce(v.location_id, ah.location_id)` để nguyên.
 
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.

@@ -613,7 +613,7 @@ MODULE: dict[str, Module] = {
                 "payment.service_collected",
                 "payment.medicine_collected",
                 *("payment.refunded", "payment.refund_requested"),
-                "payment.refund_closed",
+                *("payment.refund_closed", "payment.transfer_pending"),
                 # Đổi hình thức sau khi thu (V7) — không phải huỷ.
                 "payment.method_changed",
                 # Hoàn tác lần thu (01/10/2026) — thu nhầm, lượt về chưa thu.
@@ -925,7 +925,7 @@ MODULE: dict[str, Module] = {
                 "cong_no.ghi",
                 "cong_no.huy",
                 "payment.service_collected",
-                "payment.medicine_collected",
+                *("payment.medicine_collected", "payment.transfer_pending"),
                 "payment.collection_undone",
                 "payment.refunded",
                 "service_order.cancelled",

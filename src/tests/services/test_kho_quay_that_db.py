@@ -36,9 +36,9 @@ from clinicai.services import kiem_ke_ca_service as kk
 from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.pharmacy_service import PharmacyService
-from clinicai.services.so_no_service import so_du_hien_tai
 from tests.kiem_ca_cu import mo_phieu_cu
 from tests.no_cu_gan_lo import tao_no_cu
+from tests.no_khach_luot import no_khach_luot
 from tests.services.khach_tra_moi import chay_lai_giu_ham_moi, tra_thuoc
 from tests.services.test_http_quy_doi_va_thuoc_tra_db import (
     _chi_xem_kho,
@@ -844,11 +844,8 @@ async def test_thu_lai_sau_hoan_tac_khong_tinh_lan_tra_cu_vao_no_khach(co: Co) -
     # (03/12: lần trả đã BAN_LAI sẵn — không còn bước "quyết định" thủ công.)
     await _thu(co.q)
     await _giao_tu_chon(co.q, co.ds, rx, 5)
-    async with co.q.pool.acquire() as conn:
-        du, _ = await so_du_hien_tai(
-            conn, CLINIC, co.q.visit_id, datetime.now(CLINIC_TZ) + timedelta(days=2)
-        )
-    assert du.phai_tra == 0  # giao đủ lần thu mới, không nợ khách
+    # Giao đủ lần thu mới, không nợ khách (sổ nghĩa vụ — chặng 4 thay PHAI_TRA).
+    assert await no_khach_luot(co.q.pool, co.q.visit_id) == 0
 
 
 # ── Nút Hoàn tác giao: tiền giữ nguyên ────────────────────────────────────
