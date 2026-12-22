@@ -27,7 +27,7 @@ export function KhoiTien({ bc, onMo }: { bc: BaoCao; onMo: (m: Mo) => void }) {
     <section className="space-y-4 rounded-card bg-surface p-4 ring-1 ring-hairline">
       <div className="space-y-1">
         <h2 className="text-emph font-semibold text-ink">2. Dòng tiền</h2>
-        <p className="text-meta text-ink-muted">Tiền thật vào và ra trong kỳ. Thực thu = tiền vào − huỷ − hoàn. Khách trả bằng ví không tính ở đây, vì tiền đã vào từ trước.</p>
+        <p className="text-meta text-ink-muted">Tiền thật vào và ra trong kỳ. Thực thu = tiền vào − huỷ − hoàn. Khách trả bằng ví không tính ở đây, vì tiền đã vào từ trước. Tiền xét nghiệm thu hộ đối tác nằm ở sổ riêng, không cộng vào đây.</p>
       </div>
       <BangSo nhan="Dòng tiền theo hình thức" cot={["Hình thức", ...cot]} dong={[
         ...bc.theo_hinh_thuc.map(h => dong(h.ma, h.ten, h, { hinhThuc: h.ma })),

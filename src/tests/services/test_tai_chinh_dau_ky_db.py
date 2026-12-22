@@ -18,12 +18,16 @@ from clinicai.services.tai_chinh.doc.nghia_vu import (
     no_luot_da_ve,
     no_luot_tai,
 )
-from clinicai.services.tai_chinh.doc.tong_hop import lech_cac_khach
+from clinicai.services.tai_chinh.doc.tong_hop import (
+    lech_cac_khach,
+    lech_tu_moc,
+    tong_hop_ky,
+)
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
 )
-from tests.services.test_mo_phong_dong_tien_db import _lam_xong
+from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _thu
 from tests.services.test_tai_chinh_kb_dich_vu_db import (  # noqa: F401
     _ca,
     _lam_truoc_thu_sau,
@@ -88,6 +92,48 @@ async def test_no_cu_khong_ai_cham_van_co_trong_so(
         assert dau[v] == 500_000
         assert ky["dau"] == sum(dau.values())
         assert (await no_luot_tai(conn, CLINIC, den))[v] == 500_000
+
+
+async def test_ky_vat_qua_ngay_bat_so_khong_bao_lech_gia(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """Tháng đầu lên prod: khách trả tiền TRƯỚC giờ bật sổ thì có tiền mà không có
+    dòng doanh thu — không phải lỗi, màn phải nói rõ chứ không báo lệch."""
+    ca, ma = await _ca(pool, sa=500)
+    v, o, _ = await _luot(pool, ca, ma, "nghia_vu")
+    await _lam_xong(pool, ca, o["sa"])
+    await _thu(pool, ca, v)
+    await pool.execute(
+        "UPDATE event_delivery SET status = 'DONE', processed_at = now()"
+        " WHERE consumer = ANY($1::text[]) AND status <> 'DONE'",
+        [SO_DOANH_THU, SO_NGHIA_VU],
+    )
+    await _bat_so_bay_gio(pool)
+    while await dau_ky.nap_mot_vong(pool):
+        pass
+    tu = dt.datetime.combine(hom_nay_vn(), dt.time(0), CLINIC_TZ)
+    den = tu + dt.timedelta(days=1)
+    async with pool.acquire() as conn:
+        pid = str(
+            await conn.fetchval(
+                "SELECT clinic_patient_id FROM visit WHERE visit_id = $1::uuid", v
+            )
+        )
+        moc = await conn.fetchval(
+            "SELECT bat_dau FROM tai_chinh_moc WHERE clinic_id = $1::uuid", CLINIC
+        )
+        # Cân thô cả ngày thì khách này "lệch" đúng số đã trả trước giờ bật sổ…
+        assert (await lech_cac_khach(conn, CLINIC, tu=tu, den=den))[pid] == 500_000
+        # … cân từ lúc bật sổ thì không, và kỳ có phần trước mốc trả giờ bật sổ.
+        assert pid not in await lech_tu_moc(conn, CLINIC, tu=tu, den=den)
+        kq = await tong_hop_ky(conn, CLINIC, tu=tu, den=den)
+        assert kq["so_tu"] == moc
+        assert pid not in {k["khach_id"] for k in kq["can"]["khach_lech"]}
+        # Kỳ nằm trọn trước mốc: không có gì để cân. Kỳ sau mốc: không cần ghi chú.
+        truoc = tu - dt.timedelta(days=2)
+        assert await lech_tu_moc(conn, CLINIC, tu=truoc, den=tu) == {}
+        sau = await tong_hop_ky(conn, CLINIC, tu=den, den=den + dt.timedelta(days=1))
+        assert sau["so_tu"] is None
 
 
 async def test_chua_nap_xong_thi_hai_so_cho(pool: asyncpg.Pool) -> None:  # noqa: F811

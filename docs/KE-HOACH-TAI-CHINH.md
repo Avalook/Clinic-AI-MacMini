@@ -65,7 +65,7 @@ chủ) chỉ gọi **một lớp đọc** `services/tai_chinh/doc/` — mỗi c�
 | # | Câu | Mặc định đang theo | Chặn chặng |
 |---|---|---|---|
 | M1 (T3) | Phí khám ghi doanh thu lúc nào | Phiên khám **đầu tiên** của lượt hoàn tất (`consultation.completed`); không còn phiên hoàn tất nào (`consultation.reopened`) → đảo. Phiên khép bằng bàn giao không tính | 2 |
-| M2 (Q13) | Làm trước – thu sau: giảm giá ghi ngày nào | Ngày làm xong ghi **giá niêm yết**; giảm giá là dòng giảm trừ **ngày thu** | 2 |
+| M2 (Q13, AC02) | Làm trước – thu sau: giảm giá ghi ngày nào | Ngày làm xong ghi **giá niêm yết**; giảm giá là dòng giảm trừ **ngày thu**. **GIẢ ĐỊNH** — Tuyền chốt 21/12, chưa hỏi được PM và chị Hoài. Lý do không sửa ngày cũ: báo cáo ngày cũ đã chốt ca, đã gửi thì không được đổi số | 2 |
 | M3 | Vật tư bán ở quầy ghi doanh thu lúc nào | Như thuốc: **lúc thu** (hàng giao ngay) | 2 |
 | M4 | Sổ mới tính từ đâu | Từ ngày bật; mỗi khách một dòng **số dư đầu kỳ** (như sổ nợ đã làm). Ngày trước mốc: báo cáo ghi rõ "cách tính cũ" | 2, 3 |
 | M5 (T5) | Giảm giá có điều kiện bị thu hồi khi huỷ một dịch vụ | **Không thu hồi** (giữ như hôm nay) | — |
@@ -507,6 +507,31 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   - DROP bảng `payment` + cột `payment_id` (sau khi prod chạy ổn một thời gian);
   - 17 chỗ `coalesce(v.location_id, ah.location_id)`.
 
+### Đợt 22/12 — bù theo tài liệu nghiệp vụ AC01–AC13
+
+- **Thu một phần (AC03), `tai_chinh/thu_mot_phan.py`.** Phiếu ghi đúng tiền khách đưa; doanh
+  thu không bớt; phần thiếu nằm trên từng dòng (`con_no`), lần sau quầy hiện "(trả nốt)", trả
+  bao nhiêu lần cũng được. Dịch vụ đã làm thì phần thiếu là "khách nợ". Một dòng thiếu chỉ được
+  trả nốt một lần cùng lúc (ép ở Postgres).
+- **Chia tiền trả thiếu xuống dòng** (`chia_con_no`): trả đủ vật tư và liệu trình trả trước (bắt
+  buộc) → phần thiếu của lần trước → các dòng còn lại theo thứ tự hoá đơn, nên phần thiếu dồn về
+  dòng cuối. Giảm giá chia theo tỉ lệ giá trước, rồi mới tính phần thiếu. Thuốc phải trả đủ.
+- **Hoàn tác:** huỷ lần thu sau trước, lần thu trước sau. Phần thiếu đã được quản lý xoá nợ thì
+  khôi phục nợ rồi mới huỷ phiếu — nếu không, thu lại bị trừ hai lần và doanh thu hụt.
+- **Trả dư (AC04):** thu ngân bấm "Giữ … vào ví khách"; không bấm thì thối lại như cũ.
+- **Hoàn một phần ví:** quản lý nhập số tiền; phần còn lại ở trong ví.
+- **Xem riêng bốn số và truy nguồn (AC07, AC08):** màn `/bao-cao-tai-chinh`, bấm vào số ra từng
+  dòng: khách, giờ, loại dòng, sự kiện nguồn, lượt khám hoặc phiếu.
+- **"Giá trị dịch vụ chốt mới"** = Σ giá sau giảm của dịch vụ khách chốt trong kỳ. **"Đã chốt,
+  chưa thực hiện"** = đã chốt, chưa làm xong, chưa huỷ, số hiện tại (`doc/da_chot.py`).
+  Chờ Tuyền: "chốt mới" có trừ dịch vụ chốt rồi huỷ không (hôm nay vẫn tính).
+- **Thử bằng cách tua ngày** (`./scripts/tua-ngay.sh <số tuần>`, chỉ DB thử/staging: đẩy mọi mốc
+  giờ lùi N tuần nên "hôm nay" thành N tuần sau). Bốn lỗi chỉ lộ ra khi sang ngày khác, đã sửa:
+  báo cáo tuần/tháng chỉ tính ngày đầu (năm cửa đọc `den` từ `tu`; canh ở
+  `test_tham_so_cua_khong_trung_ten.py`) · kỳ vắt qua ngày bật sổ báo "Lệch" giả (nay cân từ mốc
+  và nói rõ sổ bắt đầu từ lúc nào, M4) · màn ví hiện số lúc đầu, cả khách đã tiêu hết (nay hiện
+  số còn dùng được) · màn check-out ghi "hoàn tất" khi khách còn nợ (nay có dòng "Khách còn nợ").
+
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
 
@@ -531,14 +556,12 @@ Mỗi test kiểm thêm: mở lại ngày cũ số không đổi; phương trìn
 **Chặng 0 đã viết** (`src/tests/services/test_tai_chinh_kb_*_db.py`, khung `src/tests/tai_chinh_kb.py`):
 mỗi KB chạy ba lần, một lần một lớp đọc (`tai_chinh/doc/`), `xfail(strict=True)` tới khi chặng của
 lớp ấy xong. Việc mang sang:
-- KB1 chưa có bước "hoàn 400k từ ví" (hôm nay chỉ hoàn được theo dòng, không theo số tiền) → thêm
-  khi chặng 3 có lệnh hoàn ví; lúc đó kỳ vọng ví 500k, thực thu 2.300k.
+- KB1: **xong 22/12** — có bước hoàn 400k; tiền vào 2.700k, tiền ra 400k, DT 1.800k, ví 500k.
 - KB9 làm buổi bằng SQL đặt trạng thái (khuôn bộ test liệu trình, không phát `service.completed`)
   → chặng 2 đổi sang lệnh làm xong thật trước khi gỡ `xfail`.
 - Chưa có KB cho phí khám (M1) — các KB để phí khám 0đ → thêm ở chặng 2.
-- KB3 và KB4 gộp một test (`test_kb3_kb4_tra_thieu_roi_hom_sau_tra_no`), dựng là "thu 1.500k rồi
-  BS thêm dịch vụ 500k, ghi nợ" — vì hôm nay không thu thiếu theo số tiền được. Số cuối ngày khớp
-  mục 7; chặng 1 có thu một phần thì tách lại đúng chữ "làm xong 2.000k, khách trả 1.500k".
+- KB3 và KB4 gộp một test (`test_kb3_kb4_tra_thieu_roi_hom_sau_tra_no`): **22/12 dựng lại đúng
+  chữ** — một dịch vụ 2.000k làm xong, trả 1.500k. Ca "thu đủ rồi BS thêm dịch vụ" giữ thành bài riêng.
 - Khung kiểm bắt `NotImplementedError` cả ở bước chạy bên nhận lẫn bước đọc — khi chặng 2/3 thêm
   bên nhận, chỉ bọc lời gọi hàm đọc để lỗi ở bên nhận không bị coi là "chưa làm".
 - (Soát 1b-B, 21/12) Lịch sử quầy, cách xem "sổ của tôi" (`scope_actor`):

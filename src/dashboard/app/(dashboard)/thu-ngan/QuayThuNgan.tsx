@@ -495,7 +495,7 @@ export default function QuayThuNgan({
           ? `Đã chốt dịch vụ của ${l.full_name ?? "khách"} (không có khoản thu tại quầy).`
           : mienPhi
             ? `Đã ghi nhận miễn phí (${l.full_name ?? "khách"}).`
-            : `Đã thu ${tien(p.thucThu ?? p.tongSauGiam ?? p.tong)} (${nhanPhan(p.phan ?? [])}) của ${l.full_name ?? "khách"}.`;
+            : `Đã thu ${tien(p.thucThu ?? p.tongSauGiam ?? p.tong)} (${nhanPhan(p.phan) || tenHinhThuc(p.method)}) của ${l.full_name ?? "khách"}.`;
       const ok = await gui(
         `${l.visit_id}:dich_vu`,
         {

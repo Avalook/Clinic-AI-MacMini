@@ -26,7 +26,7 @@ type DongXoa = {
 type DongVi = {
   khach_id: string; ten_khach: string | null; ma_khach: string | null; so_dien_thoai: string | null;
   visit_id: string | null; ngay_kham: string | null; nguon: string; so_tien: number; vi_khach: number;
-  co_the_hoan: boolean; hoan_toi_da: number; ly_do_khong: string | null;
+  con_lai: number; co_the_hoan: boolean; hoan_toi_da: number; ly_do_khong: string | null;
 };
 type Data = {
   so_ngay_nhac: number; co_the_xu_ly: boolean; nhom_tuoi: string[]; no: DongNo[]; da_xoa: DongXoa[]; vi: DongVi[];
@@ -186,12 +186,12 @@ export default function NoVaVi() {
                 <span className="min-w-0 text-body text-ink">
                   {d.ten_khach ?? "Khách"}{d.ma_khach ? ` · ${d.ma_khach}` : ""}
                   <span className="block text-meta text-ink-muted">
-                    {d.nguon} ngày {ngay(d.ngay_kham)} · ví cả khách {tien(d.vi_khach)}{d.so_dien_thoai ? ` · ${d.so_dien_thoai}` : ""}
+                    {d.nguon}{d.ngay_kham ? ` ngày ${ngay(d.ngay_kham)}` : ""} · ví cả khách {tien(d.vi_khach)}{d.so_dien_thoai ? ` · ${d.so_dien_thoai}` : ""}
                   </span>
                   {d.ly_do_khong ? <span className="block text-meta text-ink-muted">{d.ly_do_khong}</span> : null}
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="text-body font-semibold tabular-nums text-ink">{tien(d.so_tien)}</span>
+                  <span className="text-body font-semibold tabular-nums text-ink">{tien(d.con_lai)}</span>
                   {nutXemSo(d)}
                   {d.co_the_hoan ? <Button size="sm" variant="ghost" onClick={() => moHop({ loai: "hoan_vi", dong: d })}>Hoàn ví</Button> : null}
                 </span>
@@ -245,7 +245,7 @@ export default function NoVaVi() {
         {lenh ? (
           <div className="space-y-2">
             <p>
-              {lenh.dong.ten_khach ?? "Khách"} — {tien(lenh.dong.so_tien)}.{" "}
+              {lenh.dong.ten_khach ?? "Khách"} — {tien(lenh.loai === "hoan_vi" ? lenh.dong.con_lai : lenh.dong.so_tien)}.{" "}
               {lenh.loai === "xoa"
                 ? "Doanh thu giữ nguyên; khoản nợ này không còn tính là khách nợ. Khôi phục được bất cứ lúc nào."
                 : lenh.loai === "hoan_vi"

@@ -10,6 +10,8 @@ export type DichVu = ODoanhThu & { khoa: string; nhom: string; ten: string; so_l
 export type Khach = { khach_id: string | null; ten_khach: string | null; ma_khach: string | null };
 export type BaoCao = {
   tu: string; den: string;
+  /** Giờ bật sổ — chỉ có khi kỳ đang xem gồm phần trước giờ đó. */
+  so_tu: string | null;
   dong_tien: OTien;
   doanh_thu: { theo_nhom: Record<string, ODoanhThu>; tong: ODoanhThu };
   nghia_vu: { dau: SoDu; cuoi: SoDu };

@@ -19,7 +19,6 @@ import pytest_asyncio
 
 from clinicai.services.bill_service import hoa_don_con_no
 from clinicai.services.chi_dinh_service import ChiDinhService
-from clinicai.services.cong_no_service import CongNoService
 from clinicai.services.hoan_tac_service import HoanTacService
 from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.luot_kham_service import LuotKhamService
@@ -29,6 +28,8 @@ from clinicai.services.service_selection_service import (
     ServiceSelectionService,
     cho_khach_quyet,
 )
+from clinicai.services.tai_chinh.doc.dong_tien import su_viec_tien
+from clinicai.services.tai_chinh.doc.tong_dong_tien import gom
 from clinicai.services.tai_chinh.ghi.xu_ly_no import hoan_vi
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
@@ -36,7 +37,7 @@ from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     pool,
 )
 from tests.services.test_luot_kham_service_db import _nguoi
-from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _thu, _ve
+from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _thu
 from tests.services.test_thu_tien_xep_phong_mang_sang_db import (
     NODE,
     Ca,
@@ -272,6 +273,18 @@ async def test_kb1_chi_a(pool: asyncpg.Pool, lop: str) -> None:  # noqa: F811
     )
     assert kq["so_tien"] == 400_000
     await so.het_ngay(Ngay(tien=2300, dt=1800, vi=500))
+    # Tài liệu ghi riêng hai số: tiền vào 2.700k, tiền ra 400k.
+    async with pool.acquire() as conn:
+        tien = gom(
+            await su_viec_tien(
+                conn,
+                clinic_id=CLINIC,
+                tu=so.moc[0],
+                den=so.moc[1],
+                clinic_patient_id=so.pid,
+            )
+        )
+    assert (tien.thu, tien.ra) == (2_700_000, 400_000)
     await so.ket_thuc()
 
 
@@ -286,25 +299,7 @@ async def test_kb2_tra_truoc_hom_nay_lam_ngay_mai(pool: asyncpg.Pool, lop: str) 
     await so.ket_thuc()
 
 
-@THEO_LOP
-async def test_kb3_kb4_tra_thieu_roi_hom_sau_tra_no(
-    pool: asyncpg.Pool,  # noqa: F811
-    lop: str,
-) -> None:
-    """Làm xong 2.000k, khách trả 1.500k (phần đã thu trước khi BS thêm dịch vụ
-    500k), ghi nợ, về. Hôm sau quay lại trả 500k."""
-    ca, ma = await _ca(pool, chinh=1500, them=500)
-    v, o, so = await _luot(pool, ca, {"chinh": ma["chinh"]}, lop)
-    await _lam_xong(pool, ca, o["chinh"])
-    await _thu(pool, ca, v)
-    them = (await _chi_dinh(pool, ca, v, [ma["them"]]))[ma["them"]]
-    await _lam_xong(pool, ca, them)
-    await CongNoService(pool).ghi(identity=ca.le_tan, visit_id=v, ly_do="Quên ví")
-    await _ve(pool, ca, v)
-    await so.het_ngay(Ngay(tien=1500, dt=2000, no=500))
-    await _thu(pool, ca, v)
-    await so.het_ngay(Ngay(tien=500))
-    await so.ket_thuc()
+# KB3, KB4 (trả thiếu rồi hôm sau trả nợ): ``test_thu_mot_phan_db.py``.
 
 
 @THEO_LOP

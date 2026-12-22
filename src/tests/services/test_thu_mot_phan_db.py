@@ -15,6 +15,7 @@ import pytest
 
 from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.services.bill_service import hoa_don_con_no_lo
+from clinicai.services.cong_no_service import CongNoService
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.tai_chinh.ghi.xu_ly_no import hoan_vi, khoi_phuc_no, xoa_no
 from clinicai.services.tai_chinh.vi import vi_kha_dung
@@ -23,10 +24,11 @@ from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
 )
-from tests.services.test_mo_phong_dong_tien_db import _lam_xong
+from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _ve
 from tests.services.test_tai_chinh_kb_dich_vu_db import (  # noqa: F401
     _bo,
     _ca,
+    _chi_dinh,
     _lam_truoc_thu_sau,
     _luot,
     _xac_minh,
@@ -227,6 +229,45 @@ async def test_da_xoa_phan_thieu_thi_khoi_phuc_truoc_khi_huy_phieu(
     )
     await _huy(pool, ca, v, l1)
     assert await _con_no(pool, v) == 2000 * K
+
+
+@THEO_LOP
+async def test_kb3_kb4_tra_thieu_roi_hom_sau_tra_no(
+    pool: asyncpg.Pool,  # noqa: F811
+    lop: str,
+) -> None:
+    """MỘT dịch vụ 2.000k làm xong, khách trả 1.500k, ghi nợ, về. Hôm sau trả 500k:
+    doanh thu không ghi thêm."""
+    ca, ma = await _ca(pool, chinh=2000)
+    v, o, so = await _luot(pool, ca, ma, lop)
+    await _lam_xong(pool, ca, o["chinh"])
+    await _tra(pool, ca, v, 1500)
+    await CongNoService(pool).ghi(identity=ca.le_tan, visit_id=v, ly_do="Quên ví")
+    await _ve(pool, ca, v)
+    await so.het_ngay(Ngay(tien=1500, dt=2000, no=500))
+    await _tra(pool, ca, v)
+    await so.het_ngay(Ngay(tien=500))
+    await so.ket_thuc()
+
+
+@THEO_LOP
+async def test_thu_du_roi_bs_them_dich_vu_hom_sau_tra_no(
+    pool: asyncpg.Pool,  # noqa: F811
+    lop: str,
+) -> None:
+    """Đã thu đủ 1.500k, BS thêm dịch vụ 500k rồi làm xong, ghi nợ, về. Hôm sau trả."""
+    ca, ma = await _ca(pool, chinh=1500, them=500)
+    v, o, so = await _luot(pool, ca, {"chinh": ma["chinh"]}, lop)
+    await _lam_xong(pool, ca, o["chinh"])
+    await _tra(pool, ca, v)
+    them = (await _chi_dinh(pool, ca, v, [ma["them"]]))[ma["them"]]
+    await _lam_xong(pool, ca, them)
+    await CongNoService(pool).ghi(identity=ca.le_tan, visit_id=v, ly_do="Quên ví")
+    await _ve(pool, ca, v)
+    await so.het_ngay(Ngay(tien=1500, dt=2000, no=500))
+    await _tra(pool, ca, v)
+    await so.het_ngay(Ngay(tien=500))
+    await so.ket_thuc()
 
 
 async def test_huy_lan_cho_ck_khi_phan_thieu_da_xoa_no(pool: asyncpg.Pool) -> None:  # noqa: F811

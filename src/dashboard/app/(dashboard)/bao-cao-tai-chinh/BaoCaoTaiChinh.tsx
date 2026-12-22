@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import LichKhoangNgay from "@/components/ui/LichKhoangNgay";
-import { fmtDate } from "@/lib/datetime";
+import { fmtDate, fmtDateTime } from "@/lib/datetime";
 import { todayVn } from "@/lib/roster";
 import { khoangNhanh, type Khoang } from "@/lib/thanh-ngay";
 import HopTruyNguon from "./HopTruyNguon";
@@ -38,6 +38,11 @@ export default function BaoCaoTaiChinh() {
       {dangTai ? <p role="status" className="text-body text-ink-muted">Đang tải báo cáo…</p> : null}
       {data ? (
         <>
+          {data.so_tu ? (
+            <p role="note" className="rounded-control bg-surface-sunken p-3 text-body text-ink">
+              Sổ doanh thu bắt đầu ghi từ {fmtDateTime(data.so_tu)}. Phần trước đó chỉ có tiền vào và ra, chưa có doanh thu; phép cân cũng chỉ tính từ lúc ấy.
+            </p>
+          ) : null}
           <KhoiDoanhThu bc={data} q={q} onMo={setMo} />
           <KhoiTien bc={data} onMo={setMo} />
           <KhoiNghiaVu bc={data} onMo={setMo} />
