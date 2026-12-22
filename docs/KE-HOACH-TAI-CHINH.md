@@ -486,6 +486,27 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   `_CHUA_LAM` → gọi `dich_vu_da_ve_con_cho`; câu hướng dẫn "đánh dấu không làm ở phòng" → nút sang khu Q4.
 - Chưa có: trigger notify cho `hen_lam_dot_sau` (màn tự tải lại sau khi bấm).
 
+**Chặng 6 đã làm (22/12) — dọn.**
+- **Ngừng ghi `payment`:**
+  - `_ghi_da_thu` không còn INSERT, `void_payment` không còn UPDATE bảng ấy;
+  - "đã thu chưa" ở mọi nơi = có lần `payment_cycle` PAID (quầy, check-out, xem lượt, tiến trình, ghi chú khách, nhà thuốc, chỉ định, báo cáo `khach-con-no.sql`);
+  - chống thu trùng thuốc vẫn ép ở Postgres (`uq_payment_cycle_thuoc_mot_lan_song` + khoá lượt); dịch vụ vốn thu nhiều lần;
+  - huỷ lần thu legacy chỉ khi nó là lần PAID mới nhất (đúng luật cũ "lần hình chiếu đang trỏ");
+  - bỏ kiểm "khoản đã thu gắn sai bệnh nhân": lần thu gắn lượt;
+  - POS outbox bỏ khoá `payment_id`; sự kiện `payment.*` trong `event_log` dùng `aggregate_id` = lần thu;
+  - 8 màn nghe tin `payment_cycle` thay `payment`;
+  - còn 3 chỗ ĐỌC `payment` (luật chặn "tiền dịch vụ cũ không truy được dòng", `finance_gate.py` và `bill_service.py`), đọc dữ liệu đã đóng băng, bỏ khi DROP bảng;
+  - test đếm `test_duong_payment_da_tat.py`: ghi 0, nghe 0, đọc ≤ 3.
+- **Khoá ngoại** (migration `20261222120000`):
+  - `payment_bill_line` → `visit`, `tien_hoan_thuoc` → `payment_bill_line`, `vat_tu_ban` → `payment_cycle`;
+  - thêm `NOT VALID`, VALIDATE khi không có dòng cũ mồ côi (có thì giữ NOT VALID, in NOTICE, không sửa dữ liệu).
+- **`don_khach_thu`** khai thêm `hen_lam_dot_sau`, `vat_tu_ban`, `tien_hoan_thuoc` (`20261222110000`).
+- **CHƯA làm, chờ Tuyền:**
+  - DROP `ket_tien_mat_ca` (bảng còn dữ liệu thật — cổng 2; code đã thôi dùng từ 03/12);
+  - dòng "nợ" của khối Dòng tiền vẫn đọc sổ nợ cũ `doc_so_no_ky`. Chuyển sang sổ nghĩa vụ thì số trên màn đổi (cổng 3), và phải chốt cách tách TM/CK của "nợ thu được";
+  - DROP bảng `payment` + cột `payment_id` (sau khi prod chạy ổn một thời gian);
+  - 17 chỗ `coalesce(v.location_id, ah.location_id)`.
+
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
 

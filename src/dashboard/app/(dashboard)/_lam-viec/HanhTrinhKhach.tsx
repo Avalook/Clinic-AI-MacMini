@@ -57,7 +57,7 @@ const BANG_NGHE = [
   "luot_dong_thoi_gian",
   "queue_entry",
   "service_order",
-  "payment",
+  "payment_cycle",
   "visit",
   "consultation",
   // Sổ thêm / bỏ / hoàn tác chỉ định (Khối 2, 06/10/2026).

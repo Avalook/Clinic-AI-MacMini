@@ -204,14 +204,16 @@ async def test_golden_hai_lan_thu_chi_thu_phan_con_no(q: Quay) -> None:
     assert await _dong_cua(q, c2) == {("service_order", xn)}
     assert (await _hd(q)).dong == []
 
-    # Sự thật tài chính là sổ, không phải hình chiếu: SA phủ bởi lần #1 dù
-    # hình chiếu `payment` nay trỏ lần #2.
-    proj = await q.pool.fetchval(
-        "SELECT payment_cycle_id::text FROM payment WHERE visit_id = $1::uuid"
-        " AND kind = 'dich_vu'",
-        q.visit_id,
+    # Sự thật tài chính là sổ lần thu (bảng `payment` ngừng ghi 22/12/2026):
+    # tổng đã thu = cả hai lần; SA phủ bởi lần #1, XN bởi lần #2.
+    assert (
+        await q.pool.fetchval(
+            "SELECT sum(amount) FROM payment_cycle WHERE visit_id = $1::uuid"
+            " AND kind = 'dich_vu' AND status = 'PAID'",
+            q.visit_id,
+        )
+        == 570_000
     )
-    assert proj == c2
     g = await _gate(q, sa, xn)
     assert (g[sa].finance_state, g[sa].coverage_cycle_id) == ("PAID", c1)
     assert (g[xn].finance_state, g[xn].coverage_cycle_id) == ("PAID", c2)
@@ -610,24 +612,31 @@ async def test_phieu_da_co_hoan_tien_thi_khong_huy_duoc(q: Quay) -> None:
         )
 
 
-async def test_huy_lan_cu_giu_nghia_lan_paid_khac_va_dung_lai_hinh_chieu(
+async def _so_thu_dich_vu(q: Quay) -> tuple[dict[str, str], int]:
+    """Sổ lần thu dịch vụ của lượt: {lần thu: trạng thái}, tổng ĐÃ THU (PAID).
+    Sự thật tiền là payment_cycle — bảng `payment` ngừng ghi 22/12/2026."""
+    rows = await q.pool.fetch(
+        "SELECT payment_cycle_id::text AS c, status, amount FROM payment_cycle"
+        " WHERE visit_id = $1::uuid AND kind = 'dich_vu'",
+        q.visit_id,
+    )
+    return (
+        {r["c"]: r["status"] for r in rows},
+        sum(int(r["amount"]) for r in rows if r["status"] == "PAID"),
+    )
+
+
+async def test_huy_lan_cu_lan_paid_khac_giu_nguyen_roi_huy_not_lan_con_lai(
     q: Quay,
 ) -> None:
     sa = await _cd(q, "SA")
-    c1 = (await _thu(q))["payment_cycle_id"]
+    c1 = (await _thu(q))["payment_cycle_id"]  # khám 150k + SA 200k
     xn = await _cd(q, "XN")
-    c2 = (await _thu(q))["payment_cycle_id"]
+    c2 = (await _thu(q))["payment_cycle_id"]  # XN 200k
     svc = PaymentService(q.pool)
+    assert await _so_thu_dich_vu(q) == ({c1: "PAID", c2: "PAID"}, 550_000)
 
-    async def proj() -> tuple[str, str]:
-        r = await q.pool.fetchrow(
-            "SELECT payment_cycle_id::text AS c, status FROM payment"
-            " WHERE visit_id = $1::uuid AND kind = 'dich_vu'",
-            q.visit_id,
-        )
-        return (r["c"], r["status"])
-
-    # Huỷ lần CŨ: hình chiếu vẫn trỏ #2, XN vẫn PAID.
+    # Huỷ lần CŨ: chỉ #1 thành VOIDED, #2 giữ PAID, XN vẫn PAID.
     await svc.void_payment(
         payment_cycle_id=c1,
         visit_id=q.visit_id,
@@ -635,11 +644,11 @@ async def test_huy_lan_cu_giu_nghia_lan_paid_khac_va_dung_lai_hinh_chieu(
         reason="Huỷ lần một",
         identity=q.thu_ngan,
     )
-    assert await proj() == (c2, "PAID")
+    assert await _so_thu_dich_vu(q) == ({c1: "VOIDED", c2: "PAID"}, 200_000)
     g = await _gate(q, sa, xn)
     assert g[xn].finance_state == "PAID"
     assert g[sa].finance_state == "DUE"  # phiếu huỷ → thu lại được (24/09/2026)
-    # Huỷ lần đang được trỏ khi không còn lần PAID nào khác → VOIDED.
+    # Huỷ nốt lần PAID còn lại → không còn đồng nào đã thu.
     await svc.void_payment(
         payment_cycle_id=c2,
         visit_id=q.visit_id,
@@ -647,10 +656,10 @@ async def test_huy_lan_cu_giu_nghia_lan_paid_khac_va_dung_lai_hinh_chieu(
         reason="Huỷ lần hai",
         identity=q.thu_ngan,
     )
-    assert await proj() == (c2, "VOIDED")
+    assert await _so_thu_dich_vu(q) == ({c1: "VOIDED", c2: "VOIDED"}, 0)
 
 
-async def test_huy_lan_dang_tro_thi_hinh_chieu_ve_lan_paid_con_lai(q: Quay) -> None:
+async def test_huy_lan_moi_nhat_thi_lan_paid_cu_giu_nguyen(q: Quay) -> None:
     await _cd(q, "SA")
     c1 = (await _thu(q))["payment_cycle_id"]
     await _cd(q, "XN")
@@ -662,12 +671,7 @@ async def test_huy_lan_dang_tro_thi_hinh_chieu_ve_lan_paid_con_lai(q: Quay) -> N
         reason="Huỷ lần hai",
         identity=q.thu_ngan,
     )
-    r = await q.pool.fetchrow(
-        "SELECT payment_cycle_id::text AS c, status, amount FROM payment"
-        " WHERE visit_id = $1::uuid AND kind = 'dich_vu'",
-        q.visit_id,
-    )
-    assert (r["c"], r["status"], r["amount"]) == (c1, "PAID", 350_000)
+    assert await _so_thu_dich_vu(q) == ({c1: "PAID", c2: "VOIDED"}, 350_000)
 
 
 async def _dong_sa(q: Quay, cycle: str, sa: str) -> str:

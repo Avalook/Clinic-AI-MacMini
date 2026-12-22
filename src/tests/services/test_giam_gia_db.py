@@ -158,12 +158,14 @@ async def test_giam_het_la_lan_thu_0d_da_thu(pool: asyncpg.Pool) -> None:
         kq["payment_cycle_id"],
     )
     assert n_phan == 0
-    assert (
-        await pool.fetchval(
-            "SELECT amount FROM payment WHERE id = $1::uuid", c["payment_id"]
-        )
-        == 0
+    # Sổ đã thu của lượt (payment_cycle PAID — bảng `payment` ngừng ghi
+    # 22/12/2026): đúng một lần thu, tổng 0đ.
+    da_thu = await pool.fetchrow(
+        "SELECT count(*) AS n, sum(amount) AS tong FROM payment_cycle"
+        " WHERE visit_id = $1::uuid AND kind = 'dich_vu' AND status = 'PAID'",
+        q.visit_id,
     )
+    assert da_thu is not None and (da_thu["n"], da_thu["tong"]) == (1, 0)
     # Khách rời hàng chờ thu như đã thu.
     assert q.visit_id not in (await _dong(q))["_bang"]["ds_cho_thu"]
     dong = await _dong_anh(pool, kq["payment_cycle_id"])

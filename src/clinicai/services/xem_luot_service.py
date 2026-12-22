@@ -726,13 +726,18 @@ class XemLuotService:
     ) -> list[dict[str, Any]]:
         rows = await conn.fetch(
             """
-            SELECT pm.id::text AS id, pm.kind, pm.status, pm.amount, pm.paid_at,
-                   pm.voided_at, pm.void_reason, s.full_name AS nguoi_thu,
-                   vb.full_name AS nguoi_huy, pm.paid_by_text
-              FROM payment pm
-              LEFT JOIN staff s ON s.id = pm.paid_by_staff_id
-              LEFT JOIN staff vb ON vb.id = pm.voided_by_staff_id
+            SELECT pm.payment_cycle_id::text AS id, pm.kind, pm.status, pm.amount,
+                   pm.paid_at,
+                   CASE WHEN pm.status = 'VOIDED' THEN pm.closed_at END AS voided_at,
+                   CASE WHEN pm.status = 'VOIDED' THEN pm.close_reason END
+                       AS void_reason,
+                   s.full_name AS nguoi_thu, vb.full_name AS nguoi_huy,
+                   NULL::text AS paid_by_text
+              FROM payment_cycle pm
+              LEFT JOIN staff s ON s.id = pm.confirmed_by
+              LEFT JOIN staff vb ON vb.id = pm.closed_by
              WHERE pm.clinic_id = $1::uuid AND pm.visit_id = $2::uuid
+               AND pm.status IN ('PAID', 'VOIDED')
              ORDER BY pm.paid_at NULLS LAST, pm.created_at
             """,
             cid,

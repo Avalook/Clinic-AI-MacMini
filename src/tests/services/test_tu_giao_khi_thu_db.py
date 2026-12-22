@@ -455,15 +455,16 @@ async def _tien(q: Quay, cycle: str) -> dict[str, Any]:  # noqa: F811
         " ORDER BY name_snapshot, quantity",
         cycle,
     )
+    # Mọi lần thu của lượt (payment_cycle — bảng `payment` ngừng ghi 22/12/2026).
     tt = await q.pool.fetch(
-        "SELECT kind, status, amount FROM payment WHERE visit_id = $1::uuid"
+        "SELECT kind, status, amount FROM payment_cycle WHERE visit_id = $1::uuid"
         " ORDER BY created_at, amount",
         q.visit_id,
     )
     return {
         "lan": dict(lan),
         "dong": [dict(r) for r in dong],
-        "payment": [dict(r) for r in tt],
+        "lan_thu_cua_luot": [dict(r) for r in tt],
     }
 
 

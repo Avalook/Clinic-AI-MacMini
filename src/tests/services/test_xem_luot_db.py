@@ -157,29 +157,18 @@ def test_khoang_ngay_rac_ve_mac_dinh_khong_nem() -> None:
 async def test_thu_ngan_xem_giao_dich_ca_dong_da_huy(kb: KichBan) -> None:
     from clinicai.services.cashier_board_service import CashierBoardService
 
-    khach = await kb.pool.fetchval(
-        "SELECT clinic_patient_id FROM visit WHERE visit_id = $1::uuid", kb.visit_id
-    )
-    # Phiếu thu KIỂU CŨ (trước CP2) đã huỷ + dòng sổ `legacy` mà migration
-    # 20260919000002 dựng cho nó: phương thức NULL — không đoán.
-    pid = await kb.pool.fetchval(
-        "INSERT INTO payment (clinic_id, visit_id, clinic_patient_id, kind, status,"
-        " amount, paid_at, voided_at, voided_by_staff_id, void_reason)"
-        " VALUES ($1::uuid, $2::uuid, $3, 'dich_vu', 'VOIDED', 150000, now(), now(),"
-        " $4::uuid, 'Thu nhầm') RETURNING id",
-        kb.bac_si.clinic_id,
-        kb.visit_id,
-        khach,
-        kb.le_tan.staff_id,
-    )
+    # Lần thu `legacy` đã huỷ (như migration 20260919000002 dựng cho phiếu thu
+    # kiểu cũ trước CP2): phương thức NULL — không đoán. Chỉ ghi payment_cycle
+    # (bảng `payment` ngừng ghi 22/12/2026).
     await kb.pool.execute(
         "INSERT INTO payment_cycle (payment_cycle_id, clinic_id, visit_id, kind,"
-        " payment_id, amount, status, legacy, created_at, paid_at, closed_at,"
-        " closed_by, close_reason)"
-        " SELECT payment_cycle_id, clinic_id, visit_id, kind, id, amount, status,"
-        " true, paid_at, paid_at, voided_at, voided_by_staff_id, void_reason"
-        " FROM payment WHERE id = $1",
-        pid,
+        " amount, status, legacy, created_at, paid_at, closed_at, closed_by,"
+        " close_reason)"
+        " VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'dich_vu', 150000,"
+        " 'VOIDED', true, now(), now(), now(), $3::uuid, 'Thu nhầm')",
+        kb.bac_si.clinic_id,
+        kb.visit_id,
+        kb.le_tan.staff_id,
     )
     kq = await CashierBoardService(kb.pool).giao_dich(
         identity=_ai(ClinicRole.CASHIER, kb), tu=None, den=None

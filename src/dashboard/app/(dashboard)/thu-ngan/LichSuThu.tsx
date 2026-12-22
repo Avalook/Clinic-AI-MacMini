@@ -30,7 +30,6 @@ const BANG_LICH_SU = [
   "payment_cycle",
   "payment_cycle_doi_hinh_thuc",
   "anh_chuyen_khoan",
-  "payment",
   "tai_khoan_nhan",
 ] as const;
 

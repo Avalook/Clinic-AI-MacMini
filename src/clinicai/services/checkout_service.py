@@ -505,10 +505,11 @@ class CheckoutService:
             tien = await conn.fetch(
                 """
                 SELECT pm.kind, pm.amount, pm.status, pm.paid_at,
-                       pm.voided_at IS NOT NULL AS da_huy
-                  FROM public.payment pm
+                       pm.status = 'VOIDED' AS da_huy
+                  FROM public.payment_cycle pm
                  WHERE pm.visit_id = $2::uuid AND pm.clinic_id = $1::uuid
-                 ORDER BY pm.paid_at NULLS LAST
+                   AND pm.status IN ('PAID', 'VOIDED')
+                 ORDER BY pm.paid_at NULLS LAST, pm.created_at
                 """,
                 identity.clinic_id,
                 visit_id,

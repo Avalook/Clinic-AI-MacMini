@@ -47,10 +47,10 @@ export interface CheckoutRow {
 const BANG_CHECKOUT = [
   "visit",
   "work_item",
-  "payment",
+  "payment_cycle",
   "service_order",
   "consultation",
-  // Ghi nợ / huỷ ghi nợ / thu nợ (01/10/2026) — thu nợ báo qua `payment`.
+  // Ghi nợ / huỷ ghi nợ / thu nợ (01/10/2026) — thu nợ báo qua `payment_cycle`.
   "cong_no",
 ] as const;
 

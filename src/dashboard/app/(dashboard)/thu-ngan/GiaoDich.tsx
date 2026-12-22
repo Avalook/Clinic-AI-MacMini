@@ -67,7 +67,6 @@ const BANG_GIAO_DICH = [
   "payment_cycle",
   "payment_cycle_doi_hinh_thuc",
   "anh_chuyen_khoan",
-  "payment",
 ] as const;
 
 function homNay(): string {

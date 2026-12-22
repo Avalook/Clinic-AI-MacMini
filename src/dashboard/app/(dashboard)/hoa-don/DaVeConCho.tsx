@@ -16,7 +16,11 @@ import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
 import { loiDocDuoc } from "@/lib/loi-doc-duoc";
 
 import { guiThaoTac } from "../_lam-viec/api";
+import { useNgheBang } from "../dung-nghe-bang";
 import { daTon, ngayGio, tien } from "./types";
+
+/** Bảng quyết định danh sách — đều có trigger `trg_notify_*`. */
+const BANG_NGHE = ["hen_lam_dot_sau", "service_order", "visit", "payment_cycle"] as const;
 
 type Dong = {
   order_id: string;
@@ -79,6 +83,9 @@ export default function DaVeConCho({ coSo }: { coSo: string }) {
       bo = true;
     };
   }, [coSo, lan]);
+
+  // Máy khác hẹn / bỏ hẹn / bỏ chỉ định / thu tiền → danh sách tự mới.
+  useNgheBang(BANG_NGHE, () => setLan((x) => x + 1));
 
   async function chay(viec: () => Promise<string | null>) {
     setDang(true);

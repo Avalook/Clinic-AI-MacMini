@@ -9,6 +9,7 @@ boundary, where the backend is operating with owner privileges.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -100,6 +101,19 @@ def _identity(role: ClinicRole) -> StaffIdentity:
         location_id="fe45d9f6-0d67-428d-9d16-5ba5c36befff",
         location_name="Kim Ngưu",
     )
+
+
+_GHI_BANG_PAYMENT = re.compile(r"\b(INTO|UPDATE|DELETE\s+FROM)\s+payment(?!\w)", re.I)
+
+
+def _khong_ghi_bang_payment(conn: AsyncMock) -> None:
+    """Bảng `payment` (hình chiếu cũ) ngừng ghi từ 22/12/2026 — không câu SQL nào
+    của connection giả được INSERT/UPDATE/DELETE vào nó (payment_cycle,
+    payment_bill_line… không tính)."""
+    for ham in (conn.execute, conn.fetchrow, conn.fetchval, conn.fetch):
+        for call in ham.await_args_list:
+            if call.args and isinstance(call.args[0], str):
+                assert not _GHI_BANG_PAYMENT.search(call.args[0]), call.args[0]
 
 
 @pytest.mark.asyncio
@@ -465,8 +479,6 @@ async def test_payment_derives_patient_from_locked_visit() -> None:
     # Tiền dịch vụ không còn dựa vào hình chiếu `payment` (test_thu_dich_vu_nhieu_
     # lan_db); luật này vẫn ở nhánh thuốc. 30/11: khoá lô lúc thu được giả lập.
     pool, conn, _ = _pool_and_conn()
-    payment_id = "a9000000-0000-4000-8000-000000000001"
-    cycle_id = "aa000000-0000-4000-8000-000000000001"
     conn.fetchrow.side_effect = [
         {
             "kham_xong": True,
@@ -475,8 +487,7 @@ async def test_payment_derives_patient_from_locked_visit() -> None:
             "staff_in_clinic": True,
         },
         None,  # không có lần chuyển khoản chờ xác minh (CP2)
-        None,  # chưa có phiếu thu
-        {"id": payment_id, "payment_cycle_id": cycle_id},
+        None,  # chưa có lần thu PAID
     ]
     enqueue = AsyncMock()
 
@@ -500,26 +511,23 @@ async def test_payment_derives_patient_from_locked_visit() -> None:
             identity=_identity(ClinicRole.CASHIER),
         )
 
-    payment_write = conn.fetchrow.await_args_list[3]
-    assert payment_write.args[2] == PATIENT_ID
-    # CP2: mã lần thu là CHÍNH dòng payment_cycle vừa ghi, không sinh ngầm.
-    assert "payment_cycle_id  = EXCLUDED.payment_cycle_id" in payment_write.args[0]
-    # Chỉ đè hình chiếu khi nó đã VOIDED (thuốc) — và luôn trong đúng phòng khám
-    # (tenant-scope audit: upsert không được ghi đè dòng của phòng khám khác).
-    assert "WHERE payment.clinic_id = EXCLUDED.clinic_id" in payment_write.args[0]
-    assert "payment.status = 'VOIDED'" in payment_write.args[0]
+    # Bảng `payment` ngừng ghi 22/12/2026: sự thật là dòng payment_cycle.
+    _khong_ghi_bang_payment(conn)
     lan_thu = next(
         c
         for c in conn.execute.await_args_list
         if "INSERT INTO payment_cycle" in c.args[0]
     )
     ma_lan_thu = lan_thu.args[1]
-    assert payment_write.args[8] == ma_lan_thu
+    assert lan_thu.args[3] == VISIT_ID
     enqueue_call = enqueue.await_args
     assert enqueue_call is not None
+    # CP2: mã lần thu là CHÍNH dòng payment_cycle vừa ghi, không sinh ngầm.
     assert enqueue_call.kwargs["subject_id"] == ma_lan_thu
     assert enqueue_call.kwargs["payload"]["clinic_reference"] == ma_lan_thu
-    assert enqueue_call.kwargs["payload"]["payment_id"] == payment_id
+    # Bệnh nhân lấy từ lượt đã khoá, không từ trình duyệt (gửi None).
+    assert enqueue_call.kwargs["payload"]["patient_reference"] == PATIENT_ID
+    assert "payment_id" not in enqueue_call.kwargs["payload"]
     assert any(
         call.args[1] == "payment.confirmed" for call in conn.execute.await_args_list
     )
@@ -570,49 +578,8 @@ async def test_paid_amount_change_requires_void_first() -> None:
     conn.execute.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_paid_row_for_wrong_patient_requires_void_first() -> None:
-    # Lifecycle v1 Slice 3: tiền dịch vụ không còn dựa vào hình chiếu `payment`
-    # (thu nhiều lần, biên nhận trong giao dịch — xem test_thu_dich_vu_nhieu_lan_db).
-    # Luật được canh ở đây vẫn nguyên ở nhánh thuốc, nên test chạy trên "thuoc".
-    pool, conn, _ = _pool_and_conn()
-    conn.fetchrow.side_effect = [
-        {
-            "kham_xong": True,
-            "hen_khop": True,
-            "clinic_patient_id": PATIENT_ID,
-            "staff_in_clinic": True,
-        },
-        None,  # không có lần chờ xác minh (CP2)
-        {
-            "id": "a9000000-0000-4000-8000-000000000001",
-            "status": "PAID",
-            "amount": 100_000,
-            "payment_cycle_id": "aa000000-0000-4000-8000-000000000001",
-            "clinic_patient_id": OTHER_PATIENT_ID,
-            "bill_revision": None,
-        },
-    ]
-
-    # Hoá đơn máy chủ hiện là 100_000đ (DB giả không có bảng giá).
-    with (
-        pytest.raises(ConflictError, match="sai bệnh nhân"),
-        patch(
-            "clinicai.services.payment_service.tinh_hoa_don",
-            new=AsyncMock(return_value=_hoa_don_dich_vu(100_000)),
-        ),
-    ):
-        await PaymentService(pool).record_payment(
-            visit_id=VISIT_ID,
-            kind="thuoc",
-            idempotency_key=f"test-{uuid.uuid4().hex}",
-            amount=100_000,
-            clinic_patient_id=PATIENT_ID,
-            identity=_identity(ClinicRole.CASHIER),
-        )
-
-    assert len(conn.fetchrow.await_args_list) == 3
-    conn.execute.assert_not_awaited()
+# test_paid_row_for_wrong_patient_requires_void_first — Bỏ 22/12/2026: lần thu
+# gắn lượt nên không còn ca gắn sai bệnh nhân (bảng payment ngừng ghi).
 
 
 @pytest.mark.asyncio
@@ -733,21 +700,13 @@ async def test_void_is_auditable_soft_reversal_not_a_delete() -> None:
     # (thu nhiều lần, biên nhận trong giao dịch — xem test_thu_dich_vu_nhieu_lan_db).
     # Luật được canh ở đây vẫn nguyên ở nhánh thuốc, nên test chạy trên "thuoc".
     pool, conn, _ = _pool_and_conn()
-    payment_id = "a9000000-0000-4000-8000-000000000001"
     cycle_id = "aa000000-0000-4000-8000-000000000001"
     # Quyền thu còn; không có khoản hoàn đang chờ.
     conn.fetchval.side_effect = lambda sql, *_a: "payment_refund" not in sql
-    # Khoá lượt → khoá ĐÚNG lần thu được nhắm (review CP2 #1) → UPDATE payment.
+    # Khoá lượt → khoá ĐÚNG lần thu được nhắm (review CP2 #1) → UPDATE payment_cycle.
     conn.fetchrow.side_effect = [
         {"clinic_patient_id": PATIENT_ID},
-        {"status": "PAID", "amount": 150_000, "payment_cycle_id": cycle_id},
-        {
-            "id": payment_id,
-            "amount": 150_000,
-            "payment_cycle_id": cycle_id,
-            "paid_by_staff_id": STAFF_ID,
-            "paid_at": datetime(2026, 7, 30, tzinfo=timezone.utc),
-        },
+        _lan_thu_paid(cycle_id, 150_000, confirmed_by=STAFF_ID),
     ]
     enqueue = AsyncMock()
 
@@ -763,13 +722,18 @@ async def test_void_is_auditable_soft_reversal_not_a_delete() -> None:
             identity=_identity(ClinicRole.CASHIER),
         )
 
-    mutation_sql = conn.fetchrow.await_args.args[0]
-    assert "UPDATE payment" in mutation_sql
-    assert "payment_cycle_id = $7::uuid" in mutation_sql  # đúng lần thu, không trượt
+    huy = _cau_huy_lan_thu(conn)
+    assert huy is not None
+    mutation_sql = huy.args[0]
+    assert "payment_cycle_id = $1::uuid" in mutation_sql  # đúng lần thu, không trượt
+    assert huy.args[1] == cycle_id
     assert "status = 'VOIDED'" in mutation_sql
-    assert "void_reason" in mutation_sql
-    assert "DELETE FROM payment" not in mutation_sql
+    assert "close_reason" in mutation_sql
+    assert huy.args[3] == "Khách đổi phương thức thanh toán"
+    # Huỷ mềm: không xoá dòng nào, không còn ghi hình chiếu `payment`.
+    _khong_ghi_bang_payment(conn)
     statements = " ".join(str(call.args[0]) for call in conn.execute.await_args_list)
+    assert "DELETE FROM payment" not in statements
     assert "pg_advisory_xact_lock" in statements
     assert "UPDATE pos_outbox" in statements
     assert "kind = 'invoice'" in statements
@@ -789,41 +753,83 @@ async def test_void_is_auditable_soft_reversal_not_a_delete() -> None:
     void_payload = json.loads(void_event.args[3])
     assert void_payload["amount"] == 150_000
     assert void_payload["void_reason"] == "Khách đổi phương thức thanh toán"
+    # Người thu gốc đọc từ chính lần thu (confirmed_by), không từ `payment`.
+    assert void_payload["original_paid_by_staff_id"] == STAFF_ID
 
 
-async def _huy_phieu_thuoc_nguoi_khac_thu() -> list[object]:
+NGUOI_THU_KHAC = "a5000000-0000-4000-8000-000000000002"
+
+
+def _lan_thu_paid(cycle_id: str, amount: int, *, confirmed_by: str) -> dict[str, Any]:
+    """Dòng payment_cycle PAID (không legacy) như `_khoa_lan_thu` đọc ra."""
+    return {
+        "payment_cycle_id": cycle_id,
+        "status": "PAID",
+        "method": "CASH",
+        "amount": amount,
+        "bill_revision": None,
+        "reference": None,
+        "can_doi_soat": False,
+        "doi_soat_ly_do": None,
+        "created_by": confirmed_by,
+        "confirmed_by": confirmed_by,
+        "legacy": False,
+        "paid_at": datetime(2026, 7, 30, tzinfo=timezone.utc),
+    }
+
+
+def _cau_huy_lan_thu(conn: AsyncMock) -> Any:
+    """Câu UPDATE payment_cycle → VOIDED (None nếu không chạy)."""
+    return next(
+        (
+            c
+            for c in conn.execute.await_args_list
+            if "UPDATE payment_cycle" in str(c.args[0])
+            and "status = 'VOIDED'" in str(c.args[0])
+        ),
+        None,
+    )
+
+
+async def _huy_phieu_thuoc_nguoi_khac_thu(*, duoc_huy: bool) -> AsyncMock:
     from clinicai.core.exceptions import SafetyGateError
     from clinicai.services.payment_service import PaymentService
 
     pool, conn, _ = _pool_and_conn()
+    cycle_id = "aa000000-0000-4000-8000-000000000001"
+    # Phiếu thu vẫn PAID nhưng do NGƯỜI KHÁC thu.
     conn.fetchrow.side_effect = [
         {"clinic_patient_id": PATIENT_ID},
-        {"status": "PAID", "amount": 100_000},
-        None,
+        _lan_thu_paid(cycle_id, 100_000, confirmed_by=NGUOI_THU_KHAC),
     ]
-    # Không có khoản hoàn chờ; phiếu thu vẫn còn nhưng là của người khác.
+    # Không có khoản hoàn chờ.
     conn.fetchval.side_effect = lambda sql, *_a: "payment_refund" not in sql
-    with pytest.raises(SafetyGateError, match="thu ngân đã thu"):
-        await PaymentService(pool).void_payment(
-            payment_cycle_id="aa000000-0000-4000-8000-000000000001",
-            visit_id=VISIT_ID,
-            kind="thuoc",
-            reason="Bấm nhầm số tiền",
-            identity=_identity(ClinicRole.CASHIER),
-        )
-    update_sql, *args = conn.fetchrow.await_args.args
-    assert "paid_by_staff_id = $4::uuid" in update_sql
-    return list(args)
+    goi = PaymentService(pool).void_payment(
+        payment_cycle_id=cycle_id,
+        visit_id=VISIT_ID,
+        kind="thuoc",
+        reason="Bấm nhầm số tiền",
+        identity=_identity(ClinicRole.CASHIER),
+    )
+    with patch("clinicai.services.payment_service.pos_outbox.enqueue", new=AsyncMock()):
+        if duoc_huy:
+            await goi
+        else:
+            with pytest.raises(SafetyGateError, match="thu ngân đã thu"):
+                await goi
+    return conn
 
 
 @pytest.mark.asyncio
 async def test_mo_full_lego_ai_thu_duoc_thi_huy_duoc_phieu_nguoi_khac_thu() -> None:
     """Mở full lego (Tuyền 30/09/2026: "lúc nào, ai thu cũng được"): người có
-    quyền thu loại tiền ấy huỷ được phiếu người khác thu — câu UPDATE bỏ lọc
-    người thu ($6 = true). Vết vẫn giữ: lý do bắt buộc + sự kiện payment.voided.
-    (Mock trả None cho UPDATE nên vẫn thấy câu báo — trên DB thật dòng khớp.)"""
-    args = await _huy_phieu_thuoc_nguoi_khac_thu()
-    assert args[5] is True
+    quyền thu loại tiền ấy huỷ được phiếu người khác thu. Vết vẫn giữ: lý do bắt
+    buộc + sự kiện payment.voided."""
+    conn = await _huy_phieu_thuoc_nguoi_khac_thu(duoc_huy=True)
+    assert _cau_huy_lan_thu(conn) is not None
+    assert any(
+        call.args[1] == "payment.voided" for call in conn.execute.await_args_list
+    )
 
 
 @pytest.mark.asyncio
@@ -832,10 +838,9 @@ async def test_thu_ngan_khac_khong_huy_duoc_phieu_nguoi_khac_thu(
 ) -> None:
     """Luật cũ Tuyền chốt 15/09/2026 (bật lại bằng `HUY_PHIEU_NGUOI_KHAC =
     False`): chính thu ngân đã thu tự gạch phiếu bấm nhầm; thu ngân khác không
-    gạch được. Câu UPDATE lọc người thu; không khớp mà phiếu vẫn PAID thì báo
-    rõ, không im lặng trả ok."""
+    gạch được — báo rõ, không im lặng trả ok, và lần thu không bị đụng."""
     from clinicai.services import payment_service
 
     monkeypatch.setattr(payment_service, "HUY_PHIEU_NGUOI_KHAC", False)
-    args = await _huy_phieu_thuoc_nguoi_khac_thu()
-    assert args[5] is False  # $6: không phải Quản lý → phải đúng người thu
+    conn = await _huy_phieu_thuoc_nguoi_khac_thu(duoc_huy=False)
+    assert _cau_huy_lan_thu(conn) is None

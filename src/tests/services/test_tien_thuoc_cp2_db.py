@@ -269,6 +269,20 @@ async def _cycles(q: Quay) -> list[asyncpg.Record]:
     )
 
 
+async def _lan_paid(q: Quay, kind: str) -> list[str]:
+    """Các lần thu ĐÃ THU (PAID) của lượt + loại — sự thật tiền là payment_cycle."""
+    return [
+        r["payment_cycle_id"]
+        for r in await q.pool.fetch(
+            "SELECT payment_cycle_id::text FROM payment_cycle"
+            " WHERE visit_id = $1::uuid AND kind = $2 AND status = 'PAID'"
+            " ORDER BY paid_at",
+            q.visit_id,
+            kind,
+        )
+    ]
+
+
 async def test_17_thu_a_huy_a_thu_b_lich_su_du_ca_hai(q: Quay) -> None:
     a = await _thu_pt(q, "CASH")
     await PaymentService(q.pool).void_payment(
@@ -300,15 +314,10 @@ async def test_17_thu_a_huy_a_thu_b_lich_su_du_ca_hai(q: Quay) -> None:
         (b["payment_cycle_id"], "PAID"),
     ]
     assert cs[0]["paid_at"] is not None and cs[0]["closed_at"] is not None
-    # Hình chiếu `payment` trỏ đúng lần thu hiện tại.
-    assert (
-        await q.pool.fetchval(
-            "SELECT payment_cycle_id::text FROM payment WHERE visit_id = $1::uuid"
-            " AND kind = 'dich_vu'",
-            q.visit_id,
-        )
-        == b["payment_cycle_id"]
-    )
+    # Lần ĐÃ THU hiện hành của lượt là đúng B (bảng `payment` ngừng ghi
+    # 22/12/2026 — không lần thu nào còn trỏ sang nó).
+    assert await _lan_paid(q, "dich_vu") == [b["payment_cycle_id"]]
+    assert all(c["payment_id"] is None for c in cs)
     lich_su = await CashierBoardService(q.pool).giao_dich(
         identity=q.thu_ngan, tu=None, den=None
     )
@@ -354,12 +363,9 @@ async def test_chuyen_khoan_cho_xac_minh_chua_phai_da_thu(q: Quay) -> None:
     kq = await _thu_pt(q, "TRANSFER")
     a = kq["payment_cycle_id"]
     assert kq["status"] == "PENDING_VERIFICATION"
-    assert (
-        await q.pool.fetchval(
-            "SELECT count(*) FROM payment WHERE visit_id = $1::uuid", q.visit_id
-        )
-        == 0
-    ), "chờ xác minh không được thành phiếu đã thu"
+    assert await _lan_paid(q, "dich_vu") == [], (
+        "chờ xác minh không được thành phiếu đã thu"
+    )
     await _xm(q, a, "FT2609191234")
     # Gửi lại cùng mã (mất phản hồi) → thành công như cũ; mã khác → xung đột.
     assert (await _xm(q, a, "FT2609191234"))["da_xac_minh_tu_truoc"] is True
@@ -371,11 +377,7 @@ async def test_chuyen_khoan_cho_xac_minh_chua_phai_da_thu(q: Quay) -> None:
         "TRANSFER",
         "FT2609191234",
     )
-    p = await q.pool.fetchrow(
-        "SELECT status, payment_cycle_id::text FROM payment WHERE visit_id = $1::uuid",
-        q.visit_id,
-    )
-    assert p is not None and (p["status"], p["payment_cycle_id"]) == ("PAID", a)
+    assert await _lan_paid(q, "dich_vu") == [a]
 
 
 async def test_qr_xac_minh_khong_can_ma(q: Quay) -> None:
@@ -412,18 +414,13 @@ async def test_bang_gia_doi_trong_luc_cho_van_ghi_da_thu_va_can_doi_soat(
         a,
     )
     assert c is not None and (c["amount"], c["can_doi_soat"]) == (150_000, True)
+    assert await _lan_paid(q, "dich_vu") == [a]
+    # Sự kiện payment.* gắn vào chính lần thu (aggregate_id = payment_cycle_id).
     assert (
         await q.pool.fetchval(
-            "SELECT amount FROM payment WHERE visit_id = $1::uuid", q.visit_id
-        )
-        == 150_000
-    )
-    assert (
-        await q.pool.fetchval(
-            "SELECT count(*) FROM event_log WHERE aggregate_id ="
-            " (SELECT id FROM payment WHERE visit_id = $1::uuid)"
+            "SELECT count(*) FROM event_log WHERE aggregate_id = $1::uuid"
             " AND event_type = 'payment.reconciliation_needed'",
-            q.visit_id,
+            a,
         )
         == 1
     )
@@ -484,12 +481,7 @@ async def test_huy_phieu_a_den_muon_khong_huy_b(q: Quay) -> None:
     assert kq["da_huy_tu_truoc"] is True
     trang = {c["payment_cycle_id"]: c["status"] for c in await _cycles(q)}
     assert trang == {a: "VOIDED", b: "PAID"}
-    assert (
-        await q.pool.fetchval(
-            "SELECT status FROM payment WHERE visit_id = $1::uuid", q.visit_id
-        )
-        == "PAID"
-    )
+    assert await _lan_paid(q, "dich_vu") == [b]
 
 
 async def test_lenh_nham_lan_thu_cua_luot_khac_bi_tu_choi(q: Quay) -> None:
@@ -623,7 +615,7 @@ async def _co_lan_thu(q: Quay, cycle: str) -> bool:
 async def test_khong_hoi_sinh_lan_thu_cu_khi_lan_moi_da_huy(q: Quay) -> None:
     import uuid as _uuid
 
-    # Dòng payment hiện tại là lần thu B, và B đã huỷ.
+    # Lần thu hiện hành của lượt là B, và B đã huỷ.
     b = (await _thu_pt(q, "CASH"))["payment_cycle_id"]
     await _huy_phieu(q, b)
     # A cũ chỉ có "đã thu", không có "đã huỷ".

@@ -585,12 +585,15 @@ async def test_smoke_2_cross_feature_handoff_terminal_catalog_rx_and_payment_e2e
         assert cycle["status"] == "PAID"
         assert cycle["amount"] == expected_total
 
-        payment = await conn.fetchrow(
-            "SELECT status, amount FROM payment WHERE payment_cycle_id = $1::uuid",
-            cycle_id,
+        # Bảng `payment` ngừng ghi 22/12/2026: lần thu không trỏ sang nó nữa.
+        assert (
+            await conn.fetchval(
+                "SELECT payment_id FROM payment_cycle"
+                " WHERE payment_cycle_id = $1::uuid",
+                cycle_id,
+            )
+            is None
         )
-        assert payment["status"] == "PAID"
-        assert payment["amount"] == expected_total
 
         bill_line = await conn.fetchrow(
             """

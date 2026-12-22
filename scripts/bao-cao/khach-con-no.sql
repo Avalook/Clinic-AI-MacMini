@@ -191,9 +191,11 @@ tong AS (
      GROUP BY visit_id
 ),
 da_thu AS (
+    -- Mọi lần thu còn hiệu lực (bảng `payment` cũ chỉ giữ lần mới nhất và
+    -- ngừng ghi 22/12/2026).
     SELECT visit_id, sum(amount) AS da_thu
-      FROM public.payment
-     WHERE status = 'PAID' AND voided_at IS NULL
+      FROM public.payment_cycle
+     WHERE status = 'PAID'
      GROUP BY visit_id
 )
 SELECT to_char(l.closed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'DD/MM HH24:MI') AS checkout_luc,

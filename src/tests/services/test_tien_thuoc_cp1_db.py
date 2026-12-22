@@ -231,9 +231,12 @@ async def _thu(q: Quay, kind: str, **kw) -> None:  # type: ignore[no-untyped-def
 
 
 async def _phieu(q: Quay, kind: str) -> asyncpg.Record | None:
+    """Lần thu ĐÃ THU (PAID) mới nhất của lượt + loại — sự thật tiền là
+    `payment_cycle` (bảng `payment` ngừng ghi 22/12/2026)."""
     return await q.pool.fetchrow(
-        "SELECT id, amount, status, payment_cycle_id, bill_revision FROM payment"
-        " WHERE visit_id = $1::uuid AND kind = $2",
+        "SELECT payment_cycle_id, amount, status, bill_revision FROM payment_cycle"
+        " WHERE visit_id = $1::uuid AND kind = $2 AND status = 'PAID'"
+        " ORDER BY paid_at DESC, created_at DESC LIMIT 1",
         q.visit_id,
         kind,
     )
@@ -555,11 +558,14 @@ async def _giu_khoa_luot_roi_thu(q: Quay, lenh) -> None:  # type: ignore[no-unty
         viec = asyncio.ensure_future(lenh())
         await asyncio.sleep(0.4)
         assert not viec.done(), "lệnh đổi dòng thuốc không chờ khoá lượt"
+        # Lần thu thuốc PAID (sự thật tiền là payment_cycle — bảng `payment`
+        # ngừng ghi 22/12/2026).
         await conn.execute(
-            "INSERT INTO payment (clinic_id, visit_id, clinic_patient_id, kind,"
-            " status, amount, paid_by_staff_id, paid_at)"
-            " SELECT clinic_id, visit_id, clinic_patient_id, 'thuoc', 'PAID', 50000,"
-            " $2::uuid, now() FROM visit WHERE visit_id = $1::uuid",
+            "INSERT INTO payment_cycle (payment_cycle_id, clinic_id, visit_id, kind,"
+            " amount, bill_revision, method, status, created_by, paid_at,"
+            " confirmed_by) SELECT gen_random_uuid(), clinic_id, visit_id, 'thuoc',"
+            " 50000, 'test-giu-khoa', 'CASH', 'PAID', $2::uuid, now(), $2::uuid"
+            " FROM visit WHERE visit_id = $1::uuid",
             q.visit_id,
             q.thu_ngan.staff_id,
         )

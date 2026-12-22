@@ -331,7 +331,6 @@ export default function QuayThuNgan({
       "service_order",
       "visit",
       "queue_entry",
-      "payment",
       "payment_cycle",
       "prescription",
       "luot_vat_tu",

@@ -734,10 +734,13 @@ class ServiceOrderService:
         # so a cashier can see a correction was made without it counting twice.
         paid = await self._pool.fetch(
             """
-            SELECT id, kind, status, amount, paid_at, voided_at, void_reason
-              FROM payment
+            SELECT payment_cycle_id AS id, kind, status, amount, paid_at,
+                   CASE WHEN status = 'VOIDED' THEN closed_at END AS voided_at,
+                   CASE WHEN status = 'VOIDED' THEN close_reason END AS void_reason
+              FROM payment_cycle
              WHERE clinic_id = $2::uuid AND visit_id = $1::uuid
-             ORDER BY paid_at NULLS LAST
+               AND status IN ('PAID', 'VOIDED')
+             ORDER BY paid_at NULLS LAST, created_at
             """,
             visit_id,
             identity.clinic_id,
