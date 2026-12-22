@@ -57,6 +57,7 @@ from clinicai.services.tai_chinh.doc.tong_dong_tien import (
     khung_ngay,
     su_viec_trong_khung,
 )
+from clinicai.services.tai_chinh.ghi.han_hoan_tac import lan_thu_qua_ca
 
 # ---------------------------------------------------------------------------
 # Phòng chọn được
@@ -237,9 +238,8 @@ def dung_hoa_don_quay(
                 }
             )
 
-    # Phụ thu CŨ kèm dịch vụ (đầu dò…, 28/09/2026): khối tick đã gỡ (C17,
-    # 02/10/2026, thay bằng "Mua thêm vật tư") nhưng dòng đã tick từ trước vẫn
-    # nằm trong hoá đơn, khoá như tiền khám, thu được như thường.
+    # Phụ thu CŨ kèm dịch vụ (đầu dò…): khối tick đã gỡ, dòng đã tick từ trước
+    # vẫn nằm trong hoá đơn, khoá như tiền khám, thu được như thường.
     phu_thu_quay: list[dict[str, Any]] = []
     for d in hd.get("dong") or []:
         if d.get("source_type") != "phu_thu":
@@ -260,9 +260,8 @@ def dung_hoa_don_quay(
             }
         )
 
-    # Vật tư khách mua thêm (C13, 01/10/2026): thêm / đổi số lượng / bỏ ở khối
-    # "Mua thêm vật tư" (`VatTuQuay`); trong hoá đơn là dòng khoá như tiền khám,
-    # tiền DỊCH VỤ cộng vào tổng. Không có chỉ định cha, không có phòng.
+    # Vật tư khách mua thêm (`VatTuQuay`): dòng khoá như tiền khám, tiền DỊCH VỤ
+    # cộng vào tổng. Không có chỉ định cha, không có phòng.
     vat_tu_quay: list[dict[str, Any]] = []
     for d in hd.get("dong") or []:
         if d.get("source_type") != "vat_tu":
@@ -282,8 +281,7 @@ def dung_hoa_don_quay(
             }
         )
 
-    # Trả trước k buổi liệu trình (08/10/2026): thêm / bỏ ở khối "Liệu trình"
-    # của quầy (`/lieu-trinh/quay`); trong hoá đơn là dòng khoá như vật tư.
+    # Trả trước k buổi liệu trình (`/lieu-trinh/quay`): dòng khoá như vật tư.
     lieu_trinh_quay: list[dict[str, Any]] = []
     for d in hd.get("dong") or []:
         if d.get("source_type") != "lieu_trinh":
@@ -1338,10 +1336,11 @@ class QuayThuService:
                     conn, cid, [p["id"] for g in loc for p in g["phieu"]]
                 ),
             )
-            # Ảnh chuyển khoản + nút Hoàn tác từng lần thu (01/10/2026).
+            # Ảnh chuyển khoản + nút Hoàn tác từng lần thu (M7: ca đã chốt thì tắt).
             ids = [p["id"] for g in loc for p in g["phieu"]]
             anh = await anh_cua_cac_lan_thu(conn, cid, ids)
             quyen = await quyen_thu_theo_loai(conn, identity)
+            qua_ca = await lan_thu_qua_ca(conn, cid, ids)
             co_hoan_rows = await conn.fetch(
                 "SELECT DISTINCT payment_cycle_id::text AS id FROM payment_refund"
                 " WHERE clinic_id = $1::uuid AND payment_cycle_id = ANY($2::uuid[])"
@@ -1360,6 +1359,7 @@ class QuayThuService:
                         if p["id"] in co_hoan
                         else None,
                         quyen,
+                        p["id"] in qua_ca,
                     )
                 for s in g["su_kien"]:
                     if s["loai"] == "thu":

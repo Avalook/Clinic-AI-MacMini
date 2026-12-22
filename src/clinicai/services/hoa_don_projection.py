@@ -729,10 +729,10 @@ def duong_xu_ly(v: Mapping[str, Any]) -> dict[str, Any] | None:
                 "lego": LEGO_CHECK_OUT,
             }
         return {
-            "huong_dan": (
-                "Mời khách quay lại làm, hoặc đánh dấu “không làm” ở phòng dịch vụ"
-                " để tiền thành tiền thừa rồi hoàn ở quầy thu."
-            ),
+            "href": "/hoa-don?tab=viec-ton#da-ve-con-cho",
+            "nhan": "Xử lý dịch vụ còn chờ",
+            "lego": LEGO_QUAY["dich_vu"],
+            "huong_dan": "Đã làm (quên bấm) · Làm đợt sau · Khách không làm.",
         }
     if loai in ("HOAN_CHUA_XONG", "HOAN_THAT_BAI"):
         ngay = v.get("ngay_thu")

@@ -38,7 +38,6 @@ from clinicai.core.exceptions import SafetyGateError
 from clinicai.core.tran import canh_bao_neu_day
 from clinicai.events.catalogue import ChiDinhDaDat, ChiDinhDatLai, DichVuKhamDaDoi
 from clinicai.events.emit import emit_event, nguoi
-from clinicai.permissions.can import doi_quyen
 from clinicai.services.audit import record_event
 from clinicai.services.lenh_kham_core import (
     LuotKhamConflictError,
@@ -47,13 +46,17 @@ from clinicai.services.lenh_kham_core import (
 )
 from clinicai.services.lenh_kham_core import ma_uuid as _uuid
 from clinicai.services.nhan_vai import nhan_vai
+from clinicai.services.tai_chinh.ghi.khach_khong_lam import (
+    chan_vi_am_cua_luot,
+    doi_quyen_bo_chi_dinh,
+)
 from clinicai.services.thong_bao_service import ghi_thong_bao_nguoi
 from clinicai.services.xem_luot_service import goi_duoc
 from clinicai.services.xet_nghiem.chup import chep_viec
 
 ORIGIN = "api:so-sua-chi-dinh"
 
-QUYEN_CHI_DINH = "clinical.order.place"
+CAU_HOAN_TAC = "Bạn không có quyền chỉ định dịch vụ nên không hoàn tác được."
 
 #: Cùng người sửa cùng dòng thuốc trong chừng này phút → gộp vào dòng sổ đang
 #: mở (đơn tự lưu theo nhịp gõ; cùng luật lịch sử sửa phiếu).
@@ -708,12 +711,9 @@ class SoSuaChiDinhService:
                     "KHONG_HOAN_TAC_DUOC",
                     "Chỉ hoàn tác được một lần BỎ chỉ định dịch vụ / dịch vụ khám.",
                 )
-            if so["service_order_id"]:
-                await doi_quyen(
-                    conn,
-                    identity,
-                    QUYEN_CHI_DINH,
-                    cau="Bạn không có quyền chỉ định dịch vụ nên không hoàn tác được.",
+            if so["service_order_id"]:  # cùng luật với lệnh bỏ (Q1, 22/12)
+                await doi_quyen_bo_chi_dinh(
+                    conn, identity, so["service_order_id"], cau=CAU_HOAN_TAC
                 )
             elif not await _co_quyen_tick(conn, identity):
                 raise SafetyGateError("Bạn không có quyền chọn dịch vụ khám.")
@@ -847,8 +847,7 @@ class SoSuaChiDinhService:
                 " lại lần nữa.",
             ) from None
         except asyncpg.CheckViolationError as e:
-            # Buổi lẻ đã thu rồi bỏ: tiền giữ trong liệu trình và đã phủ một buổi
-            # ĐÃ LÀM — đặt lại thì buổi ấy mất tiền (31/10/2026).
+            # Buổi lẻ đã thu rồi bỏ: tiền giữ trong liệu trình đã phủ một buổi ĐÃ LÀM.
             from clinicai.services.lieu_trinh_tien import loi_tien_lieu_trinh
 
             raise loi_tien_lieu_trinh(
@@ -859,6 +858,7 @@ class SoSuaChiDinhService:
                     " Khách làm thêm thì kê chỉ định mới."
                 ),
             ) from None
+        await chan_vi_am_cua_luot(conn, cid, o["visit_id"])  # ví đã tiêu → 409
         await emit_event(
             conn,
             ten="service_order.restored",

@@ -83,17 +83,28 @@ def khai_module_so_nghia_vu() -> Module:
 
 
 def khai_module_xu_ly_no_vi() -> Module:
-    """Quản lý xử lý nợ / ví (M14): xoá nợ, khôi phục, số ngày nhắc. Ghi sự việc;
-    số dư do sổ nghĩa vụ tính."""
+    """Quản lý xử lý nợ / ví (M14): xoá nợ, khôi phục, số ngày nhắc; dịch vụ đã về
+    còn chờ — hẹn làm đợt sau (Q4). Ghi sự việc; số dư do sổ nghĩa vụ tính."""
     from clinicai.modules import Module
 
     return Module(
         ma="xu_ly_no_vi",
         ten="Nợ và ví khách (quản lý xử lý)",
-        lenh=["XoaNo", "KhoiPhucNo", "DatSoNgayNhacNo"],
-        phat=["debt.written_off", "debt.write_off_undone"],
-        bang=["xoa_no", "nhac_no_cai_dat"],
-        quyen=["accounting.debt.manage"],
+        lenh=[
+            "XoaNo",
+            "KhoiPhucNo",
+            "DatSoNgayNhacNo",
+            "HenLamDotSau",
+            "BoHenLamDotSau",
+        ],
+        phat=[
+            "debt.written_off",
+            "debt.write_off_undone",
+            "service_order.deferred",
+            "service_order.deferral_undone",
+        ],
+        bang=["xoa_no", "nhac_no_cai_dat", "hen_lam_dot_sau"],
+        quyen=["accounting.debt.manage", "payment.service.collect"],
     )
 
 

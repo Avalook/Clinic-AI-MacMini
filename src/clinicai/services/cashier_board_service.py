@@ -54,6 +54,7 @@ from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
 from clinicai.services.quay_thu_tong import thuc_thu_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
 from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL, vi_cac_khach
+from clinicai.services.tai_chinh.ghi.han_hoan_tac import lan_thu_qua_ca
 
 if TYPE_CHECKING:
     from clinicai.services.bill_service import HoaDon
@@ -478,6 +479,7 @@ def hoan_tac_cua(
     kind: object,
     hoan: dict[str, Any] | None,
     quyen: dict[str, bool],
+    qua_ca: bool = False,
 ) -> dict[str, Any]:
     """Nút "Hoàn tác lần thu" của một dòng giao dịch: có hiện không + vì sao. Thuần."""
     from clinicai.services.payment_service import ly_do_khong_hoan_tac
@@ -486,7 +488,7 @@ def hoan_tac_cua(
         k.get("status") in ("PENDING", "COMPLETED")
         for k in ((hoan or {}).get("khoan_hoan") or [])
     )
-    ly = ly_do_khong_hoan_tac(status, kind, co_hoan)
+    ly = ly_do_khong_hoan_tac(status, kind, co_hoan, qua_ca)
     if ly is None and not quyen.get(str(kind), False):
         ly = "Bạn không có quyền thu loại tiền này."
     return {"duoc": ly is None, "ly_do_khong": ly}
@@ -572,19 +574,18 @@ class CashierBoardService:
             scope_ends,
             scope_actor,
         )
-        # CP5: khoản hoàn của từng lần thu đã từng thu (kể cả đã huỷ phiếu) +
-        # dòng còn hoàn được. Nút hoàn chỉ cho vai hoàn tiền TẠM THỜI (HOLD J4).
+        # CP5: khoản hoàn của từng lần thu (kể cả đã huỷ phiếu) + dòng còn hoàn được.
+        ids, cid = [r["id"] for r in rows], identity.clinic_id
         async with self._pool.acquire() as conn:
             hoan = await hoan_cua_cac_lan_thu(
                 conn, identity, [r["id"] for r in rows if r["paid_at"] is not None]
             )
             doi = await trang_thai_doi(
-                conn, identity.clinic_id, [r["id"] for r in rows if r["paid_at"]]
+                conn, cid, [r["id"] for r in rows if r["paid_at"]]
             )
-            anh = await anh_cua_cac_lan_thu(
-                conn, identity.clinic_id, [r["id"] for r in rows]
-            )
+            anh = await anh_cua_cac_lan_thu(conn, cid, ids)
             quyen = await quyen_thu_theo_loai(conn, identity)
+            qua_ca = await lan_thu_qua_ca(conn, cid, ids)  # M7: ca đã chốt
             co_hoan = any(quyen[k] for k in loai)  # hoàn theo quyền thu của quầy
             thuc_thu = await thuc_thu_giao_dich(
                 conn, identity, a, b, scope_starts, scope_ends, rows, loai
@@ -627,7 +628,11 @@ class CashierBoardService:
                     "phan": doc_phan_db(r["phan"]),
                     "anh_ck": anh.get(r["id"], []),
                     "hoan_tac": hoan_tac_cua(
-                        r["status"], r["kind"], hoan.get(r["id"]), quyen
+                        r["status"],
+                        r["kind"],
+                        hoan.get(r["id"]),
+                        quyen,
+                        r["id"] in qua_ca,
                     ),
                 }
                 for r in rows
@@ -656,16 +661,10 @@ class CashierBoardService:
         want_rx = "thuoc" in modes
         ngay_xem, start, end = khoang_ngay_xem(ngay)
         la_hom_nay = ngay_xem == hom_nay_vn()
-        # QUẦY THUỐC THEO NGÀY (Tuyền 16/11/2026): "ngày thứ 7 14/11 thì còn
-        # khách nào chờ thanh toán ngày đó thì … hiện ở ngày đó để xử lý đi, còn
-        # hôm nay chưa có thì phải trống". Chỉ quầy CHỈ thuốc; quầy dịch vụ / gộp
-        # giữ luật cũ (gom nợ, CK chờ, lượt cũ khi xem hôm nay).
+        # Quầy CHỈ thuốc xem theo ngày: khách chờ của ngày nào hiện ở ngày ấy.
+        # Quầy dịch vụ / gộp giữ luật cũ (gom nợ, CK chờ, lượt cũ khi xem hôm nay).
         theo_ngay = want_rx and not want_svc
-
-        # JIT TẮT cho riêng câu này (29/10/2026): ước lượng chi phí ~4,6 triệu
-        # (vế lượt cũ quét bảng visit) nên Postgres tự biên dịch — EXPLAIN
-        # staging: biên dịch 5,3s, chạy thật 0,3s. Memory 09/10 đã ghi; nay chặn
-        # ở code (SET LOCAL chỉ sống trong giao dịch chỉ đọc này).
+        # JIT tắt: ước chi phí cao nên Postgres tự biên dịch 5,3s cho câu 0,3s.
         async with self._pool.acquire() as c, c.transaction(readonly=True):
             await c.execute("SET LOCAL jit = off")
             row = await c.fetchval(

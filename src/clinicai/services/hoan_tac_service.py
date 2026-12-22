@@ -67,6 +67,7 @@ from clinicai.services.lenh_kham_core import (
 )
 from clinicai.services.lenh_kham_core import ma_uuid as _uuid
 from clinicai.services.luot_kham_rules import chan_bo_chi_dinh
+from clinicai.services.tai_chinh.ghi.khach_khong_lam import doi_quyen_bo_chi_dinh
 
 ORIGIN = "api:hoan-tac"
 
@@ -765,16 +766,10 @@ class HoanTacService:
         oid = _uuid(order_id, "Mã chỉ định không hợp lệ.")
         ly = doc_ly_do(ly_do)
         async with self._pool.acquire() as conn, conn.transaction():
-            # QUYỀN, không vai (Khối 2, 06/10/2026): ai có quyền chỉ định thì bỏ
-            # được NGAY — trưởng ca, quản lý ngang bác sĩ chính; không chờ ai
-            # duyệt. Bác sĩ chính được báo (kèm nút Hoàn tác) nếu người bỏ là
-            # người khác.
-            await doi_quyen(
-                conn,
-                identity,
-                "clinical.order.place",
-                cau="Bạn không có quyền chỉ định dịch vụ nên không bỏ được chỉ định.",
-            )
+            # QUYỀN, không vai: quyền chỉ định; dòng ĐÃ THU thêm người thu tiền
+            # dịch vụ (Q1 "Khách không làm dịch vụ này", 22/12). Bác sĩ chính được
+            # báo (kèm nút Hoàn tác) nếu người bỏ là người khác.
+            await doi_quyen_bo_chi_dinh(conn, identity, oid)
             vid = await luot_cua(conn, "service_order", cid, oid)
             await chan_ho_so_cu(conn, vid)
             await khoa_luot(conn, cid, vid, cho_phep_ve_giua_chung=True)

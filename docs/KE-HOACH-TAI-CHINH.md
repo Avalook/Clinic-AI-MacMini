@@ -70,7 +70,7 @@ chủ) chỉ gọi **một lớp đọc** `services/tai_chinh/doc/` — mỗi c�
 | M4 | Sổ mới tính từ đâu | Từ ngày bật; mỗi khách một dòng **số dư đầu kỳ** (như sổ nợ đã làm). Ngày trước mốc: báo cáo ghi rõ "cách tính cũ" | 2, 3 |
 | M5 (T5) | Giảm giá có điều kiện bị thu hồi khi huỷ một dịch vụ | **Không thu hồi** (giữ như hôm nay) | — |
 | M6 (K2, A1) | Đã thu phí khám mặc định rồi BS tick dịch vụ khám | **Tick thay**: phần đã thu cấn sang dịch vụ khám mới, khách chỉ trả chênh | 3 |
-| M7 (Q3) | Hoàn tác lần thu được tới khi nào | **Trong ca chưa chốt**; qua ca thì đi đường hoàn/điều chỉnh, bắt lý do. Đổi luật 01/10 nên Tuyền chốt riêng | 5 |
+| M7 (Q3) | Hoàn tác lần thu được tới khi nào | **Trong ca chưa chốt** — **Tuyền chốt 22/12**; qua ca thì Hoàn tiền hoặc "Khách không làm" | 5 |
 | M8 | Trả bằng ví ở quầy | Một **hình thức thu mới `VI`** của lần thu (không phải tiền thật, dòng tiền bỏ qua) | 3 |
 
 ---
@@ -467,6 +467,24 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
 - Còn lại cho chặng 6:
   - hai dòng "nợ" của khối dòng tiền vẫn đọc `doc_so_no_ky` (sổ nợ cũ);
   - 17 chỗ `coalesce(v.location_id, ah.location_id)` để nguyên.
+
+**Chặng 5 đã làm (22/12) — quầy sửa được việc đi cùng tiền.** Tuyền chốt 22/12 (năm câu):
+- **M7 — hoàn tác lần thu chỉ trong ca chưa chốt** (thay luật 01/10 "không hạn"):
+  - `tai_chinh/ghi/han_hoan_tac.py` (`lan_thu_qua_ca`, `chan_qua_ca`) dùng `KHOA_TRUOC_SQL` của chốt ca;
+  - `void_payment` chặn 409; quầy và Giao dịch hiện lý do; mở khoá ca thì hoàn tác lại được;
+  - CK chờ xác minh vẫn huỷ được sau chốt.
+- **Q1 — "Khách không làm dịch vụ này" ở quầy thu** (`thu-ngan/KhachKhongLam.tsx`):
+  - KHÔNG lệnh mới — gọi bỏ chỉ định có sẵn; tiền tự vào ví, buổi liệu trình giữ trong gói;
+  - người có `payment.service.collect` bấm được cho dòng ĐÃ THU (`ghi/khach_khong_lam.py`);
+  - hoàn tác đặt lại chỉ định; ví đã tiêu thì 409 (không để ví âm).
+- **Q4 — "Dịch vụ đã về còn chờ"** ở tab Việc còn tồn (`hoa-don/DaVeConCho.tsx`):
+  - một hàm đọc `doc/da_ve_con_cho.py`; bảng hoá đơn (`_chua_lam`) gọi lại nó — câu SQL cũ đã xoá;
+  - ba nút: Đã làm (quên bấm) → màn phòng; Làm đợt sau → bảng sự việc `hen_lam_dot_sau`
+    (migration `20261222100000`, có [Bỏ hẹn]); Khách không làm → như Q1;
+  - sự kiện `service_order.deferred` / `service_order.deferral_undone` (không sổ nào nghe).
+- Đường cũ: quyền bỏ chỉ định gọi thẳng `doi_quyen` → qua `doi_quyen_bo_chi_dinh`;
+  `_CHUA_LAM` → gọi `dich_vu_da_ve_con_cho`; câu hướng dẫn "đánh dấu không làm ở phòng" → nút sang khu Q4.
+- Chưa có: trigger notify cho `hen_lam_dot_sau` (màn tự tải lại sau khi bấm).
 
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.

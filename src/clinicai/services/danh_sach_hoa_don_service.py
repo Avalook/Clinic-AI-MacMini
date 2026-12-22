@@ -9,7 +9,7 @@ from uuid import UUID
 import asyncpg
 
 from clinicai.api.identity import StaffIdentity
-from clinicai.core.clock import CLINIC_TZ, now_vn
+from clinicai.core.clock import CLINIC_TZ
 from clinicai.core.exceptions import SafetyGateError
 from clinicai.services.bao_cao_cuoi_ngay_service import khung_ca
 from clinicai.services.cashier_board_service import doc_khoang_ngay
@@ -18,16 +18,14 @@ from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.hoa_don_excel import xlsx_hoa_don as xlsx_hoa_don
 from clinicai.services.hoa_don_projection import gan_phong, gom_viec_ton
 from clinicai.services.hoa_don_projection import gom_hoa_don as gom_hoa_don
-from clinicai.services.hoan_tac_service import (
-    tien_da_thu_cua_chi_dinh,
-    tien_thua_cua_luot,
-)
+from clinicai.services.hoan_tac_service import tien_thua_cua_luot
 from clinicai.services.quay_thu_service import (
     _DONG_SQL,
     _PHONG_CHI_DINH_SQL,
     _phong_cua_dong,
 )
 from clinicai.services.report_access_service import ReportAccessService
+from clinicai.services.tai_chinh.doc.da_ve_con_cho import dich_vu_da_ve_con_cho
 from clinicai.services.tai_chinh.doc.tong_dong_tien import su_viec_trong_khung
 
 
@@ -193,26 +191,6 @@ LEFT JOIN staff s ON s.id=pc.created_by
 WHERE pc.clinic_id=$1::uuid AND pc.status='PENDING_VERIFICATION' AND {_LOC}
  AND ($3::text IS NULL OR pc.kind=$3)
 """
-#: ĐÃ THU nhưng KHÁCH VỀ CHƯA LÀM (Tuyền 13/10, Khách 8763): dịch vụ đã thu vẫn
-#: ở trạng thái chờ / đã xếp / đang làm khi lượt đã đóng (check-out) hoặc là lượt
-#: của ngày trước. Không ai bấm "bỏ" / "không làm" nên tiền thừa không bắt được.
-#: Lượt đang mở hôm nay không tính (khách có thể còn đang chờ làm). Buổi liệu
-#: trình trả trước không có dòng thu theo chỉ định nên tự không lọt vào.
-_CHUA_LAM = f"""
-SELECT o.id::text order_id, o.visit_id::text visit_id, o.service_name ten_dv,
- coalesce(v.closed_at, o.updated_at) luc, p.clinic_patient_id::text patient_id,
- p.full_name ten, p.patient_code ma_bn
-FROM service_order o {_KHACH_CUA_LUOT.format(luot="o.visit_id", clinic="o.clinic_id")}
-WHERE o.clinic_id=$1::uuid
- AND o.exec_status IN ('authorized','assigned','in_progress')
- AND o.selection_status IS DISTINCT FROM 'NOT_SELECTED'
- AND (v.closed_at IS NOT NULL OR v.created_at < $4)
- AND o.created_at >= now() - interval '90 days'
- -- Gắn vào hoá đơn của kỳ (lịch sử) → KHÔNG bỏ cơ sở ngừng; chỉ lọc khi chọn cơ sở.
- AND ($2::uuid IS NULL OR {_CO_SO_LUOT}=$2::uuid)
- AND ($3::text IS NULL OR $3='dich_vu')
- AND ($5::text[] IS NULL OR o.visit_id::text = ANY($5::text[]))
-"""
 
 
 async def _chua_lam(
@@ -222,25 +200,22 @@ async def _chua_lam(
     loai: str | None,
     visit_ids: list[str] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    """(lượt → {tong, dong}, lượt → khách) của dịch vụ đã thu mà khách về chưa
-    làm. Số tiền = đã thu − đã hoàn của đúng chỉ định ấy (hàm dùng chung)."""
-    dau_hom_nay = datetime.combine(now_vn().date(), time.min, tzinfo=CLINIC_TZ)
-    rows = [
-        dict(r)
-        for r in await conn.fetch(
-            _CHUA_LAM, clinic_id, co_so, loai, dau_hom_nay, visit_ids
-        )
-    ]
-    tien = await tien_da_thu_cua_chi_dinh(
-        conn, clinic_id, [r["order_id"] for r in rows]
+    """(lượt → {tong, dong}, lượt → khách) của dịch vụ đã thu mà khách về chưa làm
+    — MỘT nguồn với Việc tồn (``da_ve_con_cho``, Q4). Hoá đơn của kỳ là lịch sử: giữ
+    cơ sở ngừng và dòng đã hẹn làm đợt sau (tiền vẫn đang giữ cho khách)."""
+    if loai == "thuoc":
+        return {}, {}
+    rows = await dich_vu_da_ve_con_cho(
+        conn,
+        clinic_id,
+        co_so=co_so,
+        visit_ids=visit_ids,
+        ca_co_so_ngung=True,
     )
     out: dict[str, dict[str, Any]] = {}
     luot: dict[str, dict[str, Any]] = {}
     for r in rows:
-        t = tien.get(r["order_id"])
-        con = (t["da_thu"] - t["da_hoan"]) if t else 0
-        if con <= 0:
-            continue
+        con = r["so_tien"]
         muc = out.setdefault(r["visit_id"], {"tong": 0, "dong": []})
         muc["tong"] += con
         muc["dong"].append(

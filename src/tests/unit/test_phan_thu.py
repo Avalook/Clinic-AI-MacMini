@@ -140,6 +140,9 @@ def test_ly_do_khong_hoan_tac() -> None:
     # Thuốc có hoàn vẫn hoàn tác được (void thuốc tự xử lý phần đã hoàn).
     assert ly_do_khong_hoan_tac("PAID", "thuoc", True) is None
     assert ly_do_khong_hoan_tac("OPEN", "dich_vu", False)
+    # M7 (22/12): ca đã chốt thì lần ĐÃ THU tắt; lần CK chờ vẫn huỷ được.
+    assert ly_do_khong_hoan_tac("PAID", "thuoc", False, qua_ca=True)
+    assert ly_do_khong_hoan_tac("PENDING_VERIFICATION", "dich_vu", False, True) is None
 
 
 def test_so_tien_chuyen_khoan_chi_phan_qua_ngan_hang() -> None:

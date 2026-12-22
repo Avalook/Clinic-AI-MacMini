@@ -1,9 +1,8 @@
 "use client";
 
-// Danh sách hoá đơn (Tuyền duyệt bản mẫu v8, 13/10/2026): màn để NGƯỜI ĐỐI SOÁT
-// XEM toàn cảnh — không có nút xử lý. Quầy / CSKH xử lý bằng nút có sẵn ở quầy
-// thu thì "việc còn tồn" tự hết. Mọi con số do máy chủ tính; màn chỉ vẽ và cộng
-// dòng TỔNG của chính các dòng đang hiện.
+// Danh sách hoá đơn (bản mẫu v8, 13/10/2026): màn để NGƯỜI ĐỐI SOÁT xem toàn cảnh;
+// việc tồn dẫn sang nút ở quầy, trừ khu "Dịch vụ đã về còn chờ" (Q4, 22/12/2026) có
+// nút ngay tại đây. Mọi con số do máy chủ tính; màn chỉ vẽ và cộng dòng đang hiện.
 
 import { useEffect, useState, type ReactNode } from "react";
 import { buttonClass } from "@/components/ui/Button";
@@ -19,6 +18,7 @@ import { INPUT } from "../form-ui";
 import { useQuyen } from "../QuyenContext";
 import NgayTrucBaoCao, { type ReportCalendar } from "../reports/NgayTrucBaoCao";
 import ChiTietHoaDon from "./ChiTietHoaDon";
+import DaVeConCho from "./DaVeConCho";
 import { NHOM_HOA_DON, TEN_LECH, TRANG_THAI, daTon, ngayGio, tien, type DanhSachData, type KhachHoaDon, type ViecTon } from "./types";
 import { sdtDoc } from "@/lib/sdt";
 
@@ -63,7 +63,6 @@ function DaThu({ k }: { k: KhachHoaDon }) {
 }
 
 const CHIP = "inline-block rounded-chip px-2 py-0.5 text-meta font-medium";
-/** Việc tồn là tiền phòng khám đang nợ khách → tô đỏ. */
 /** Nút "Xử lý" của một việc tồn: đích do MÁY CHỦ quyết (`xu_ly`); màn chỉ vẽ.
  *  Thiếu lego của màn đích → chữ nhắc thay vì nút (máy chủ vẫn tự kiểm quyền). */
 function NutXuLy({ v, quyen }: { v: ViecTon; quyen: readonly string[] | null }) {
@@ -394,6 +393,7 @@ export default function DanhSachHoaDon({ coSo, banDau = {} }: { coSo: CoSo[]; ba
             </>
           ) : (
             <>
+              <DaVeConCho coSo={coSoChon} />
               {tonDay.length ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <OLoc ten="Loại việc">

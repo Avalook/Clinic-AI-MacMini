@@ -91,6 +91,28 @@ class XoaNo(PayloadSuKien):
     so_tien: int
 
 
+class HenLamDotSau(PayloadSuKien):
+    """`service_order.deferred` / `service_order.deferral_undone` — dịch vụ đã thu,
+    khách về chưa làm, quầy ghi "làm đợt sau" / bỏ hẹn (Q4, 22/12/2026). Không đổi
+    tiền, không đổi chỉ định → không sổ nào nghe."""
+
+    hen_id: str
+    order_id: str
+    visit_id: str
+
+
+def _hen(ten: str, nhan: str) -> SuKien:
+    return SuKien(
+        ten=ten,
+        version=1,
+        aggregate_type="hen_lam_dot_sau",
+        source_module="xu_ly_no_vi",
+        payload=HenLamDotSau,
+        nhan=nhan,
+        is_public=False,
+    )
+
+
 def _xoa_no(ten: str, nhan: str) -> SuKien:
     return SuKien(
         ten=ten,
@@ -145,6 +167,8 @@ SU_KIEN_TAI_CHINH: tuple[SuKien, ...] = (
     ),
     _xoa_no("debt.written_off", "Quản lý xoá nợ"),
     _xoa_no("debt.write_off_undone", "Khôi phục nợ đã xoá"),
+    _hen("service_order.deferred", "Hẹn khách làm dịch vụ đợt sau"),
+    _hen("service_order.deferral_undone", "Bỏ hẹn làm đợt sau"),
 )
 
 
@@ -169,6 +193,7 @@ __all__ = [
     "SO_NGHIA_VU",
     "SU_KIEN_TAI_CHINH",
     "DaHoanTien",
+    "HenLamDotSau",
     "KhachTraThuoc",
     "XoaNo",
     "them_ben_nhan_tai_chinh",

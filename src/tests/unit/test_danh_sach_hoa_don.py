@@ -426,12 +426,12 @@ def test_duong_xu_ly_theo_loai_viec_ton() -> None:
     mo = duong_xu_ly(dict(base, loai="CHUA_TRA_LAI", luot_con_mo=True))
     assert mo is not None and mo["href"] == "/reception/checkout?luot=v1"
     assert mo["lego"] == "reception.checkin.perform"
-    # Đã thu mà chưa làm: lượt còn mở → check-out; đã đóng → chỉ hướng dẫn.
+    # Chưa làm: lượt mở → check-out; đã về → "Dịch vụ đã về còn chờ" (Q4, 22/12/2026).
     lam_mo = duong_xu_ly(dict(base, loai="CHUA_LAM", luot_con_mo=True))
     assert lam_mo is not None and lam_mo["href"] == "/reception/checkout?luot=v1"
-    lam_dong = duong_xu_ly(dict(base, loai="CHUA_LAM"))
-    assert lam_dong is not None and "href" not in lam_dong
-    assert "không làm" in lam_dong["huong_dan"]
+    lam_dong = duong_xu_ly(dict(base, loai="CHUA_LAM")) or {}
+    assert lam_dong["href"] == "/hoa-don?tab=viec-ton#da-ve-con-cho"
+    assert lam_dong["lego"] == "payment.service.collect"
     # Hoàn tiền chưa xong: mở quầy đúng NGÀY THU của phiếu gốc.
     hoan = duong_xu_ly(
         dict(base, loai="HOAN_CHUA_XONG", kind="thuoc", ngay_thu="2026-10-13")

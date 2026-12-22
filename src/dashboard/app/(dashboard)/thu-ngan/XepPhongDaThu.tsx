@@ -17,6 +17,8 @@ import NutInPhieu from "@/components/ui/NutInPhieu";
 
 import DoiPhong from "../_lam-viec/DoiPhong";
 
+import KhachKhongLam from "./KhachKhongLam";
+
 export interface DaTraChoPhong {
   id: string;
   ten: string;
@@ -77,6 +79,8 @@ export default function XepPhongDaThu({
           </li>
         ))}
       </ul>
+      {/* Q1 (22/12/2026): khách báo không làm một dịch vụ đã trả → tiền vào ví. */}
+      {visitId ? <KhachKhongLam visitId={visitId} onDoi={onDoi} /> : null}
     </div>
   );
 }

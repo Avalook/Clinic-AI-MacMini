@@ -48,6 +48,18 @@ def _ql(ca: Ca) -> StaffIdentity:
     return replace(ca.thu_ngan, role=ClinicRole.MANAGEMENT)
 
 
+@pytest.fixture
+def truoc_m7(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dựng DỮ LIỆU CŨ: phiếu huỷ sau khi ca đã chốt. Từ M7 (22/12/2026) lệnh huỷ
+    phiếu cấm việc này (`test_han_hoan_tac_db.py`), nhưng prod đã có những phiếu
+    như vậy và báo cáo vẫn phải xếp chúng đúng ("điều chỉnh ca trước")."""
+
+    async def bo_qua(*_a: object) -> None:
+        return None
+
+    monkeypatch.setattr("clinicai.services.payment_service.chan_qua_ca", bo_qua)
+
+
 async def _co_so_rieng(pool: asyncpg.Pool) -> str:  # noqa: F811
     return str(
         await pool.fetchval(
@@ -93,7 +105,10 @@ async def _bc(
     )
 
 
-async def test_chot_roi_huy_sau_chot_so_ca_cu_khong_doi(pool: asyncpg.Pool) -> None:  # noqa: F811
+async def test_chot_roi_huy_sau_chot_so_ca_cu_khong_doi(
+    pool: asyncpg.Pool,  # noqa: F811
+    truoc_m7: None,
+) -> None:
     ca = await _dung(pool)
     ql = _ql(ca)
     cs = await _co_so_rieng(pool)
@@ -277,6 +292,7 @@ async def _bc_ngay(
 async def test_mo_khoa_ca_cu_khong_keo_khoan_huy_ve_lai_ca_cu(
     pool: asyncpg.Pool,  # noqa: F811
     lui_gio_thu: Any,
+    truoc_m7: None,
 ) -> None:
     """Soát #431 (phiên điều phối): khoản huỷ đã chuyển sang ca đang làm thì ở
     YÊN đó, dù sau này ca cũ được mở khoá. Nếu không: hai bản chụp cùng trừ

@@ -95,6 +95,7 @@ from clinicai.services.service_selection_service import (
     ap_lua_chon,
     validate_input,
 )
+from clinicai.services.tai_chinh.ghi.han_hoan_tac import CAU_QUA_CA, chan_qua_ca
 from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
 from clinicai.services.tai_chinh.ghi.su_kien_ck_cho import phat_neu_ck_cho
 from clinicai.services.tai_chinh.vi import tra_bang_vi
@@ -309,19 +310,19 @@ def ly_do_hoan_tac(raw: object) -> str:
     return s[:MAX_VOID_REASON_LENGTH]
 
 
-def ly_do_khong_hoan_tac(status: object, kind: object, co_hoan: object) -> str | None:
-    """Vì sao lần thu này KHÔNG có nút Hoàn tác; ``None`` = có. Thuần.
-
-    Cùng luật với ``hoan_tac`` (void_payment / huy_cho_xac_minh): đã hoàn tác
-    rồi thì thôi; phiếu DỊCH VỤ đã có khoản hoàn thì đi đường hoàn tiền (huỷ
-    nữa là trả khách hai lần). Quyền thu từng loại do nơi gọi kiểm.
-    """
+def ly_do_khong_hoan_tac(
+    status: object, kind: object, co_hoan: object, qua_ca: bool = False
+) -> str | None:
+    """Vì sao lần thu này KHÔNG có nút Hoàn tác; ``None`` = có. Thuần. Cùng luật với
+    ``hoan_tac``; ``qua_ca`` = ca đã chốt (M7, ``tai_chinh/ghi/han_hoan_tac``)."""
     if status in ("VOIDED", "CANCELLED"):
         return "Lần thu này đã hoàn tác."
     if status not in ("PAID", CHO_XAC_MINH):
         return "Lần thu này không còn hiệu lực."
     if kind == "dich_vu" and co_hoan:
         return "Phiếu đã có khoản hoàn tiền — xử lý theo đường hoàn tiền."
+    if qua_ca and status == "PAID":
+        return CAU_QUA_CA
     return None
 
 
@@ -1473,6 +1474,7 @@ class PaymentService:
                     raise ConflictError(
                         "Lần thu này chưa phải phiếu đã thu — không huỷ phiếu được."
                     )
+                await chan_qua_ca(conn, identity.clinic_id, payment_cycle_id)  # M7
                 # Khoản hoàn chuyển khoản còn chờ: số phải trả khách chưa chốt được
                 # (khoản ấy có thể thành công hoặc bị huỷ) — xử lý xong mới hoàn tác.
                 if kind == "thuoc" and await conn.fetchval(
@@ -1780,10 +1782,8 @@ class PaymentService:
         Phiếu dịch vụ đã có khoản hoàn thì không hoàn tác được (``void_payment``
         từ chối — trả khách hai lần); xử lý tiếp theo đường hoàn tiền.
 
-        Ai: người có quyền thu đúng loại tiền ấy (cửa của hai lệnh trên — không
-        chỉ quản lý). Lý do TUỲ CHỌN (``ly_do_hoan_tac``). Dịch vụ đã bắt đầu
-        làm sau khi thu vẫn hoàn tác được — khách thành còn nợ, không khoá.
-        Gửi lại cho lần đã hoàn tác → thành công như cũ.
+        Ai: người có quyền thu đúng loại tiền ấy. Lý do tuỳ chọn. HẠN (M7, 22/12):
+        ca của lần đã thu chưa chốt (``void_payment`` → ``chan_qua_ca``).
         """
         lan = await self._pool.fetchrow(
             "SELECT visit_id::text AS visit_id, kind, status FROM payment_cycle"

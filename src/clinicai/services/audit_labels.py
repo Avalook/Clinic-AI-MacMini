@@ -232,8 +232,7 @@ EVENT_LABELS: dict[str, str] = {
     # ── Dịch vụ & thu ngân ──────────────────────────────────────────────────
     "service_log.created": "Thêm dịch vụ đã dùng",
     "service_log.removed": "Bỏ dịch vụ đã ghi",
-    # Hai mã GHÉP LÚC CHẠY bằng f-string ở service_log.py (bài kiểm đọc qua
-    # `_FSTRING`).
+    # Hai mã ghép lúc chạy bằng f-string ở service_log.py (bài kiểm: `_FSTRING`).
     "service_log.started": "Bắt đầu làm dịch vụ",
     "service_log.finished": "Xong dịch vụ",
     # Tên cũ (trước 22/09/2026) — giữ để đọc lịch sử.
@@ -504,6 +503,7 @@ AGGREGATE_LABELS: dict[str, str] = {
     "hoa_don_misa_xuat": "Lần xuất hoá đơn sang MISA",
     "cong_no": "Khoản ghi nợ",
     "xoa_no": "Lần xoá nợ",
+    "hen_lam_dot_sau": "Hẹn làm dịch vụ đợt sau",
     "payment_refund": "Hoàn tiền",
     "service_log": "Dịch vụ đã dùng",
     "clinical_record": "Bệnh án",
