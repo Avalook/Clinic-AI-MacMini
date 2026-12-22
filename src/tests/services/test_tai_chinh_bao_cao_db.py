@@ -5,8 +5,10 @@ scripts/test-nhanh.sh src/tests/services/test_tai_chinh_bao_cao_db.py
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 import asyncpg
@@ -17,13 +19,23 @@ from clinicai.api.exceptions import ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.api.v1.routers import tai_chinh_bao_cao as cua
 from clinicai.core.exceptions import SafetyGateError
+from clinicai.services.doi_hinh_thuc_service import DoiHinhThucService
+from clinicai.services.hoan_tien_service import HoanTienService
+from clinicai.services.payment_service import PaymentService
 from clinicai.services.tai_chinh.doc.da_chot import gia_sau_giam
+from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
+from clinicai.services.tai_chinh.doc.theo_thu_ngan import bang_thu_ngan
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     pool,
 )
 from tests.services.test_luot_kham_service_db import _nguoi
-from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _thu
-from tests.services.test_tai_chinh_kb_dich_vu_db import _bo, _ca, _luot
+from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _lan_thu, _thu
+from tests.services.test_tai_chinh_kb_dich_vu_db import (
+    _bo,
+    _ca,
+    _hoan_tac_xong,
+    _luot,
+)
 from tests.services.test_thu_tien_xep_phong_mang_sang_db import Ca
 from tests.services.test_thu_truoc_lam_truoc_tick_db import day_thu_truoc
 from tests.tai_chinh_kb import BEN_NHAN, chay_ben_nhan
@@ -61,14 +73,51 @@ async def _kiem_khop(kw: dict[str, Any]) -> cua.BaoCaoTaiChinh:
             for k in nv.dong:
                 assert sum(p.so_tien for p in k.cac_phan) == k.so_tien
     for o, so in bc.dong_tien.model_dump().items():
-        t = await cua.xem_dong_cua_o_tien(o=o, hinh_thuc=None, tai_khoan=None, **kw)
+        t = await _mo_o_tien(kw, o)
         assert abs(t.tong) == abs(so), o
     for h in bc.theo_hinh_thuc:
-        t = await cua.xem_dong_cua_o_tien(
-            o="thuc_thu", hinh_thuc=h.ma, tai_khoan=None, **kw
-        )
+        t = await _mo_o_tien(kw, "thuc_thu", hinh_thuc=h.ma)
         assert t.tong == h.thuc_thu
+    await _kiem_gia_goc(kw, bc)
+    await _kiem_thu_ngan(kw, bc)
     return bc
+
+
+async def _mo_o_tien(kw: dict[str, Any], o: str, **loc: str | None) -> cua.DanhSachTien:
+    khong = dict.fromkeys(("hinh_thuc", "tai_khoan", "loai", "nguoi"))
+    tham_so: dict[str, Any] = {**kw, **khong, **loc}
+    return await cua.xem_dong_cua_o_tien(o=o, **tham_so)
+
+
+async def _kiem_gia_goc(kw: dict[str, Any], bc: cua.BaoCaoTaiChinh) -> None:
+    """Giá gốc − giảm giá − trả lại = thuần ở mọi nhóm; bấm ô nào ra đủ ô ấy."""
+    assert bc.gia_goc.tong.thuan == bc.doanh_thu.tong.thuan
+    for nhom, g in [("", bc.gia_goc.tong), *bc.gia_goc.theo_nhom.items()]:
+        assert g.gia_goc - g.giam_gia - g.tra_lai == g.thuan, nhom
+        for o, so in g.model_dump().items():
+            ds = await cua.xem_dong_cua_o_doanh_thu(o=o, nhom=nhom, **kw)
+            assert ds.tong == so, (nhom, o)
+
+
+async def _kiem_thu_ngan(kw: dict[str, Any], bc: cua.BaoCaoTaiChinh) -> None:
+    """Cộng các bảng = dòng tiền; cộng các dòng = dòng tổng; bấm ô nào ra đủ ô ấy."""
+    chung = [b.tong[-1] for b in bc.theo_thu_ngan]
+    assert sum(o.thuc_thu.so_tien for o in chung) == bc.dong_tien.thuc_thu
+    for b in bc.theo_thu_ngan:
+        for i, c in enumerate(b.cot):
+            for khoi in ("thu", "ra", "thuc_thu"):
+                cac = [getattr(d.o[i], khoi).so_tien for d in b.dong]
+                assert sum(cac) == getattr(b.tong[i], khoi).so_tien
+                for d, so in zip(b.dong, cac, strict=True):
+                    t = await _mo_o_tien(
+                        kw,
+                        khoi,
+                        hinh_thuc=c.hinh_thuc,
+                        tai_khoan=c.tai_khoan,
+                        loai=b.loai,
+                        nguoi=d.nguoi_id or "",
+                    )
+                    assert abs(t.tong) == abs(so), (d.ten, c.ten, khoi)
 
 
 @pytest.mark.db
@@ -136,12 +185,140 @@ async def test_so_tren_man_khop_dong_nguon(
         with pytest.raises(ValidationError):
             await cua.xem_khach_nghia_vu(o=rac or "", moc="cuoi", **kw)
         with pytest.raises(ValidationError):
-            await cua.xem_dong_cua_o_tien(
-                o=rac or "", hinh_thuc=None, tai_khoan=None, **kw
-            )
+            await _mo_o_tien(kw, rac or "")
+        with pytest.raises(ValidationError):
+            await cua.xem_dong_cua_o_doanh_thu(o=rac or "", nhom="", **kw)
+        with pytest.raises(ValidationError):
+            await cua.xem_dong_cua_o_doanh_thu(o="thuan", nhom=rac or "x", **kw)
+        la = await _mo_o_tien(kw, "thu", nguoi=rac or "x", loai=rac or "x")
+        assert la.so_dong == 0
     le_tan: StaffIdentity = ca.le_tan
     with pytest.raises(SafetyGateError):
         await cua.xem_bao_cao_tai_chinh(**{**kw, "identity": le_tan})
+
+
+async def _thu_giam(pool: asyncpg.Pool, ca: Ca, visit: str, giam: int) -> None:  # noqa: F811
+    await PaymentService(pool).record_payment(
+        visit_id=visit,
+        kind="dich_vu",
+        amount=None,
+        clinic_patient_id=None,
+        identity=ca.thu_ngan,
+        method="CASH",
+        idempotency_key=uuid.uuid4().hex,
+        discount_type="AMOUNT",
+        discount_value=giam,
+        discount_reason="Khách quen",
+    )
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_giam_gia_va_hai_thu_ngan(
+    pool: asyncpg.Pool,  # noqa: F811
+    lam_truoc: None,
+) -> None:
+    """Trả trước được giảm, làm trước được giảm, trả lại; hai người thu, người thứ ba
+    hoàn và người thứ tư đổi hình thức."""
+    ca, ma = await _ca(pool, a=500, b=300)
+    kw = await _quan_ly(pool, ca)
+    async with pool.acquire() as conn:
+        hai = await _nguoi(conn, ca.loc, "CASHIER")
+        ba = await _nguoi(conn, ca.loc, "CASHIER")
+    truoc = (await _kiem_khop(kw)).gia_goc.tong
+
+    # Lượt 1: trả trước, giảm 80k, rồi làm cả hai; sau đó hoàn tác "xong" của b.
+    v1, d1, _ = await _luot(pool, ca, ma, "doanh_thu")
+    await _thu_giam(pool, ca, v1, 80_000)
+    await _lam_xong(pool, ca, d1["a"])
+    await _lam_xong(pool, ca, d1["b"])
+    # Lượt 2, người thu khác: làm a trước, lúc thu mới giảm 40k; b bỏ sau khi thu.
+    v2, d2, _ = await _luot(pool, ca, ma, "doanh_thu")
+    await _lam_xong(pool, ca, d2["a"])
+    await chay_ben_nhan(pool, *BEN_NHAN)
+    await _thu_giam(pool, dataclasses.replace(ca, thu_ngan=hai), v2, 40_000)
+    await chay_ben_nhan(pool, *BEN_NHAN)
+    g = (await _kiem_khop(kw)).gia_goc.tong
+    # a (500k) lượt 2 chỉ chịu phần giảm chia cho nó: 40k × 500/800.
+    assert g.gia_goc - truoc.gia_goc == 800_000 + 500_000
+    assert g.giam_gia - truoc.giam_gia == 80_000 + 25_000
+    assert g.tra_lai == truoc.tra_lai
+
+    await _hoan_tac_xong(pool, ca, d1["b"])
+    await _bo(pool, ca, d2["b"])
+    await HoanTienService(pool).hoan_tien_thua(identity=ba, visit_id=v2)
+    cid = await _lan_thu(pool, v1, "PAID")
+    assert cid
+    await DoiHinhThucService(pool).doi(
+        identity=ba,
+        payment_cycle_id=cid,
+        hinh_thuc="TRANSFER",
+        hinh_thuc_cu="CASH",
+        reference="FT-DOI-TN",
+        ly_do="Khách chuyển khoản, bấm nhầm",
+    )
+    await chay_ben_nhan(pool, *BEN_NHAN)
+    bc = await _kiem_khop(kw)
+    assert bc.gia_goc.tong.tra_lai - truoc.tra_lai == 270_000  # b sau giảm 30k
+
+    bang = next(b for b in bc.theo_thu_ngan if b.loai == "dich_vu")
+    dong = {d.nguoi_id: d.o[-1] for d in bang.dong}
+    mot = dong[ca.thu_ngan.staff_id]
+    assert (mot.thu.so_tien, mot.thu.so_luong) == (720_000, 1)
+    # Người khác đổi hình thức hộ: tiền vẫn của người thu, chỉ sang cột khác.
+    tien_mat = next(i for i, c in enumerate(bang.cot) if c.hinh_thuc == "CASH")
+    o1 = next(d for d in bang.dong if d.nguoi_id == ca.thu_ngan.staff_id).o[tien_mat]
+    assert (o1.thuc_thu.so_tien, o1.thuc_thu.so_luong) == (0, 0)
+    assert (dong[hai.staff_id].thuc_thu.so_tien) == 760_000
+    # Tiền hoàn tính cho người chi, không trừ vào người đã thu.
+    assert dong[hai.staff_id].ra.so_tien == 0
+    assert (dong[ba.staff_id].thu.so_tien, dong[ba.staff_id].ra.so_tien) == (0, 285_000)
+
+
+def _viec(**k: Any) -> SuViecTien:
+    goc: dict[str, Any] = {
+        "loai": "THU",
+        "luc": datetime(2026, 12, 22, tzinfo=UTC),
+        "so_tien": 100,
+        "hinh_thuc": "CASH",
+        "tai_khoan_id": None,
+        "payment_cycle_id": "p1",
+        "refund_id": None,
+        "visit_id": "v1",
+        "kind": "dich_vu",
+        "boi": "A",
+    }
+    return SuViecTien(**{**goc, **k})
+
+
+def test_bang_thu_ngan_dem_khach_va_don() -> None:
+    ck = {"hinh_thuc": "TRANSFER", "tai_khoan_id": "tk"}
+    ds = [
+        _viec(),
+        _viec(so_tien=50, **ck),  # cùng phiếu, trả hai hình thức
+        _viec(visit_id="v2", payment_cycle_id="p2"),  # khách ấy, lượt khác
+        _viec(kind="thuoc", payment_cycle_id="t1"),
+        _viec(kind="thuoc", payment_cycle_id="t2"),
+        _viec(payment_cycle_id="p9", visit_id=None),  # dữ liệu cũ, không rõ người
+    ]
+    dv, thuoc = bang_thu_ngan(
+        ds,
+        nguoi_thu={"p1": "A", "p2": "A", "t1": "A", "t2": "A", "p9": None},
+        khach_cua={"v1": "k", "v2": "k"},
+        ten_nguoi={"A": "Thu ngân A"},
+        vi_tri={"A": ["Quầy 1"]},
+        ten_tai_khoan={"tk": "Ngân hàng 1"},
+    )
+    assert [c["ten"] for c in dv["cot"]] == ["Tiền mặt", "Ngân hàng 1", "Tổng"]
+    a, khong_ro = dv["dong"]
+    assert [(o["thu"]["so_tien"], o["thu"]["so_luong"]) for o in a["o"]] == [
+        (200, 1),
+        (50, 1),
+        (250, 1),
+    ]
+    assert (khong_ro["nguoi_id"], khong_ro["o"][-1]["thu"]["so_luong"]) == (None, 1)
+    assert dv["tong"][-1]["thu"] == {"so_tien": 350, "so_luong": 2}
+    assert (thuoc["don_vi"], thuoc["tong"][-1]["thu"]["so_luong"]) == ("đơn", 2)
 
 
 def _gia(

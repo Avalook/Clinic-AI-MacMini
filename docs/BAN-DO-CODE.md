@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 13:13. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 14:06. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -73,8 +73,8 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 ### `/bao-cao-tai-chinh` — Báo cáo tài chính
 - page: `src/dashboard/app/(dashboard)/bao-cao-tai-chinh/page.tsx` · quyền: lego `ke_toan` (Kế toán · mặc định: Kế toán)
 - thành phần: BaoCaoTaiChinh.tsx, HopTruyNguon.tsx, KhoiDoanhThu.tsx, KhoiTienNghiaVu.tsx, kieu.ts
-- gọi API Next: `/api/tai-chinh/bao-cao`, `/api/tai-chinh/bao-cao/da-chot`, `/api/tai-chinh/bao-cao/dich-vu`, `/api/tai-chinh/bao-cao/nghia-vu`, `/api/tai-chinh/bao-cao/tien`
-- service: truy_nguon.{bao_cao_tai_chinh, bao_cao_da_chot, dong_cua_dich_vu, khach_nghia_vu, +1}
+- gọi API Next: `/api/tai-chinh/bao-cao`, `/api/tai-chinh/bao-cao/da-chot`, `/api/tai-chinh/bao-cao/dich-vu`, `/api/tai-chinh/bao-cao/doanh-thu`, `/api/tai-chinh/bao-cao/nghia-vu`, `/api/tai-chinh/bao-cao/tien`
+- service: truy_nguon.{bao_cao_tai_chinh, bao_cao_da_chot, dong_cua_dich_vu, dong_cua_o_doanh_thu, +1} · truy_nguon_tien.dong_cua_o_tien
 
 ### `/cashier`
 - page: `src/dashboard/app/(dashboard)/cashier/page.tsx` · quyền: ?
@@ -650,7 +650,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - service: XuatHoaDonService.xem · HoaDonMisaService.gan_trang_thai · xuat_hoa_don_service
 - test: test_thue_gtgt_db.py, test_xuat_hoa_don_db.py, test_hoa_don_misa_db.py
 
-## 2. API Next → backend (149)
+## 2. API Next → backend (150)
 
 Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastAPI → service.
 
@@ -1609,12 +1609,16 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - GET `/api/v1/tai-chinh/bao-cao/dich-vu` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_dong_cua_dich_vu` → truy_nguon.dong_cua_dich_vu
 - màn dùng: /bao-cao-tai-chinh
 
+#### `/api/tai-chinh/bao-cao/doanh-thu` · `src/dashboard/app/api/tai-chinh/bao-cao/doanh-thu/route.ts`
+- GET `/api/v1/tai-chinh/bao-cao/doanh-thu` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_dong_cua_o_doanh_thu` → truy_nguon.dong_cua_o_doanh_thu
+- màn dùng: /bao-cao-tai-chinh
+
 #### `/api/tai-chinh/bao-cao/nghia-vu` · `src/dashboard/app/api/tai-chinh/bao-cao/nghia-vu/route.ts`
 - GET `/api/v1/tai-chinh/bao-cao/nghia-vu` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_khach_nghia_vu` → truy_nguon.khach_nghia_vu
 - màn dùng: /bao-cao-tai-chinh
 
 #### `/api/tai-chinh/bao-cao/tien` · `src/dashboard/app/api/tai-chinh/bao-cao/tien/route.ts`
-- GET `/api/v1/tai-chinh/bao-cao/tien` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_dong_cua_o_tien` → truy_nguon.dong_cua_o_tien
+- GET `/api/v1/tai-chinh/bao-cao/tien` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_dong_cua_o_tien` → truy_nguon_tien.dong_cua_o_tien
 - màn dùng: /bao-cao-tai-chinh
 
 #### `/api/tai-chinh/da-ve-con-cho` · `src/dashboard/app/api/tai-chinh/da-ve-con-cho/route.ts`
@@ -1821,7 +1825,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - test: src/tests/services/test_thue_gtgt_db.py, src/tests/services/test_xuat_hoa_don_db.py, src/tests/services/test_hoa_don_misa_db.py
 - màn dùng: /xuat-hoa-don
 
-## 3. Service → màn (218)
+## 3. Service → màn (219)
 
 | Service | Tệp | Màn dùng |
 |---|---|---|
@@ -2021,6 +2025,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 | `tong_quan_giam_sat` | `src/clinicai/services/tong_quan_giam_sat.py` | /doi-tac, /giam-sat, /login |
 | `traffic_service` | `src/clinicai/services/traffic_service.py` | /ops, /traffic |
 | `truy_nguon` | `src/clinicai/services/tai_chinh/doc/truy_nguon.py` | /bao-cao-tai-chinh |
+| `truy_nguon_tien` | `src/clinicai/services/tai_chinh/doc/truy_nguon_tien.py` | /bao-cao-tai-chinh |
 | `TuongTacCskhService` | `src/clinicai/services/tuong_tac_cskh_service.py` | /appointments/cho-xep-bac-si, /customers, /home, /nhac-tai-kham, /reception/queue |
 | `ultrasound_board_service` | `src/clinicai/services/ultrasound_board_service.py` | — (chỉ API/worker) |
 | `UltrasoundBoardService` | `src/clinicai/services/ultrasound_board_service.py` | /ban-kham, /ban-kham/[phong], /patient-list, /tu-van |

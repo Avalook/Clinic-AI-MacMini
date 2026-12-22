@@ -5,10 +5,11 @@
 import { useState } from "react";
 import Button from "@/components/ui/Button";
 import BangSo, { SoBam, type DongSo } from "./BangSo";
-import { TEN_NHOM, useDoc, type BaoCao, type DaChot, type KhoiChot, type Mo, type ODoanhThu } from "./kieu";
+import { TEN_NHOM, useDoc, type BaoCao, type DaChot, type KhoiChot, type Mo, type OGiaGoc } from "./kieu";
 
-const COT = ["Gộp", "Giảm trừ", "Thuần"] as const;
-const baSo = (o: ODoanhThu) => [{ so: o.gop }, { so: o.giam_tru }, { so: o.thuan }];
+const O_GIA: readonly [keyof OGiaGoc, string][] = [
+  ["gia_goc", "Giá gốc"], ["giam_gia", "Giảm giá"], ["tra_lai", "Trả lại"], ["thuan", "Doanh thu thuần"],
+];
 
 function OChot({ nhan, giai, khoi, onMo }: { nhan: string; giai: string; khoi: KhoiChot; onMo: (m: Mo) => void }) {
   return (
@@ -45,8 +46,12 @@ function DaChotKhoi({ q, onMo }: { q: string; onMo: (m: Mo) => void }) {
 
 export default function KhoiDoanhThu({ bc, q, onMo }: { bc: BaoCao; q: string; onMo: (m: Mo) => void }) {
   const [nhom, setNhom] = useState<string | null>(null);
-  const dongNhom: DongSo[] = Object.entries(bc.doanh_thu.theo_nhom).map(([ma, o]) => ({
-    khoa: ma, ten: TEN_NHOM[ma] ?? ma, so: baSo(o), dangChon: nhom === ma,
+  const cacO = (ten: string, o: OGiaGoc, ma?: string) => O_GIA.map(([k, nhan]) => ({
+    so: o[k], moTa: `${ten}, ${nhan}`,
+    onBam: () => onMo({ loai: "doanh_thu", tieuDe: `${nhan} — ${ten}`, o: k, nhom: ma }),
+  }));
+  const dongNhom: DongSo[] = Object.entries(bc.gia_goc.theo_nhom).map(([ma, o]) => ({
+    khoa: ma, ten: TEN_NHOM[ma] ?? ma, so: cacO(TEN_NHOM[ma] ?? ma, o, ma), dangChon: nhom === ma,
     onTen: () => setNhom(cu => (cu === ma ? null : ma)),
   }));
   const hien = nhom ? bc.theo_dich_vu.filter(d => d.nhom === nhom) : bc.theo_dich_vu;
@@ -54,10 +59,10 @@ export default function KhoiDoanhThu({ bc, q, onMo }: { bc: BaoCao; q: string; o
     <section className="space-y-4 rounded-card bg-surface p-4 ring-1 ring-hairline">
       <div className="space-y-1">
         <h2 className="text-emph font-semibold text-ink">1. Doanh thu</h2>
-        <p className="text-meta text-ink-muted">Ghi khi dịch vụ làm xong (thuốc, vật tư: khi thu tiền), không phải lúc khách trả tiền. Làm trước, thu sau mà được giảm giá: phần giảm trừ vào ngày thu, số của ngày làm giữ nguyên. Bấm tên nhóm để lọc dịch vụ bên dưới.</p>
+        <p className="text-meta text-ink-muted">Ghi khi dịch vụ làm xong (thuốc, vật tư: khi thu tiền), không phải lúc khách trả tiền. Giá gốc − giảm giá − trả lại = doanh thu thuần. Làm trước, thu sau mà được giảm giá: phần giảm trừ vào ngày thu, số của ngày làm giữ nguyên. Dịch vụ giảm hết 100% và trả tiền trước thì không vào bảng này. Bấm tên nhóm để lọc dịch vụ bên dưới, bấm số để xem từng dòng.</p>
       </div>
-      <BangSo nhan="Doanh thu theo nhóm" cot={["Nhóm", ...COT]}
-        dong={[...dongNhom, { khoa: "tong", ten: "Tổng doanh thu", dam: true, so: baSo(bc.doanh_thu.tong) }]} />
+      <BangSo nhan="Doanh thu theo nhóm" cot={["Nhóm", ...O_GIA.map(([, nhan]) => nhan)]}
+        dong={[...dongNhom, { khoa: "tong", ten: "Tổng doanh thu", dam: true, so: cacO("Tổng doanh thu", bc.gia_goc.tong) }]} />
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -72,13 +77,12 @@ export default function KhoiDoanhThu({ bc, q, onMo }: { bc: BaoCao; q: string; o
           </p>
         )}
         {hien.length === 0 ? <p className="text-body text-ink-muted">Chưa có doanh thu trong khoảng ngày này.</p> : (
-          <BangSo nhan="Doanh thu theo dịch vụ" cot={["Dịch vụ", "Số lần ghi nhận", "Giảm trừ", "Thuần"]}
+          <BangSo nhan="Doanh thu theo dịch vụ" cot={["Dịch vụ", "Số lần ghi nhận", "Doanh thu thuần"]}
             dong={hien.map(d => ({
               khoa: d.khoa, ten: d.ten,
               phu: `${TEN_NHOM[d.nhom] ?? d.nhom}${d.so_lan_dao > 0 ? ` · ${d.so_lan_dao} lần hoàn tác` : ""}`,
               so: [
                 { so: d.so_lan, chu: String(d.so_lan) },
-                { so: d.giam_tru },
                 { so: d.thuan, moTa: d.ten, onBam: () => onMo({ loai: "dich_vu", tieuDe: d.ten, khoa: d.khoa }) },
               ],
             }))} />

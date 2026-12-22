@@ -45,7 +45,7 @@ def _ma_nguon(loai: str) -> str:
 #: tên dự phòng. Dùng chung cho bảng tổng và danh sách dòng (``truy_nguon``).
 DONG_SO_SQL = f"""
 SELECT d.id, d.seq, d.luc, d.loai, d.nhom, d.so_tien, d.visit_id, d.clinic_patient_id,
-       d.su_kien_ten, so.service_code AS ma,
+       d.su_kien_ten, d.nguon_loai, d.nguon_id, so.service_code AS ma,
        d.nhom || ':' || CASE d.nguon_loai
            WHEN 'service_order' THEN
                coalesce('dv:' || so.service_code, 'dv_ten:' || so.service_name)

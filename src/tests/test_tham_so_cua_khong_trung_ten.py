@@ -48,7 +48,7 @@ def test_bao_cao_tai_chinh_doc_ca_hai_dau_khoang_ngay() -> None:
         for r in app.routes
         if isinstance(r, APIRoute) and "/tai-chinh/bao-cao" in r.path
     ]
-    assert len(cua) == 5
+    assert len(cua) == 6
     for r in cua:
         ten = {p.name: p.alias for p in r.dependant.query_params}
         assert (ten["tu"], ten["den"]) == ("tu", "den"), r.path

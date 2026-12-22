@@ -525,6 +525,15 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
 - **"Giá trị dịch vụ chốt mới"** = Σ giá sau giảm của dịch vụ khách chốt trong kỳ. **"Đã chốt,
   chưa thực hiện"** = đã chốt, chưa làm xong, chưa huỷ, số hiện tại (`doc/da_chot.py`).
   Chờ Tuyền: "chốt mới" có trừ dịch vụ chốt rồi huỷ không (hôm nay vẫn tính).
+- **Đối chiếu tệp "Thống kê cuối ngày" của phòng khám**, bù ba chỗ thiếu trên `/bao-cao-tai-chinh`:
+  - *Giá gốc − giảm giá − trả lại = doanh thu thuần* (`doc/gia_goc.py`). Sổ không đổi; mỗi dòng sổ
+    tách làm ba phần. Dịch vụ giảm 100% và trả trước không có dòng sổ nên không vào bảng.
+  - *Bảng theo từng thu ngân* (`doc/theo_thu_ngan.py`): tiền mặt / từng tài khoản / tổng, đếm khách
+    (dịch vụ) hoặc đơn (thuốc). Tiền thu tính cho người thu phiếu, tiền hoàn/huỷ tính cho người bấm.
+  - *Nợ thu được*: đọc cùng hàm `doc_so_no_ky` với báo cáo cuối ngày.
+  Chưa làm, vì đổi màn nhân viên đang dùng hoặc ngoài kế hoạch: thu ngân tự xem tiền ca mình theo
+  từng tài khoản · bảng thu hộ xét nghiệm gom theo tên, theo khoảng ngày · số dư đầu ca · ba báo cáo
+  vận hành A/B/C.
 - **Thử bằng cách tua ngày** (`./scripts/tua-ngay.sh <số tuần>`, chỉ DB thử/staging: đẩy mọi mốc
   giờ lùi N tuần nên "hôm nay" thành N tuần sau). Bốn lỗi chỉ lộ ra khi sang ngày khác, đã sửa:
   báo cáo tuần/tháng chỉ tính ngày đầu (năm cửa đọc `den` từ `tu`; canh ở
