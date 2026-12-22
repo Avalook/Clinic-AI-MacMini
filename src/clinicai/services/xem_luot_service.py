@@ -312,12 +312,12 @@ class XemLuotService:
               (SELECT f.vitals_status FROM encounter_flow f
                 WHERE f.clinic_id = $1::uuid AND f.visit_id = $2::uuid)
                                                              AS vitals_status,
-              EXISTS (SELECT 1 FROM payment pm WHERE pm.clinic_id = $1::uuid
+              EXISTS (SELECT 1 FROM payment_cycle pm WHERE pm.clinic_id = $1::uuid
                        AND pm.visit_id = $2::uuid AND pm.kind = 'dich_vu'
-                       AND pm.status = 'PAID' AND pm.voided_at IS NULL) AS da_thu_dv,
-              EXISTS (SELECT 1 FROM payment pm WHERE pm.clinic_id = $1::uuid
+                       AND pm.status = 'PAID') AS da_thu_dv,
+              EXISTS (SELECT 1 FROM payment_cycle pm WHERE pm.clinic_id = $1::uuid
                        AND pm.visit_id = $2::uuid AND pm.kind = 'thuoc'
-                       AND pm.status = 'PAID' AND pm.voided_at IS NULL) AS da_thu_thuoc,
+                       AND pm.status = 'PAID') AS da_thu_thuoc,
               (SELECT min(a.slot_start) FROM appointment a
                 WHERE a.clinic_id = $1::uuid AND a.clinic_patient_id = $3::uuid
                   AND a.slot_start > now()

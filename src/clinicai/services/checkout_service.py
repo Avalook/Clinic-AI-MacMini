@@ -128,12 +128,12 @@ SELECT
                WHERE f.clinic_id = v.clinic_id AND f.visit_id = v.visit_id
                  AND f.status = 'OPEN'), 0)                    AS follow_up_open,
     -- ③ Khoản đã thu, theo nhóm. Bỏ giao dịch đã huỷ.
-    EXISTS (SELECT 1 FROM public.payment pm
-             WHERE pm.visit_id = v.visit_id AND pm.kind = 'dich_vu'
-               AND pm.status = 'PAID' AND pm.voided_at IS NULL) AS paid_service,
-    EXISTS (SELECT 1 FROM public.payment pm
-             WHERE pm.visit_id = v.visit_id AND pm.kind = 'thuoc'
-               AND pm.status = 'PAID' AND pm.voided_at IS NULL) AS paid_drug,
+    EXISTS (SELECT 1 FROM public.payment_cycle pm
+             WHERE pm.clinic_id = v.clinic_id AND pm.visit_id = v.visit_id
+               AND pm.kind = 'dich_vu' AND pm.status = 'PAID') AS paid_service,
+    EXISTS (SELECT 1 FROM public.payment_cycle pm
+             WHERE pm.clinic_id = v.clinic_id AND pm.visit_id = v.visit_id
+               AND pm.kind = 'thuoc' AND pm.status = 'PAID') AS paid_drug,
     EXISTS (SELECT 1 FROM public.prescription pr
              WHERE pr.visit_id = v.visit_id
                AND pr.removed_at IS NULL)                        AS has_drug

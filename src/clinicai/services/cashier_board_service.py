@@ -433,13 +433,10 @@ SELECT json_build_object(
   'paid', (
      SELECT coalesce(json_agg(json_build_object(
               'visit_id', pay.visit_id, 'kind', pay.kind)), '[]'::json)
-       FROM public.payment pay
-      WHERE pay.visit_id IN (SELECT visit_id FROM v)
-        AND pay.status = 'PAID'
-        -- Phiếu thu đã HUỶ không còn là đã thu. Hôm nay chưa có dòng nào bị
-        -- huỷ nên bỏ sót cũng chưa lộ ra — đúng loại lỗi chỉ hiện hình vào
-        -- ngày đầu tiên có người huỷ một phiếu thu.
-        AND pay.voided_at IS NULL)
+       FROM (SELECT DISTINCT visit_id, kind FROM public.payment_cycle
+              WHERE clinic_id = $1::uuid AND visit_id IN (SELECT visit_id FROM v)
+                -- Lần thu đã HUỶ (VOIDED) không còn là đã thu.
+                AND status = 'PAID') pay)
 ) AS data
 """
 )
@@ -1298,9 +1295,9 @@ SELECT (coalesce(v.checked_in_at, v.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')
    AND EXISTS (SELECT 1 FROM public.prescription rx
                 WHERE rx.clinic_id = v.clinic_id AND rx.visit_id = v.visit_id
                   AND rx.removed_at IS NULL AND rx.closed_at IS NULL)
-   AND NOT EXISTS (SELECT 1 FROM public.payment pay
-                    WHERE pay.visit_id = v.visit_id AND pay.kind = 'thuoc'
-                      AND pay.status = 'PAID' AND pay.voided_at IS NULL)
+   AND NOT EXISTS (SELECT 1 FROM public.payment_cycle pay
+                    WHERE pay.clinic_id = v.clinic_id AND pay.visit_id = v.visit_id
+                      AND pay.kind = 'thuoc' AND pay.status = 'PAID')
  GROUP BY 1
  ORDER BY 1
 """

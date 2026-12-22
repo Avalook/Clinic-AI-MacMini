@@ -304,10 +304,9 @@ class GhiChuKhachService:
                         {"visit_id": vid, "loai": "dich_vu", "so_tien": dv.tong}
                     )
                 da_thu_thuoc = await conn.fetchval(
-                    "SELECT EXISTS (SELECT 1 FROM payment pm"
+                    "SELECT EXISTS (SELECT 1 FROM payment_cycle pm"
                     " WHERE pm.clinic_id = $1::uuid AND pm.visit_id = $2::uuid"
-                    " AND pm.kind = 'thuoc' AND pm.status = 'PAID'"
-                    " AND pm.voided_at IS NULL)",
+                    " AND pm.kind = 'thuoc' AND pm.status = 'PAID')",
                     cid,
                     vid,
                 )
