@@ -216,7 +216,9 @@ _KHACH_NO_TAI_SQL = (
 SELECT c.visit_id::text AS visit_id, c.so_du_khach_no AS so_tien
   FROM (SELECT DISTINCT ON (phan) visit_id, so_du_khach_no
           FROM public.so_nghia_vu
-         WHERE clinic_id = $1::uuid AND phan LIKE 'luot:%' AND luc < $2
+         -- $4: DAU_KY nạp trong kỳ vẫn tính vào số ĐẦU kỳ (M4).
+         WHERE clinic_id = $1::uuid AND phan LIKE 'luot:%'
+           AND (luc < $2 OR (loai = 'DAU_KY' AND luc < $4))
          ORDER BY phan, seq DESC) c
   JOIN public.visit v ON v.clinic_id = $1::uuid AND v.visit_id = c.visit_id
  WHERE c.so_du_khach_no > 0
@@ -243,16 +245,21 @@ async def khach_no_ky(
     """ "Khách còn nợ" ĐẦU và CUỐI kỳ [tu_luc, den_luc) — H6, đọc sổ nghĩa vụ, cùng
     luật với ``no_luot_da_ve`` nhưng tại mốc (xem ngày cũ ra đúng số ngày ấy)."""
     return {
-        ten: sum((await no_luot_tai(conn, clinic_id, moc, co_so)).values())
+        ten: sum((await no_luot_tai(conn, clinic_id, moc, co_so, den_luc)).values())
         for ten, moc in (("dau", tu_luc), ("cuoi", den_luc))
     }
 
 
 async def no_luot_tai(
-    conn: asyncpg.Connection, clinic_id: str, moc: datetime, co_so: str | None = None
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    moc: datetime,
+    co_so: str | None = None,
+    dau_ky_den: datetime | None = None,
 ) -> dict[str, int]:
-    """{lượt: khách nợ} TẠI ``moc`` — dòng sổ trước mốc, lượt đã về tại mốc."""
-    rows = await conn.fetch(_KHACH_NO_TAI_SQL, clinic_id, moc, co_so)
+    """{lượt: khách nợ} TẠI ``moc`` — dòng sổ trước mốc (kể cả đầu kỳ nạp trước
+    ``dau_ky_den``), lượt đã về tại mốc."""
+    rows = await conn.fetch(_KHACH_NO_TAI_SQL, clinic_id, moc, co_so, dau_ky_den or moc)
     return {r["visit_id"]: int(r["so_tien"]) for r in rows}
 
 

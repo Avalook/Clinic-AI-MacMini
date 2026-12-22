@@ -50,18 +50,19 @@ def test_bo_viec_da_tra_vao_vi_cho_hoan_tach_rieng() -> None:
 def test_ck_chua_xac_minh_khong_thanh_vi() -> None:
     """Tiền chuyển khoản CHỜ xác minh chưa về tài khoản: không thành ví (khách không
     được trả bằng ví / hoàn tiền phòng khám chưa nhận) — cùng luật quầy
-    ``dong_tien_thua``. Xác minh xong (``cho_ck`` về 0) thì mới vào ví."""
+    ``dong_tien_thua``. Phần thừa chưa về nằm ở nhận trước (phép cân trừ CK chờ);
+    xác minh xong (``cho_ck`` về 0) thì mới vào ví."""
     assert so_du_nguon(_d(bo=True, da_thu=True, giu=300, cho_ck=300), 0) == SoDu(
-        0, 0, 0, 0
+        0, 300, 0, 0
     )
     assert so_du_nguon(_d(bo=True, da_thu=True, giu=500, cho_ck=200), 0) == SoDu(
-        300, 0, 0, 0
+        300, 200, 0, 0
     )
     # Làm xong, trả 500 (200 đang chờ) cho giá trị 300: thừa 200 nhưng chỉ 300
-    # đã về — thừa chỉ tính phần đã về vượt giá trị = 0.
+    # đã về — chưa đồng nào vào ví.
     assert so_du_nguon(
         _d(ghi_nhan=True, da_thu=True, giu=500, cho_ck=200), 300
-    ) == SoDu(0, 0, 0, 0)
+    ) == SoDu(0, 200, 0, 0)
     # Chưa làm, CK đang chờ: vẫn là nhận trước (như sổ công nợ — đã trả).
     assert so_du_nguon(_d(da_thu=True, giu=300, cho_ck=300), 0) == SoDu(0, 300, 0, 0)
 
@@ -89,10 +90,10 @@ def test_goi_dang_lam_la_nhan_truoc_dung_thi_thanh_vi() -> None:
     assert so_du_goi(Goi("lt1", 600, 0, 1200, het=False)) == SoDu(0, 0, 0, 600)
     # Gói dừng, tiền trả trước còn chờ xác minh CK: chưa về → không thành ví.
     assert so_du_goi(Goi("lt1", 3000, 0, 1200, het=True, cho_ck=3000)) == SoDu(
-        0, 0, 0, 0
+        0, 1800, 0, 0
     )
     assert so_du_goi(Goi("lt1", 3000, 0, 1200, het=True, cho_ck=1000)) == SoDu(
-        800, 0, 0, 0
+        800, 1000, 0, 0
     )
 
 

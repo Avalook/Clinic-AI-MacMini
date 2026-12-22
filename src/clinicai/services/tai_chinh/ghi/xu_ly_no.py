@@ -7,6 +7,7 @@ cắt ở đây (`accounting.debt.manage`), màn chỉ nhận cờ.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import asyncpg
@@ -18,7 +19,8 @@ from clinicai.events.emit import emit_event, nguoi
 from clinicai.permissions.can import doi_quyen
 from clinicai.services.hoan_tac_service import doc_ly_do
 from clinicai.services.lenh_kham_core import ma_uuid
-from clinicai.services.tai_chinh.nghia_vu import so_du_cac_luot
+from clinicai.services.tai_chinh.gia_tri import gia_tri_cac_luot
+from clinicai.services.tai_chinh.nghia_vu import so_du_cac_luot, so_du_nguon
 
 QUYEN_XU_LY = "accounting.debt.manage"
 SO_NGAY_MAC_DINH = 30
@@ -47,10 +49,23 @@ SELECT clinic_patient_id::text AS khach FROM public.visit
 """
 
 _GHI_XOA_SQL = """
-INSERT INTO public.xoa_no (clinic_id, clinic_patient_id, visit_id, so_tien, ly_do, boi)
-VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::uuid)
+INSERT INTO public.xoa_no
+       (clinic_id, clinic_patient_id, visit_id, so_tien, ly_do, boi, dong)
+VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::uuid, $7::jsonb)
 RETURNING id::text
 """
+
+
+async def _no_tung_dong(conn: asyncpg.Connection, cid: str, visit_id: str) -> str:
+    """Nợ của từng nguồn trong lượt lúc xoá (JSON) — quầy trừ đúng các dòng này."""
+    nguon = await gia_tri_cac_luot(conn, cid, [visit_id])
+    return json.dumps(
+        [
+            {"nguon_loai": loai, "nguon_id": ma, "so_tien": no}
+            for (loai, ma), (d, gia) in nguon.items()
+            if (no := so_du_nguon(d, gia).khach_no) > 0
+        ]
+    )
 
 
 async def xoa_no(
@@ -68,9 +83,10 @@ async def xoa_no(
         no = (await so_du_cac_luot(conn, cid, [vid]))[f"luot:{vid}"].khach_no
         if no <= 0:
             raise ConflictError("Lượt này không còn nợ (hoặc nợ đã được xoá).")
+        dong = await _no_tung_dong(conn, cid, vid)
         try:
             xid = await conn.fetchval(
-                _GHI_XOA_SQL, cid, khach, vid, no, s, identity.staff_id
+                _GHI_XOA_SQL, cid, khach, vid, no, s, identity.staff_id, dong
             )
         except asyncpg.UniqueViolationError:
             raise ConflictError("Nợ của lượt này vừa được xoá.") from None
@@ -186,7 +202,10 @@ async def hoan_vi(
         identity=identity, visit_id=vid, reason=s, method=method
     )
     if kq.get("already"):
-        raise ConflictError("Lượt này không còn tiền để hoàn. Tải lại để xem số mới.")
+        raise ConflictError(
+            "Lượt này không còn tiền để hoàn ở đây. Tiền thuốc khách trả thì hoàn ở"
+            " Thu ngân (phiếu thu thuốc → Hoàn tiền)."
+        )
     return {"so_tien": int(kq["amount"]), "refund_ids": list(kq["refund_ids"])}
 
 

@@ -1,0 +1,112 @@
+"""Số dư đầu kỳ của sổ doanh thu + sổ nghĩa vụ (M4).
+
+scripts/test-nhanh.sh src/tests/services/test_tai_chinh_dau_ky_db.py
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+
+import asyncpg
+import pytest
+
+from clinicai.core.clock import CLINIC_TZ, hom_nay_vn
+from clinicai.events.catalogue import SO_DOANH_THU, SO_NGHIA_VU
+from clinicai.services.tai_chinh import dau_ky
+from clinicai.services.tai_chinh.doc.nghia_vu import (
+    khach_no_ky,
+    no_luot_da_ve,
+    no_luot_tai,
+)
+from clinicai.services.tai_chinh.doc.tong_hop import lech_cac_khach
+from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
+    CLINIC,
+    pool,
+)
+from tests.services.test_mo_phong_dong_tien_db import _lam_xong
+from tests.services.test_tai_chinh_kb_dich_vu_db import (  # noqa: F401
+    _ca,
+    _lam_truoc_thu_sau,
+    _luot,
+)
+
+pytestmark = [pytest.mark.db, pytest.mark.asyncio]
+
+
+async def _bat_so_bay_gio(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """Phòng khám test như lúc vừa áp migration: chưa nạp đầu kỳ."""
+    await pool.execute(
+        "INSERT INTO tai_chinh_moc (clinic_id) VALUES ($1::uuid)"
+        " ON CONFLICT (clinic_id) DO UPDATE SET nap_xong = false,"
+        " nap_bat_dau = NULL, nap_den = NULL, nap_den_id = NULL",
+        CLINIC,
+    )
+
+
+async def test_no_cu_khong_ai_cham_van_co_trong_so(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    ca, ma = await _ca(pool, sa=500)
+    v, o, _ = await _luot(pool, ca, ma, "nghia_vu")
+    await _lam_xong(pool, ca, o["sa"])
+    # Lượt mở từ hôm trước = khách đã về, còn nợ.
+    await pool.execute(
+        "UPDATE visit SET created_at = created_at - interval '1 day'"
+        " WHERE visit_id = $1::uuid",
+        v,
+    )
+    # Sự kiện của ca này coi như xảy ra TRƯỚC khi có sổ: không bên nhận sổ nào đọc.
+    await pool.execute(
+        "UPDATE event_delivery SET status = 'DONE', processed_at = now()"
+        " WHERE consumer = ANY($1::text[]) AND status <> 'DONE'",
+        [SO_DOANH_THU, SO_NGHIA_VU],
+    )
+    await _bat_so_bay_gio(pool)
+    async with pool.acquire() as conn:
+        assert v not in {r["visit_id"] for r in await no_luot_da_ve(conn, CLINIC)}
+
+    while await dau_ky.nap_mot_vong(pool):
+        pass
+
+    tu = dt.datetime.combine(hom_nay_vn(), dt.time(0), CLINIC_TZ)
+    den = tu + dt.timedelta(days=1)
+    async with pool.acquire() as conn:
+        no = {r["visit_id"]: r for r in await no_luot_da_ve(conn, CLINIC)}
+        assert no[v]["so_tien"] == 500_000
+        assert no[v]["ly_do"] == "Nợ từ trước khi bật sổ"
+        # Ngày bật sổ: đầu kỳ là số đầu, không làm phép cân lệch giả…
+        pid = str(
+            await conn.fetchval(
+                "SELECT clinic_patient_id FROM visit WHERE visit_id = $1::uuid", v
+            )
+        )
+        assert pid not in await lech_cac_khach(conn, CLINIC, tu=tu, den=den)
+        # … và khách còn nợ đầu kỳ đã gồm khoản cũ.
+        ky = await khach_no_ky(conn, CLINIC, tu_luc=tu, den_luc=den)
+        # Chỉ xét khoản của ca này: phòng khám test còn nợ của bài khác.
+        dau = await no_luot_tai(conn, CLINIC, tu, dau_ky_den=den)
+        assert dau[v] == 500_000
+        assert ky["dau"] == sum(dau.values())
+        assert (await no_luot_tai(conn, CLINIC, den))[v] == 500_000
+
+
+async def test_chua_nap_xong_thi_hai_so_cho(pool: asyncpg.Pool) -> None:  # noqa: F811
+    await _bat_so_bay_gio(pool)
+    ben = ["cong_no", SO_DOANH_THU, SO_NGHIA_VU]
+    chay, con = await dau_ky.loc_ben_nhan(pool, ben, False)
+    assert (chay, con) == (ben, False)  # đã báo xong thì không đọc lại mốc
+    async with pool.acquire() as conn:
+        await conn.execute(dau_ky._MO_SQL)
+    # Lô 1 lượt: còn lượt khác → hai sổ vẫn phải chờ.
+    if await dau_ky.nap_mot_vong(pool, so_luot=1):
+        goc = dau_ky.LUOT_MOI_VONG
+        dau_ky.LUOT_MOI_VONG = 1
+        try:
+            chay, con = await dau_ky.loc_ben_nhan(pool, ben, True)
+        finally:
+            dau_ky.LUOT_MOI_VONG = goc
+        if con:
+            assert chay == ["cong_no"]
+    while await dau_ky.nap_mot_vong(pool):
+        pass
+    assert await dau_ky.loc_ben_nhan(pool, ben, True) == (ben, False)

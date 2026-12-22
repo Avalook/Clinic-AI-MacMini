@@ -33,6 +33,7 @@ from tests.services.test_lieu_trinh_tien_db import khoi, lt_da_tra_truoc
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import Quay, q  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import _thu
+from tests.services.test_tien_thuoc_cp5_db import _hoan
 from tests.tai_chinh_kb import THEO_LOP, Ngay, SoKB
 
 pytest_plugins = ["tests.services.test_luot_kham_service_db"]
@@ -103,6 +104,48 @@ async def test_kb8_thu_thuoc_hom_sau_khach_tra_qua_phieu_kho(co: Co, lop: str) -
     )
     await _tra(co, {"txn": str(txn), "khach": pid}, 2)
     await so.het_ngay(Ngay(dt=-200, vi=200))
+    await so.ket_thuc()
+
+
+@pytest.mark.parametrize(
+    ("so_vien", "ngay_3"),
+    [(2, Ngay(tien=-200, vi=0)), (5, Ngay(tien=-500, dt=-300, vi=0))],
+    ids=["hoan-dung-phan-tra", "hoan-ca-phieu"],
+)
+@THEO_LOP
+async def test_kb8_quay_hoan_tien_thuoc_khach_da_tra(
+    co: Co, lop: str, so_vien: int, ngay_3: Ngay
+) -> None:
+    """Sau khi khách trả 2/5 viên, quầy hoàn tiền: tiền ra khỏi ví, không trừ doanh
+    thu lần nữa và ví không còn khoản đã trả lại khách."""
+    pool = co.q.pool
+    rx, drug = await _don(co, 5)
+    await pool.execute(
+        "UPDATE drug_catalog SET unit_price = 100000 WHERE id = $1::uuid", drug
+    )
+    pid = str(
+        await pool.fetchval(
+            "SELECT clinic_patient_id::text FROM visit WHERE visit_id = $1::uuid",
+            co.q.visit_id,
+        )
+    )
+    so = SoKB(pool, lop, CLINIC, pid)
+    await so.mo()
+    lo = await _nhap_kho(co, drug, 20)
+    lan = (await _thu(co.q))["payment_cycle_id"]
+    await PharmacyService(pool).cap_phat(
+        identity=co.ds, prescription_id=rx, drug_batch_id=lo, so_luong=5
+    )
+    await so.het_ngay(Ngay(tien=500, dt=500))
+    txn = await pool.fetchval(
+        "SELECT id::text FROM inventory_txn WHERE ref_id = $1::uuid"
+        " AND txn_type = 'DISPENSE'",
+        rx,
+    )
+    await _tra(co, {"txn": str(txn), "khach": pid}, 2)
+    await so.het_ngay(Ngay(dt=-200, vi=200))
+    await _hoan(co.q, lan, so_vien)
+    await so.het_ngay(ngay_3)
     await so.ket_thuc()
 
 

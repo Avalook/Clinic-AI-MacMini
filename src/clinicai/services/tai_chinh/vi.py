@@ -14,6 +14,9 @@ giao dịch.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+from typing import Any
+
 import asyncpg
 
 from clinicai.api.exceptions import ConflictError
@@ -86,4 +89,22 @@ async def tra_bang_vi(
         await chan_vi_am(conn, identity.clinic_id, khach, dung=so_tien)
 
 
-__all__ = ["chan_vi_am", "tra_bang_vi", "vi_kha_dung"]
+async def lam_roi_chan_vi(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    lam: Callable[[asyncpg.Connection], Awaitable[tuple[dict[str, Any], str]]],
+) -> tuple[dict[str, Any], str]:
+    """Chạy một lệnh liệu trình rồi kiểm ví khách của liệu trình ấy (mở lại, hoàn
+    tác, sửa giá… kéo tiền từ ví về gói). Gọi trong giao dịch của lệnh."""
+    kq, dich = await lam(conn)
+    khach = await conn.fetchval(
+        "SELECT clinic_patient_id::text FROM public.lieu_trinh"
+        " WHERE clinic_id = $1::uuid AND id::text = $2",
+        clinic_id,
+        str(dich),
+    )
+    await chan_vi_am(conn, clinic_id, khach)
+    return kq, dich
+
+
+__all__ = ["chan_vi_am", "lam_roi_chan_vi", "tra_bang_vi", "vi_kha_dung"]

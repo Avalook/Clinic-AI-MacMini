@@ -41,11 +41,7 @@ from clinicai.api.exceptions import (
 from clinicai.api.identity import ClinicRole, StaffIdentity
 from clinicai.core.clock import now_vn
 from clinicai.core.exceptions import SafetyGateError
-from clinicai.events.catalogue import (
-    LanThuDaHoanTac,
-    TienDichVuDaThu,
-    TienThuocDaThu,
-)
+from clinicai.events.catalogue import TienDichVuDaThu, TienThuocDaThu
 from clinicai.events.emit import emit_event, nguoi
 from clinicai.permissions.can import can, doi_quyen
 from clinicai.permissions.catalogue import tra_quyen
@@ -96,6 +92,7 @@ from clinicai.services.service_selection_service import (
     validate_input,
 )
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import CAU_QUA_CA, chan_qua_ca
+from clinicai.services.tai_chinh.ghi.hoan_tac_thu import phat_hoan_tac as _phat_hoan_tac
 from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
 from clinicai.services.tai_chinh.ghi.su_kien_ck_cho import phat_neu_ck_cho
 from clinicai.services.tai_chinh.vi import tra_bang_vi
@@ -1785,37 +1782,6 @@ async def _tu_ghi_no_sau_ve(
         visit_id=visit_id,
         ly_do=f"Huỷ phiếu sau khi khách đã về — chờ thu hoặc miễn: {ly_do}"[:500],
         nguon="HUY_PHIEU",
-    )
-
-
-async def _phat_hoan_tac(
-    conn: asyncpg.Connection,
-    *,
-    identity: StaffIdentity,
-    visit_id: str,
-    cycle_id: str,
-    kind: str,
-    so_tien: int,
-    truoc: str,
-    ly_do: str | None,
-) -> None:
-    """`payment.collection_undone` — CÙNG giao dịch với huỷ phiếu / huỷ lần chờ:
-    dòng thời gian của lượt ghi "Hoàn tác lần thu" (ai, lúc nào, bao nhiêu)."""
-    await emit_event(
-        conn,
-        ten="payment.collection_undone",
-        clinic_id=identity.clinic_id,
-        aggregate_id=cycle_id,
-        payload=LanThuDaHoanTac(
-            visit_id=visit_id,
-            payment_cycle_id=cycle_id,
-            kind=kind,
-            so_tien=int(so_tien),
-            truoc=truoc,
-            ly_do=ly_do,
-        ),
-        boi=nguoi(identity),
-        correlation_id=visit_id,
     )
 
 

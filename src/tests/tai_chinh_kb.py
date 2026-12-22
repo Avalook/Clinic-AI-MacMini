@@ -26,6 +26,8 @@ from clinicai.services.tai_chinh.doc.nghia_vu import SoDu, so_du
 from clinicai.services.tai_chinh.doc.tong_hop import lech_cac_khach
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
 
+__all__ = ["SoDu", "chay_ben_nhan", "lech_cac_khach", "so_du"]  # tệp test dùng lại
+
 # Bên nhận chạy trước mỗi lần đọc, như worker thật.
 BEN_NHAN: tuple[str, ...] = (CONG_NO, SO_NO, SO_DOANH_THU, SO_NGHIA_VU)
 

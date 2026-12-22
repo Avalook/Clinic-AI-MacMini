@@ -38,6 +38,7 @@ import asyncpg
 
 from clinicai.services.cashier_board_service import clean_name, norm_name
 from clinicai.services.dich_vu_ten import cac_khoa_ten, khoa_ten_chup
+from clinicai.services.tai_chinh.chinh_hoa_don import chinh_hoa_don
 
 CLINIC = "CLINIC"
 EXTERNAL = "EXTERNAL_PARTNER"
@@ -82,14 +83,14 @@ class HoaDon:
     dong: list[DongHoaDon] = field(default_factory=list)
     # Vấn đề của CẢ LƯỢT, không thuộc dòng nào (vd tiền cũ không truy được).
     van_de_luot: list[str] = field(default_factory=list)
-    # Cảnh báo chỉ để người thu biết, KHÔNG khoá hoá đơn (vd đang dùng giá mặc
-    # định vì chưa chọn dịch vụ khám con).
+    # Cảnh báo chỉ để người thu biết, KHÔNG khoá hoá đơn (vd đang dùng giá mặc định).
     canh_bao: list[str] = field(default_factory=list)
     # ĐỐI TÁC TỰ THU (Tuyền chốt 27/09/2026, Q1): dịch vụ khách trả TRỰC TIẾP
-    # cho đối tác. Quầy HIỆN (kèm giá tham khảo) nhưng không cộng, không vào
-    # dấu hoá đơn, không vào ảnh chụp lần thu — nó không phải khoản của phòng
-    # khám. Chỉ hoá đơn CÒN NỢ điền phần này.
+    # cho đối tác. Quầy HIỆN (kèm giá tham khảo) nhưng không cộng, không vào dấu
+    # hoá đơn, không vào ảnh chụp lần thu. Chỉ hoá đơn CÒN NỢ điền phần này.
     dong_doi_tac: list[DongHoaDon] = field(default_factory=list)
+    # Giá trước khi trừ nợ đã xoá (sổ doanh thu đọc) — ``tai_chinh/chinh_hoa_don``.
+    truoc_xoa: dict[tuple[str, str], int] = field(default_factory=dict)
     # Đối tác đã ghi nhận thu tiền cho chỉ định nào (source_id → ghi nhận).
     doi_tac_da_thu: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Dòng thuốc KHOÁ vì hết hàng (`thuoc.hoa_don_thuoc`): hiện, không cộng, không
@@ -1077,6 +1078,7 @@ async def hoa_don_con_no_lo(
         if v in unknown:
             hd.van_de_luot.append(THU_CU_KHONG_TRUY_DUOC)
         ket_qua[v] = hd
+    await chinh_hoa_don(conn, clinic_id, ket_qua, kham)  # M6, nợ đã xoá
     ids_doi_tac = [
         d.source_id
         for hd in ket_qua.values()

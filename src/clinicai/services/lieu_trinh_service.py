@@ -52,6 +52,7 @@ from clinicai.services.lieu_trinh_tien import (
 )
 from clinicai.services.nhan_luot import chu_buoi
 from clinicai.services.service_execution_service import NOI_BAN_KHAM
+from clinicai.services.tai_chinh.vi import lam_roi_chan_vi
 
 #: Đề xuất / điều chỉnh / dừng / mở lại / gắn-gỡ buổi: khối y khoa (bác sĩ, ĐD,
 #: TKYK) + trưởng ca (quản lý có mọi khối).
@@ -949,8 +950,6 @@ class LieuTrinhService:
         dong.sort(key=lambda d: str(d["luc"]), reverse=True)
         return {"lieu_trinh_id": lt, "revision": int(hien), "dong": dong}
 
-    # ── khung lệnh ghi ───────────────────────────────────────────────────────
-
     async def _lenh(
         self,
         *,
@@ -972,7 +971,7 @@ class LieuTrinhService:
             if cached is not None:
                 return cached
             try:
-                kq, dich = await lam(conn)
+                kq, dich = await lam_roi_chan_vi(conn, identity.clinic_id, lam)
             except (asyncpg.CheckViolationError, asyncpg.UniqueViolationError) as e:
                 raise loi_db(e) from None
             await bien_nhan_ghi(conn, identity, action, key, payload, dich, kq)

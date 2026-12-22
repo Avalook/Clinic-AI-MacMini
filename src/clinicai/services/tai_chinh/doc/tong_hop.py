@@ -53,7 +53,8 @@ SELECT clinic_patient_id::text AS khach,
                so_du_vi, so_du_nhan_truoc, so_du_cho_hoan, so_du_khach_no,
                so_du_no_da_xoa
           FROM public.so_nghia_vu
-         WHERE clinic_id = $1::uuid AND luc < $2
+         -- DAU_KY nạp trong kỳ là số ĐẦU kỳ, không phải phát sinh (M4).
+         WHERE clinic_id = $1::uuid AND (luc < $2 OR (loai = 'DAU_KY' AND luc < $3))
          ORDER BY clinic_patient_id, phan, seq DESC) cuoi
  GROUP BY clinic_patient_id
 """
@@ -63,6 +64,19 @@ SELECT clinic_patient_id::text AS khach, sum(so_tien) AS tien
   FROM public.so_doanh_thu
  WHERE clinic_id = $1::uuid AND luc >= $2 AND luc < $3 AND loai <> 'DAU_KY'
  GROUP BY clinic_patient_id
+"""
+
+#: Chuyển khoản đang CHỜ xác minh tại giờ ``$2``: sổ nghĩa vụ đã coi là đã trả
+#: (không tính nợ) mà tiền chưa vào dòng tiền.
+_CK_CHO_SQL = """
+SELECT v.clinic_patient_id::text AS khach, sum(pc.amount) AS tien
+  FROM public.payment_cycle pc
+  LEFT JOIN public.visit v
+    ON v.clinic_id = pc.clinic_id AND v.visit_id = pc.visit_id
+ WHERE pc.clinic_id = $1::uuid AND pc.created_at < $2
+   AND (pc.status = 'PENDING_VERIFICATION' OR pc.paid_at >= $2
+        OR (pc.status = 'CANCELLED' AND pc.closed_at >= $2))
+ GROUP BY v.clinic_patient_id
 """
 
 _KHACH_CUA_LUOT_SQL = """
@@ -130,9 +144,9 @@ def so_du_dict(s: SoDu) -> dict[str, int]:
 
 
 async def _so_du_cac_khach(
-    conn: asyncpg.Connection, clinic_id: str, moc: datetime
+    conn: asyncpg.Connection, clinic_id: str, moc: datetime, dau_ky_den: datetime
 ) -> dict[str, SoDu]:
-    rows = await conn.fetch(_SO_DU_KHACH_SQL, clinic_id, moc)
+    rows = await conn.fetch(_SO_DU_KHACH_SQL, clinic_id, moc, dau_ky_den)
     return {
         r["khach"]: SoDu(
             int(r["vi"]),
@@ -166,14 +180,19 @@ async def _ba_khoi(
 ) -> tuple[
     dict[str, int], dict[str, int], dict[str, int], dict[str, SoDu], dict[str, SoDu]
 ]:
-    """(tiền theo khách, ô tiền kỳ, doanh thu theo khách, số dư đầu, số dư cuối)."""
+    """(tiền theo khách, ô tiền kỳ, doanh thu theo khách, số dư đầu, số dư cuối).
+    Tiền theo khách dùng để CÂN: tiền đã vào + phần CK chờ tăng thêm trong kỳ."""
     tien, o_tien = await _tien_cac_khach(conn, clinic_id, tu, den)
+    for moc, dau_am in ((den, 1), (tu, -1)):
+        for r in await conn.fetch(_CK_CHO_SQL, clinic_id, moc):
+            k = r["khach"] or KHONG_RO
+            tien[k] = tien.get(k, 0) + dau_am * int(r["tien"])
     dt = {
         r["khach"]: int(r["tien"])
         for r in await conn.fetch(_DOANH_THU_KHACH_SQL, clinic_id, tu, den)
     }
-    dau = await _so_du_cac_khach(conn, clinic_id, tu)
-    cuoi = await _so_du_cac_khach(conn, clinic_id, den)
+    dau = await _so_du_cac_khach(conn, clinic_id, tu, den)
+    cuoi = await _so_du_cac_khach(conn, clinic_id, den, den)
     return tien, o_tien, dt, dau, cuoi
 
 

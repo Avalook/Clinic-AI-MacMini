@@ -5,6 +5,9 @@ import { proxyJsonToBackend } from "../../../../lib/backend-proxy";
 
 export async function GET(request: Request) {
   const coSo = new URL(request.url).searchParams.get("co_so") ?? "";
-  const q = coSo ? `?co_so=${encodeURIComponent(coSo)}` : "";
-  return proxyJsonToBackend("GET", `/api/v1/tai-chinh/da-ve-con-cho${q}`, undefined);
+  return proxyJsonToBackend(
+    "GET",
+    `/api/v1/tai-chinh/da-ve-con-cho?co_so=${encodeURIComponent(coSo)}`,
+    undefined,
+  );
 }

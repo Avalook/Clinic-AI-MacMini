@@ -71,6 +71,8 @@ class DongNguon:
     #: buổi lẻ đã thu rồi huỷ: tiền GIỮ TRONG GÓI (``lieu_trinh_dong_giu``) — phần
     #: gói tính số tiền này, phần lượt không
     giu_trong_goi: bool = False
+    #: trần giá trị của phí khám mặc định khi tick dịch vụ khám SAU lúc thu (M6)
+    tran: int | None = None
 
 
 def gia_tri(d: DongNguon, niem_yet: int | None) -> int:
@@ -78,7 +80,9 @@ def gia_tri(d: DongNguon, niem_yet: int | None) -> int:
     if not d.ghi_nhan:
         return 0
     if d.da_thu:
-        return max(d.tien_thu, 0)
+        thu = max(d.tien_thu, 0)
+        # M6: phí khám mặc định chỉ còn đáng bằng dịch vụ khám tick sau nó.
+        return thu if d.tran is None else min(thu, d.tran)
     if d.gia_lieu_trinh is not None:
         return d.gia_lieu_trinh
     if d.nguon_loai not in _GIA_NIEM_YET:
@@ -148,12 +152,14 @@ WITH dong AS (
 )
 SELECT source_type, source_id, min(visit_id::text) AS visit_id,
        bool_or(song) AS da_thu,
-       coalesce(sum(line_total - hoan - tra_thuoc) FILTER (WHERE song), 0)
+       -- greatest, không cộng: quầy hoàn tiền chính là TRẢ khoản khách trả thuốc.
+       coalesce(sum(line_total - greatest(hoan, tra_thuoc)) FILTER (WHERE song), 0)
            AS tien_thu,
        coalesce(sum(line_total - hoan) FILTER (WHERE song), 0) AS giu,
        coalesce(sum(cho) FILTER (WHERE song), 0) AS cho,
        coalesce(sum(line_total - hoan) FILTER (WHERE cho_xm), 0) AS cho_ck,
-       (array_agg(gia ORDER BY created_at DESC))[1] AS gia_cu
+       (array_agg(gia ORDER BY created_at DESC))[1] AS gia_cu,
+       min(created_at) FILTER (WHERE song) AS thu_luc
   FROM dong GROUP BY source_type, source_id
 """
 
@@ -165,8 +171,19 @@ SELECT v.visit_id::text AS visit_id,
        coalesce((SELECT array_agg(p.service_price_id::text)
                    FROM public.luot_phi_kham p
                   WHERE p.clinic_id = v.clinic_id AND p.visit_id = v.visit_id
-                    AND p.bo_luc IS NULL), '{}') AS kham_song
+                    AND p.bo_luc IS NULL), '{}') AS kham_song,
+       c.chon_tu, c.gia_chon
   FROM public.visit v
+  -- Tổng giá dịch vụ khám đang tick; thiếu giá một dịch vụ → NULL (không trần).
+  LEFT JOIN LATERAL (
+       SELECT min(p.chon_luc) AS chon_tu,
+              CASE WHEN bool_and(s.unit_price IS NOT NULL)
+                   THEN sum(s.unit_price) END AS gia_chon
+         FROM public.luot_phi_kham p
+         JOIN public.service_price s
+           ON s.clinic_id = p.clinic_id AND s.id = p.service_price_id
+        WHERE p.clinic_id = v.clinic_id AND p.visit_id = v.visit_id
+          AND p.bo_luc IS NULL) c ON true
  WHERE v.clinic_id = $1::uuid AND v.visit_id::text = ANY($2::text[])
 """
 
@@ -180,6 +197,17 @@ def kham_ghi_nhan(nguon_id: str, kham: Mapping[str, Any] | None) -> bool:
     _, sep, gia = nguon_id.partition("-selected-")
     song: Iterable[str] = kham.get("kham_song") or ()
     return not sep or gia in set(song)
+
+
+def tran_phi_kham(
+    nguon_id: str, thu: Mapping[str, Any], kham: Mapping[str, Any] | None
+) -> int | None:
+    """Trần của phí khám mặc định đã thu: tổng dịch vụ khám tick SAU lúc thu
+    ("tick thay", M6). Tick trước lúc thu = dòng khám gộp cũ, không trần."""
+    if "-selected-" in nguon_id or not kham or kham.get("gia_chon") is None:
+        return None
+    luc, chon_tu = thu.get("thu_luc"), kham.get("chon_tu")
+    return int(kham["gia_chon"]) if luc and chon_tu and chon_tu > luc else None
 
 
 def dung_nguon(
@@ -235,6 +263,7 @@ def dung_nguon(
                 giu=int(x["giu"] or 0),
                 cho_hoan=int(x["cho"] or 0),
                 cho_ck=int(x.get("cho_ck") or 0),
+                tran=tran_phi_kham(sid, x, kham.get(visit)) if st == "exam" else None,
             )
         )
     return out
@@ -244,11 +273,13 @@ async def _niem_yet(
     conn: asyncpg.Connection, clinic_id: str, visit_id: str
 ) -> dict[Nguon, int]:
     hd = await hoa_don_con_no(conn, clinic_id=clinic_id, visit_id=visit_id)
-    return {
+    gia = {
         (d.source_type, d.source_id): int(d.thanh_tien)
         for d in hd.dong
-        if d.thanh_tien is not None and d.source_type in _GIA_NIEM_YET
+        if d.thanh_tien is not None
     }
+    gia.update(hd.truoc_xoa)  # nợ đã xoá không bớt doanh thu đã ghi nhận
+    return {k: v for k, v in gia.items() if k[0] in _GIA_NIEM_YET}
 
 
 async def gia_tri_cac_luot(

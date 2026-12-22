@@ -16,6 +16,7 @@ from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.exceptions import SafetyGateError
 from clinicai.events.catalogue import SO_NGHIA_VU
+from clinicai.services.bill_service import hoa_don_con_no
 from clinicai.services.cong_no_service import CongNoService
 from clinicai.services.tai_chinh.doc.no_va_vi import no_va_vi
 from clinicai.services.tai_chinh.ghi.xu_ly_no import (
@@ -78,15 +79,27 @@ async def test_kb10_xoa_no_khoi_phuc_roi_khach_tra(
     await so.ket_thuc()
 
 
-async def test_khach_tra_sau_khi_da_xoa_no_thi_no_da_xoa_ve_0(
+async def _con_phai_thu(pool: asyncpg.Pool, v: str) -> tuple[int, list[str]]:  # noqa: F811
+    async with pool.acquire() as conn:
+        hd = await hoa_don_con_no(conn, clinic_id=CLINIC, visit_id=v)
+    return sum(int(d.thanh_tien or 0) for d in hd.dong), hd.canh_bao
+
+
+async def test_quay_khong_doi_lai_no_da_xoa_khoi_phuc_thi_thu_duoc(
     pool: asyncpg.Pool,  # noqa: F811
 ) -> None:
-    """Xoá chỉ có hiệu lực tới số nợ đang có — khách trả sau đó thì phần xoá thừa
-    về 0, KHÔNG biến thành ví (tiền khách trả là trả nợ)."""
+    """Xoá rồi thì quầy / check-out / công nợ (cùng đọc hoá đơn còn nợ) không đòi
+    nữa; khách muốn trả thì khôi phục trước."""
     ca, v, so = await _no_500(pool)
     ql = await _quan_ly(pool, ca)
-    await xoa_no(pool, ql, visit_id=v, ly_do="Khách hoàn cảnh khó khăn")
+    truoc, _ = await _con_phai_thu(pool, v)
+    x = await xoa_no(pool, ql, visit_id=v, ly_do="Khách hoàn cảnh khó khăn")
+    sau, canh_bao = await _con_phai_thu(pool, v)
+    assert truoc - sau == 500 * K
+    assert any("đã xoá nợ 500.000đ" in c for c in canh_bao)
     await so.het_ngay(Ngay(dt=500, xoa=500))
+    await khoi_phuc_no(pool, ql, xoa_no_id=x["xoa_no_id"], ly_do="Khách muốn trả")
+    assert (await _con_phai_thu(pool, v))[0] == truoc
     await _thu(pool, ca, v)
     await so.het_ngay(Ngay(tien=500))
     await so.ket_thuc()

@@ -253,7 +253,7 @@ async def test_tick_dich_vu_kham_sau_khi_da_thu_tao_lan_thu_hai(q: Quay) -> None
         visit_id=q.visit_id, ids=[str(child)], identity=q.bac_si
     )
     hd2 = await _hd(q)
-    assert hd2.tong == 280_000
+    assert hd2.tong == 130_000  # M6 "tick thay": 280k trừ 150k phí mặc định đã thu
     assert _nguon(hd2) != {_exam(q)}
     c2 = (await _thu(q, bill_revision=hd2.revision))["payment_cycle_id"]
 

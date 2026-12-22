@@ -25,6 +25,7 @@ from clinicai.services.kho_thuoc_service import (
     _phieu_da_co,
 )
 from clinicai.services.pharmacy_service import PharmacyService, ghi_nhat_ky
+from clinicai.services.tai_chinh.vi import chan_vi_am
 
 _SQL_DONG = """
 SELECT r.id::text, r.visit_id::text, r.prescription_id::text,
@@ -132,6 +133,8 @@ async def _hoan_tac_trong(
         luot={str(d["visit_id"]) for d in dong},
         tong=0,
     )
+    # Tiền trả lại đã vào ví và đã tiêu cho lượt khác → 409, cả lệnh huỷ.
+    await chan_vi_am(conn, identity.clinic_id, str(goc["clinic_patient_id"]))
     return {
         "ok": True,
         "id": hoan_id,

@@ -54,12 +54,14 @@ def so_du_nguon(d: DongNguon, gia: int) -> SoDu:
     if d.giu_trong_goi:
         return SoDu(0, 0, ch, 0)  # tiền nằm ở phần gói (``_GOI_SQL``)
     # Ví chỉ từ tiền ĐÃ VỀ: CK chờ xác minh coi là đã trả (không phải khách nợ)
-    # nhưng chưa thành ví — xác minh xong mới vào ví.
+    # nhưng chưa thành ví — phần thừa chưa về nằm ở nhận trước tới khi xác minh.
     da_ve = d.giu - d.cho_ck
     if d.ghi_nhan:
-        return SoDu(max(da_ve - gia, 0), 0, ch, max(gia - d.giu, 0))
+        vi = max(da_ve - gia, 0)
+        return SoDu(vi, max(d.giu - gia, 0) - vi, ch, max(gia - d.giu, 0))
     if d.bo:
-        return SoDu(max(da_ve, 0), 0, ch, 0)
+        vi = max(da_ve, 0)
+        return SoDu(vi, max(d.giu, 0) - vi, ch, 0)
     return SoDu(0, d.giu, ch, 0)
 
 
@@ -88,7 +90,8 @@ def so_du_goi(g: Goi) -> SoDu:
     con = g.giu - g.da_dung
     du, no = max(con, 0), max(-con, 0)
     if g.het:
-        return SoDu(max(con - g.cho_ck, 0), 0, g.cho_hoan, no)
+        vi = max(con - g.cho_ck, 0)
+        return SoDu(vi, du - vi, g.cho_hoan, no)
     return SoDu(0, du, g.cho_hoan, no)
 
 

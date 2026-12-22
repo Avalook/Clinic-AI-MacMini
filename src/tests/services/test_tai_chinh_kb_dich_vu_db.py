@@ -46,7 +46,17 @@ from tests.services.test_thu_tien_xep_phong_mang_sang_db import (
 )
 from tests.services.test_thu_truoc_lam_truoc_tick_db import day_thu_truoc
 from tests.so_ck import so_ck
-from tests.tai_chinh_kb import THEO_LOP, Ngay, SoKB
+from tests.tai_chinh_kb import (
+    BEN_NHAN,
+    THEO_LOP,
+    Ngay,
+    SoDu,
+    SoKB,
+    _gio,
+    chay_ben_nhan,
+    lech_cac_khach,
+    so_du,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
@@ -332,3 +342,38 @@ async def test_kb7_hoan_tac_lam_xong_hom_sau(pool: asyncpg.Pool, lop: str) -> No
     await _xong_lai(pool, ca, o["sa"])
     await so.het_ngay(Ngay(dt=500))
     await so.ket_thuc()
+
+
+async def test_so_van_can_khi_chuyen_khoan_con_cho(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """CK chờ: tiền chưa vào dòng tiền nhưng sổ đã coi là đã trả — phép cân trừ
+    khoản đang chờ ở MỌI bước: chưa làm, làm xong, bỏ dịch vụ, xác minh."""
+    ca, ma = await _ca(pool, sa=700, ogtt=500)
+    v, o, so = await _luot(pool, ca, ma, "nghia_vu")
+    moc = [so.moc[0]]
+
+    async def so_du_luc_nay() -> SoDu:
+        async with pool.acquire() as conn:
+            return await so_du(
+                conn, clinic_id=CLINIC, clinic_patient_id=so.pid, luc=moc[-1]
+            )
+
+    async def buoc(ten: str) -> None:
+        await chay_ben_nhan(pool, *BEN_NHAN)
+        moc.append(await _gio(pool))
+        async with pool.acquire() as conn:
+            for tu in (moc[0], moc[-2]):
+                lech = await lech_cac_khach(conn, CLINIC, tu=tu, den=moc[-1])
+                assert so.pid not in lech, f"{ten}: lệch {lech.get(so.pid)}đ"
+
+    cid = await _thu(pool, ca, v, method="TRANSFER")
+    await buoc("CK chờ, chưa làm")
+    await _lam_xong(pool, ca, o["sa"])
+    await buoc("làm xong, CK còn chờ")
+    await _bo(pool, ca, o["ogtt"])
+    await buoc("bỏ dịch vụ, CK còn chờ")
+    du = await so_du_luc_nay()
+    assert (du.vi, du.khach_no) == (0, 0), "tiền chưa về thì chưa thành ví, không nợ"
+    await _xac_minh(pool, ca, v, cid)
+    await buoc("xác minh xong")
+    du = await so_du_luc_nay()
+    assert (du.vi, du.nhan_truoc) == (500_000, 0)

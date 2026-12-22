@@ -98,7 +98,8 @@ async def _tinh_ngay_tai_chinh(
     den = tu + timedelta(days=1)
     lech: dict[str, dict[str, int]] = {}
     vi_am: dict[str, tuple[int, int]] = {}
-    for (cid,) in await conn.fetch("SELECT id::text FROM public.clinic"):
+    for phong_kham in await conn.fetch("SELECT id::text FROM public.clinic"):
+        cid = str(phong_kham["id"])
         lech[cid] = await lech_cac_khach(conn, cid, tu=tu, den=den)
         r = await conn.fetchrow(_VI_AM_SQL, cid)
         vi_am[cid] = (int(r["so_khach"]), int(r["tong"])) if r else (0, 0)

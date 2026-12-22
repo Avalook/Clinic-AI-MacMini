@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 10:38. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 11:09. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -2225,7 +2225,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `staff_node` | `20260804000018_staff_node.sql` | 0 |
 | `staff_task` | `20260714000001_baseline_schema.sql` | 1 |
 | `staff_vi_tri` | `20260916000008_vi_tri_lam_viec_kim_nguu.sql` | 0 |
-| `tai_chinh_moc` | `20261221130000_so_doanh_thu.sql` | 0 |
+| `tai_chinh_moc` | `20261221130000_so_doanh_thu.sql` | 1 |
 | `tai_khoan_nhan` | `20261031120000_tai_khoan_nhan.sql` | 0 |
 | `tep_ket_qua` | `20260809000008_tep_ket_qua.sql` | 12 |
 | `thong_bao` | `20260807000006_thong_bao_goi_bo_phan.sql` | 1 |
@@ -2265,4 +2265,4 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `xet_nghiem_cai_dat` | `20261105200000_xet_nghiem_nen.sql` | 2 |
 | `xet_nghiem_dong` | `20261105220000_mau_xet_nghiem.sql` | 0 |
 | `xet_nghiem_viec` | `20261105200000_xet_nghiem_nen.sql` | 1 |
-| `xoa_no` | `20261221150000_xu_ly_no.sql` | 0 |
+| `xoa_no` | `20261221150000_xu_ly_no.sql` | 1 |
