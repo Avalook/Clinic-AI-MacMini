@@ -36,6 +36,7 @@ from clinicai.services.tai_chinh.doc.dong_tien import su_viec_tien
 from clinicai.services.tai_chinh.doc.nghia_vu import SoDu
 from clinicai.services.tai_chinh.doc.tien_bao_cao import o_bao_cao
 from clinicai.services.tai_chinh.doc.tong_dong_tien import gom
+from clinicai.services.tai_chinh.doc.viec_thieu import chua_vao_so, tinh_trang_so
 
 #: Khoá cho tiền không gắn lượt / khách (bán lẻ không lượt) — vẫn vào phép cân.
 KHONG_RO = "khong_ro"
@@ -234,6 +235,8 @@ async def tong_hop_ky(
         if so_tu
         else can_theo_khach(tien, dt, dau, cuoi)
     )
+    chua = await chua_vao_so(conn, clinic_id, den)
+    tinh_trang = tinh_trang_so(len(lech), chua)
     ds = sorted(lech.items(), key=lambda kv: (-abs(kv[1]), kv[0]))[:TRAN_LECH]
     canh_bao_neu_day("tai_chinh.tong_hop.lech", len(lech), TRAN_LECH)
     ten = {
@@ -249,7 +252,9 @@ async def tong_hop_ky(
             "cuoi": so_du_dict(cong_so_du(cuoi.values())),
         },
         "can": {
-            "khop": not lech,
+            "khop": tinh_trang in ("KHOP", "DANG_CHO"),
+            "tinh_trang": tinh_trang,
+            "chua_vao_so": chua,
             "tong_lech": sum(lech.values()),
             "so_khach_lech": len(lech),
             "khach_lech": [

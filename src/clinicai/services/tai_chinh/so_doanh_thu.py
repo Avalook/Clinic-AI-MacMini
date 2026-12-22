@@ -105,6 +105,33 @@ async def khoa_khach_doanh_thu(
     )
 
 
+async def doanh_thu_phai_ghi(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    visit_ids: Sequence[str],
+    hien: Mapping[Nguon, tuple[DongNguon, int]] | None = None,
+    chup_luc: datetime | None = None,
+) -> tuple[list[tuple[str, str, str, str, str, int, int]], dict[str, str]]:
+    """(các dòng sổ còn thiếu so với số của các lượt, {lượt: khách}). Chỉ đọc; rỗng =
+    sổ đúng. ``hien``, ``chup_luc``: xem ``ghi_chenh_doanh_thu``."""
+    ids = list(visit_ids)
+    if hien is None:
+        hien = await gia_tri_cac_luot(conn, clinic_id, ids)
+    rows = await conn.fetch(
+        _CUOI_SQL, clinic_id, ids, [f"{a}|{b}" for a, b in hien], chup_luc
+    )
+    cuoi = {(str(r["nguon_loai"]), str(r["nguon_id"])): r for r in rows}
+    bo = {k for k, r in cuoi.items() if r["dau_ky_sau_chup"]}
+    hien = {k: v for k, v in hien.items() if k not in bo}
+    cuoi = {k: r for k, r in cuoi.items() if k not in bo}
+    # Nguồn đã rời sang lượt ngoài tập: cần khách + mốc của lượt ấy.
+    tat_ca = sorted(set(ids) | {str(r["visit_id"]) for r in rows})
+    luot = await conn.fetch(_LUOT_SQL, clinic_id, tat_ca)
+    moc = {str(r["visit_id"]): bool(r["truoc_moc"]) for r in luot}
+    khach = {str(r["visit_id"]): str(r["khach"]) for r in luot}
+    return can_ghi(hien, cuoi, moc), khach
+
+
 async def ghi_chenh_doanh_thu(
     conn: asyncpg.Connection,
     *,
@@ -125,34 +152,18 @@ async def ghi_chenh_doanh_thu(
     if not ids:
         return 0
     async with conn.transaction():
-        luot = {
-            str(r["visit_id"]): r for r in await conn.fetch(_LUOT_SQL, clinic_id, ids)
-        }
+        luot = await conn.fetch(_LUOT_SQL, clinic_id, ids)
         # Khoá theo KHÁCH, thứ tự cố định: hai sự kiện cùng khách tính lần lượt.
-        for khach in sorted({str(r["khach"]) for r in luot.values()}):
-            await khoa_khach_doanh_thu(conn, clinic_id, khach)
-        if hien is None:
-            hien = await gia_tri_cac_luot(conn, clinic_id, ids)
-        rows = await conn.fetch(
-            _CUOI_SQL, clinic_id, ids, [f"{a}|{b}" for a, b in hien], chup_luc
-        )
-        cuoi = {(str(r["nguon_loai"]), str(r["nguon_id"])): r for r in rows}
-        bo = {k for k, r in cuoi.items() if r["dau_ky_sau_chup"]}
-        hien = {k: v for k, v in hien.items() if k not in bo}
-        cuoi = {k: r for k, r in cuoi.items() if k not in bo}
-        # Nguồn đã rời sang lượt ngoài tập: cần khách + mốc của lượt ấy.
-        them = sorted({str(r["visit_id"]) for r in rows} - luot.keys())
-        if them:
-            for r in await conn.fetch(_LUOT_SQL, clinic_id, them):
-                luot[str(r["visit_id"])] = r
-        moc = {v: bool(r["truoc_moc"]) for v, r in luot.items()}
+        for kh in sorted({str(r["khach"]) for r in luot}):
+            await khoa_khach_doanh_thu(conn, clinic_id, kh)
+        dong, khach = await doanh_thu_phai_ghi(conn, clinic_id, ids, hien, chup_luc)
         so = 0
-        for visit, nl, nid, nhom, loai, chenh, sau in can_ghi(hien, cuoi, moc):
+        for visit, nl, nid, nhom, loai, chenh, sau in dong:
             kq = await conn.execute(
                 _GHI_SQL,
                 clinic_id,
                 visit,
-                str(luot[visit]["khach"]),
+                khach[visit],
                 nl,
                 nid,
                 nhom,
@@ -168,4 +179,10 @@ async def ghi_chenh_doanh_thu(
         return so
 
 
-__all__ = ["can_ghi", "ghi_chenh_doanh_thu", "khoa_khach_doanh_thu", "loai_chenh"]
+__all__ = [
+    "can_ghi",
+    "doanh_thu_phai_ghi",
+    "ghi_chenh_doanh_thu",
+    "khoa_khach_doanh_thu",
+    "loai_chenh",
+]

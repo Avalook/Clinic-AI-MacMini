@@ -3,11 +3,11 @@
 // Khối 2 — Dòng tiền; khối 3 — Nghĩa vụ và phép cân ba khối.
 
 import Link from "next/link";
-import Chip from "@/components/ui/Chip";
+import Chip, { type ChipTone } from "@/components/ui/Chip";
 import { tien } from "@/lib/hinh-thuc-thu";
 import BangSo, { type DongSo } from "./BangSo";
 import BangThuNgan from "./BangThuNgan";
-import type { BaoCao, Mo, OTien, SoDu } from "./kieu";
+import type { BaoCao, Mo, OTien, SoDu, TinhTrangSo } from "./kieu";
 
 const O_TIEN: readonly [keyof OTien, string][] = [
   ["thu", "Tiền vào"], ["huy", "Huỷ phiếu"], ["hoan", "Hoàn khách"], ["thuc_thu", "Thực thu"],
@@ -58,12 +58,21 @@ const O_NGHIA_VU: readonly [keyof SoDu, string, string][] = [
   ["no_da_xoa", "Nợ đã xoá", "Nợ quản lý đã xoá, chưa khôi phục"],
 ];
 
+const CHIP_SO: Record<TinhTrangSo, { tone: ChipTone; chu: string }> = {
+  KHOP: { tone: "success", chu: "Khớp" },
+  LECH: { tone: "danger", chu: "Lệch" },
+  CHUA_DU: { tone: "danger", chu: "Sổ chưa đủ" },
+  DANG_CHO: { tone: "neutral", chu: "Đang ghi sổ" },
+};
+
 export function KhoiNghiaVu({ bc, onMo }: { bc: BaoCao; onMo: (m: Mo) => void }) {
   const o = (ma: keyof SoDu, nhan: string, moc: "dau" | "cuoi") => {
     const ten = `${nhan} — ${moc === "dau" ? "đầu kỳ" : "cuối kỳ"}`;
     return { so: bc.nghia_vu[moc][ma], moTa: ten, onBam: () => onMo({ loai: "nghia_vu", tieuDe: ten, o: ma, moc }) };
   };
   const { can } = bc;
+  const thieu = can.chua_vao_so;
+  const chip = CHIP_SO[can.tinh_trang];
   return (
     <section className="space-y-4 rounded-card bg-surface p-4 ring-1 ring-hairline">
       <div className="space-y-1">
@@ -77,10 +86,19 @@ export function KhoiNghiaVu({ bc, onMo }: { bc: BaoCao; onMo: (m: Mo) => void })
       <div className="space-y-2 rounded-control bg-surface-sunken p-3">
         <p className="flex flex-wrap items-center gap-2 text-body font-semibold text-ink">
           Phép cân ba khối
-          <Chip tone={can.khop ? "success" : "danger"}>{can.khop ? "Khớp" : `Lệch ${can.so_khach_lech} khách`}</Chip>
+          <Chip tone={chip.tone}>{can.tinh_trang === "LECH" ? `Lệch ${can.so_khach_lech} khách` : chip.chu}</Chip>
         </p>
+        {thieu.hong > 0 ? (
+          <p className="text-body text-danger">Còn {thieu.hong} việc chưa vào sổ vì máy ghi lỗi, số trên báo cáo đang thiếu. Báo người phụ trách hệ thống.</p>
+        ) : null}
+        {thieu.luot_dau_ky_hong > 0 ? (
+          <p className="text-body text-danger">Còn {thieu.luot_dau_ky_hong} lượt khám cũ chưa nạp được số đầu kỳ, nợ cũ có thể thiếu. Báo người phụ trách hệ thống.</p>
+        ) : null}
+        {thieu.dang_cho > 0 ? (
+          <p className="text-body text-ink">Còn {thieu.dang_cho} việc đang chờ ghi vào sổ. Mở lại báo cáo sau ít phút.</p>
+        ) : null}
         <p className="text-meta text-ink-muted">Thực thu phải bằng doanh thu cộng phần tiền giữ hộ tăng thêm, trừ phần khách nợ và nợ đã xoá tăng thêm. Chuyển khoản đang chờ xác minh được cộng vào khi cân.</p>
-        {can.khop ? null : (
+        {can.so_khach_lech === 0 ? null : (
           <>
             <p className="text-body text-danger">Tổng lệch {tien(can.tong_lech)}. Báo người phụ trách hệ thống kiểm các khách dưới đây.</p>
             <ul className="divide-y divide-hairline">

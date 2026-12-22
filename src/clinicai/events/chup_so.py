@@ -77,7 +77,7 @@ class BanChup:
     dong: Mapping[tuple[str, str], Sequence[Any]]
 
 
-def _doc(r: Mapping[str, Any]) -> BanChup:
+def _doc_ban_chup(r: Mapping[str, Any]) -> BanChup:
     c = json.loads(r["chup"])
     return BanChup(
         str(r["event_id"]),
@@ -205,7 +205,7 @@ async def ghi_dung_luc(
     # cũng thấy được ở câu tìm.
     nguon = await gia_tri_cac_luot(conn, cid, luot) if so == SO_DOANH_THU else None
     du = await doc_so_du(conn, cid, luot, khach) if so == SO_NGHIA_VU else None
-    cho = [_doc(r) for r in await conn.fetch(_CHO_SQL, cid, so, khach)]
+    cho = [_doc_ban_chup(r) for r in await conn.fetch(_CHO_SQL, cid, so, khach)]
     for x in cho:
         if x.seq < su_kien.seq:
             await _ghi_ban_chup(conn, cid, so, x, cho)

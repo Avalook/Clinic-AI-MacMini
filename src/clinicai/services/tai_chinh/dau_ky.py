@@ -6,10 +6,15 @@ lượt cũ có mặt trong sổ dù không ai chạm lại lượt ấy.
 
 Nạp chưa xong thì hai bên nghe của hai sổ CHỜ (``loc_ben_nhan``): chạy trước sẽ
 ghi số SAU sự kiện thành đầu kỳ, mất phần phát sinh của sự kiện đó.
+
+Lượt nạp hỏng (T5) được nhớ ở ``nap_hong`` và nạp lại mỗi vòng. Hỏng đủ
+``SO_LAN_THU_NAP`` lần thì hai sổ thôi chờ nó, báo cáo nói ra số lượt còn thiếu
+(``doc/viec_thieu.py``), và mỗi lần worker khởi động lại thử tiếp.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from datetime import datetime
 
@@ -26,6 +31,8 @@ logger = structlog.get_logger()
 LUOT_MOI_VONG = 200
 #: Số lượt mỗi giao dịch (giữ khoá theo khách tới hết giao dịch).
 LUOT_MOI_NHOM = 50
+#: Một lượt hỏng bấy nhiêu lần thì hai sổ thôi chờ nó.
+SO_LAN_THU_NAP = 5
 
 _BEN_NHAN_SO = (SO_DOANH_THU, SO_NGHIA_VU)
 
@@ -37,10 +44,13 @@ UPDATE public.tai_chinh_moc
 """
 
 _MOC_SQL = """
-SELECT clinic_id::text AS clinic_id, bat_dau, nap_den, nap_den_id::text AS nap_den_id
+SELECT clinic_id::text AS clinic_id, bat_dau, nap_den, nap_den_id::text AS nap_den_id,
+       nap_xong, nap_hong
   FROM public.tai_chinh_moc
- WHERE NOT nap_xong
+ WHERE NOT nap_xong OR nap_hong <> '{}'::jsonb
 """
+
+_CON_NAP_SQL = "SELECT EXISTS (SELECT 1 FROM public.tai_chinh_moc WHERE NOT nap_xong)"
 
 _LO_SQL = """
 SELECT visit_id::text AS visit_id, created_at
@@ -66,45 +76,61 @@ async def _nap_luot(
 
 async def _nap_nhom(
     pool: asyncpg.Pool, clinic_id: str, visit_ids: Sequence[str], luc: datetime
-) -> None:
+) -> list[str]:
     """Cả nhóm một giao dịch cho nhanh; nhóm hỏng thì nạp lại từng lượt để một
-    lượt hỏng không chặn cả sổ."""
+    lượt hỏng không chặn cả sổ. Trả các lượt hỏng."""
     try:
         await _nap_luot(pool, clinic_id, visit_ids, luc)
-        return
+        return []
     except Exception:  # noqa: BLE001
         logger.warning("tai_chinh_nap_dau_ky_nhom_hong", so_luot=len(visit_ids))
+    hong: list[str] = []
     for v in visit_ids:
         try:
             await _nap_luot(pool, clinic_id, [v], luc)
         except Exception:  # noqa: BLE001
             logger.exception("tai_chinh_nap_dau_ky_luot_hong", visit_id=v)
+            hong.append(v)
+    return hong
 
 
 async def _nap_mot_lo(pool: asyncpg.Pool, moc: asyncpg.Record, so_luot: int) -> None:
-    clinic_id = moc["clinic_id"]
-    async with pool.acquire() as conn:
-        lo = await conn.fetch(
-            _LO_SQL,
-            clinic_id,
-            moc["bat_dau"],
-            moc["nap_den"] or moc["bat_dau"],
-            moc["nap_den_id"] or "ffffffff-ffff-ffff-ffff-ffffffffffff",
-            so_luot,
-        )
-    ids = [str(r["visit_id"]) for r in lo]
+    """Một lô lượt mới; hết lượt mới thì thử lại những lượt đã hỏng."""
+    clinic_id, bat_dau = moc["clinic_id"], moc["bat_dau"]
+    hong: dict[str, int] = json.loads(moc["nap_hong"])
+    lo: list[asyncpg.Record] = []
+    if not moc["nap_xong"]:
+        async with pool.acquire() as conn:
+            lo = await conn.fetch(
+                _LO_SQL,
+                clinic_id,
+                bat_dau,
+                moc["nap_den"] or bat_dau,
+                moc["nap_den_id"] or "ffffffff-ffff-ffff-ffff-ffffffffffff",
+                so_luot,
+            )
+    het_lo = len(lo) < so_luot
+    ids = [str(r["visit_id"]) for r in lo] + (sorted(hong) if het_lo else [])
+    if het_lo:
+        cu, hong = hong, {}
+    else:
+        cu = {}
     for i in range(0, len(ids), LUOT_MOI_NHOM):
-        await _nap_nhom(pool, clinic_id, ids[i : i + LUOT_MOI_NHOM], moc["bat_dau"])
+        nhom = ids[i : i + LUOT_MOI_NHOM]
+        for v in await _nap_nhom(pool, clinic_id, nhom, bat_dau):
+            hong[v] = cu.get(v, 0) + 1
     cuoi = lo[-1] if lo else None
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE public.tai_chinh_moc SET nap_den = coalesce($2, nap_den),"
-            " nap_den_id = coalesce($3::uuid, nap_den_id), nap_xong = $4"
-            " WHERE clinic_id = $1::uuid",
+            " nap_den_id = coalesce($3::uuid, nap_den_id), nap_xong = $4,"
+            " nap_hong = $5::jsonb WHERE clinic_id = $1::uuid",
             clinic_id,
             cuoi["created_at"] if cuoi else None,
             cuoi["visit_id"] if cuoi else None,
-            len(lo) < so_luot,
+            moc["nap_xong"]
+            or (het_lo and all(n >= SO_LAN_THU_NAP for n in hong.values())),
+            json.dumps(hong),
         )
 
 
@@ -117,7 +143,7 @@ async def nap_mot_vong(pool: asyncpg.Pool, so_luot: int = LUOT_MOI_VONG) -> bool
         for m in mocs:
             await _nap_mot_lo(pool, m, so_luot)
         async with pool.acquire() as conn:
-            return bool(await conn.fetchval(f"SELECT EXISTS ({_MOC_SQL})"))
+            return bool(await conn.fetchval(_CON_NAP_SQL))
     except Exception:  # noqa: BLE001
         logger.exception("tai_chinh_nap_dau_ky_hong")
         return True

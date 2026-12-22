@@ -6,6 +6,7 @@ scripts/test-nhanh.sh src/tests/services/test_tai_chinh_dau_ky_db.py
 from __future__ import annotations
 
 import datetime as dt
+from typing import Any
 
 import asyncpg
 import pytest
@@ -23,6 +24,7 @@ from clinicai.services.tai_chinh.doc.tong_hop import (
     lech_tu_moc,
     tong_hop_ky,
 )
+from clinicai.services.tai_chinh.so_nghia_vu import ghi_chenh_nghia_vu
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
@@ -92,6 +94,84 @@ async def test_no_cu_khong_ai_cham_van_co_trong_so(
         assert dau[v] == 500_000
         assert ky["dau"] == sum(dau.values())
         assert (await no_luot_tai(conn, CLINIC, den))[v] == 500_000
+
+
+async def _no_cu_500(pool: asyncpg.Pool) -> str:  # noqa: F811
+    """Lượt hôm trước còn nợ 500k, phòng khám vừa bật sổ, chưa nạp đầu kỳ."""
+    ca, ma = await _ca(pool, sa=500)
+    v, o, _ = await _luot(pool, ca, ma, "nghia_vu")
+    await _lam_xong(pool, ca, o["sa"])
+    await pool.execute(
+        "UPDATE visit SET created_at = created_at - interval '1 day'"
+        " WHERE visit_id = $1::uuid",
+        v,
+    )
+    await pool.execute(
+        "UPDATE event_delivery SET status = 'DONE', processed_at = now()"
+        " WHERE consumer = ANY($1::text[]) AND status <> 'DONE'",
+        [SO_DOANH_THU, SO_NGHIA_VU],
+    )
+    await _bat_so_bay_gio(pool)
+    return v
+
+
+def _hong_luot(monkeypatch: pytest.MonkeyPatch, v: str, so_lan: int) -> list[int]:
+    """Lượt ``v`` nạp hỏng ``so_lan`` lần đầu; trả bộ đếm số lần đã thử."""
+    that, lan = ghi_chenh_nghia_vu, [0]
+
+    async def ghi(conn: asyncpg.Connection, **kw: Any) -> int:
+        if list(kw["visit_ids"]) == [v]:
+            lan[0] += 1
+        if v in kw["visit_ids"] and lan[0] <= so_lan:
+            raise RuntimeError("giả lập nạp hỏng")
+        return await that(conn, **kw)
+
+    monkeypatch.setattr(dau_ky, "ghi_chenh_nghia_vu", ghi)
+    return lan
+
+
+async def _no_va_can(pool: asyncpg.Pool, v: str) -> tuple[int, dict[str, Any]]:  # noqa: F811
+    tu = dt.datetime.combine(hom_nay_vn(), dt.time(0), CLINIC_TZ)
+    async with pool.acquire() as conn:
+        no = {r["visit_id"]: r["so_tien"] for r in await no_luot_da_ve(conn, CLINIC)}
+        kq = await tong_hop_ky(conn, CLINIC, tu=tu, den=tu + dt.timedelta(days=1))
+    return int(no.get(v, 0)), dict(kq["can"])
+
+
+async def test_luot_nap_hong_thoang_qua_duoc_nap_lai(
+    pool: asyncpg.Pool,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    v = await _no_cu_500(pool)
+    _hong_luot(monkeypatch, v, 2)
+    while await dau_ky.nap_mot_vong(pool):
+        pass
+    no, can = await _no_va_can(pool, v)
+    assert no == 500_000
+    assert can["chua_vao_so"]["luot_dau_ky_hong"] == 0
+
+
+async def test_luot_nap_hong_mai_thi_bao_cao_noi_ra(
+    pool: asyncpg.Pool,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hỏng mãi: không giữ hai sổ đứng chờ vô hạn, nhưng báo cáo phải nói thiếu và
+    lần khởi động worker sau phải thử lại."""
+    v = await _no_cu_500(pool)
+    lan = _hong_luot(monkeypatch, v, 10_000)
+    vong = 0
+    while await dau_ky.nap_mot_vong(pool):
+        vong += 1
+        assert vong < 50, "nạp hỏng mãi thì phải thôi chờ"
+    assert lan[0] >= 3, "phải thử lại vài lần trước khi bỏ qua"
+    no, can = await _no_va_can(pool, v)
+    assert no == 0
+    assert can["chua_vao_so"]["luot_dau_ky_hong"] == 1
+    assert (can["khop"], can["tinh_trang"]) == (False, "CHUA_DU")
+    monkeypatch.undo()
+    assert not await dau_ky.nap_mot_vong(pool)
+    no, can = await _no_va_can(pool, v)
+    assert (no, can["chua_vao_so"]["luot_dau_ky_hong"]) == (500_000, 0)
 
 
 async def test_ky_vat_qua_ngay_bat_so_khong_bao_lech_gia(

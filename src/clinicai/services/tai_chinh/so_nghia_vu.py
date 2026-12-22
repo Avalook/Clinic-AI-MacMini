@@ -156,6 +156,38 @@ async def doc_so_du(
     return hien
 
 
+async def nghia_vu_phai_ghi(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    visit_ids: Sequence[str],
+    khach: Sequence[str],
+    su_kien_ten: str | None = None,
+    hien: Mapping[tuple[str, str], SoDu] | None = None,
+    chup_luc: datetime | None = None,
+) -> list[tuple[str, str, str, SoDu, SoDu]]:
+    """Các dòng sổ còn thiếu so với số dư của các lượt và khách. Chỉ đọc; rỗng = sổ
+    đúng."""
+    luot = {
+        str(r["visit_id"]): r
+        for r in await conn.fetch(_LUOT_SQL, clinic_id, list(visit_ids))
+    }
+    if hien is None:
+        hien = await doc_so_du(conn, clinic_id, sorted(luot), khach)
+    moc = {
+        (str(r["khach"]), f"luot:{v}"): bool(r["truoc_moc"]) for v, r in luot.items()
+    } | {
+        (str(r["khach"]), str(r["phan"])): bool(r["truoc_moc"])
+        for r in await conn.fetch(_GOI_MOC_SQL, clinic_id, list(khach))
+    }
+    rows = await conn.fetch(
+        _CUOI_SQL, clinic_id, list(khach), sorted({p for _, p in hien}), chup_luc
+    )
+    cuoi = {(str(r["khach"]), str(r["phan"])): _so_du(r) for r in rows}
+    bo = {(str(r["khach"]), str(r["phan"])) for r in rows if r["dau_ky_sau_chup"]}
+    hien = {k: s for k, s in hien.items() if k not in bo}
+    return can_ghi_phan(hien, cuoi, moc, su_kien_ten)
+
+
 async def ghi_chenh_nghia_vu(
     conn: asyncpg.Connection,
     *,
@@ -174,34 +206,20 @@ async def ghi_chenh_nghia_vu(
     ``hien``, ``chup_luc``: như ``so_doanh_thu.ghi_chenh_doanh_thu``."""
     ids = sorted({str(v) for v in visit_ids if v})
     async with conn.transaction():
-        luot = {
-            str(r["visit_id"]): r for r in await conn.fetch(_LUOT_SQL, clinic_id, ids)
-        }
+        luot = await conn.fetch(_LUOT_SQL, clinic_id, ids)
         khach = sorted(
-            {str(k) for k in khach_ids if k} | {str(r["khach"]) for r in luot.values()}
+            {str(k) for k in khach_ids if k} | {str(r["khach"]) for r in luot}
         )
         if not khach:
             return 0
         # Khoá theo KHÁCH, thứ tự cố định: hai sự kiện cùng khách tính lần lượt.
         for kh in khach:
             await khoa_khach(conn, clinic_id, kh)
-        if hien is None:
-            hien = await doc_so_du(conn, clinic_id, sorted(luot), khach)
-        moc = {
-            (str(r["khach"]), f"luot:{v}"): bool(r["truoc_moc"])
-            for v, r in luot.items()
-        } | {
-            (str(r["khach"]), str(r["phan"])): bool(r["truoc_moc"])
-            for r in await conn.fetch(_GOI_MOC_SQL, clinic_id, khach)
-        }
-        rows = await conn.fetch(
-            _CUOI_SQL, clinic_id, khach, sorted({p for _, p in hien}), chup_luc
+        dong = await nghia_vu_phai_ghi(
+            conn, clinic_id, ids, khach, su_kien_ten, hien, chup_luc
         )
-        cuoi = {(str(r["khach"]), str(r["phan"])): _so_du(r) for r in rows}
-        bo = {(str(r["khach"]), str(r["phan"])) for r in rows if r["dau_ky_sau_chup"]}
-        hien = {k: s for k, s in hien.items() if k not in bo}
         so = 0
-        for kh, phan, loai, chenh, sau in can_ghi_phan(hien, cuoi, moc, su_kien_ten):
+        for kh, phan, loai, chenh, sau in dong:
             visit = phan.removeprefix("luot:") if phan.startswith("luot:") else None
             kq = await conn.execute(
                 _GHI_SQL,
@@ -227,5 +245,6 @@ __all__ = [
     "doc_so_du",
     "ghi_chenh_nghia_vu",
     "loai_dong",
+    "nghia_vu_phai_ghi",
     "tru",
 ]
