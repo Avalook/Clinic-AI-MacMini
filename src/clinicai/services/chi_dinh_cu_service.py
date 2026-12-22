@@ -40,8 +40,11 @@ CAU_KHONG_TRA_VE = (
 )
 
 #: Chỉ định CŨ chưa làm của chính khách đang ở lượt $2: lượt cũ đã đóng hoặc từ
-#: hôm trước, bác sĩ đã duyệt, chưa ai bắt đầu, không còn chỗ chờ sống, ≤180
-#: ngày. Khách đã bỏ ở quầy (NOT_SELECTED) không hiện — khách đã quyết.
+#: hôm trước, bác sĩ đã duyệt, chưa ai bắt đầu, ≤180 ngày. Khách đã bỏ ở quầy
+#: (NOT_SELECTED) không hiện — khách đã quyết.
+#: Còn chỗ chờ phòng thì chỉ lượt HÔM NAY mới tính là đang chờ thật. Lượt hôm
+#: trước còn chỗ chờ = khách bỏ về mà không ai check-out: vẫn phải nhắc, không thì
+#: món đã trả tiền biến mất khỏi mọi màn khám (22/12).
 _SQL_CU = """
 SELECT o.id::text AS order_id, o.visit_id::text AS tu_visit_id,
        o.service_code, o.service_name,
@@ -65,8 +68,23 @@ SELECT o.id::text AS order_id, o.visit_id::text AS tu_visit_id,
        SELECT 1 FROM queue_entry q
         WHERE q.clinic_id = o.clinic_id AND q.reason = 'SERVICE'
           AND q.ref_id = o.id
-          AND q.status IN ('blocked', 'waiting', 'called', 'serving'))
+          AND q.status IN ('blocked', 'waiting', 'called', 'serving')
+          AND v.created_at >= date_trunc('day', moi.created_at AT TIME ZONE
+                                         'Asia/Ho_Chi_Minh')
+                              AT TIME ZONE 'Asia/Ho_Chi_Minh')
 """
+
+
+async def _dong_cho_phong(conn: asyncpg.Connection, cid: str, oid: str) -> None:
+    """Đóng chỗ chờ phòng còn sống của chỉ định — nó đổi lượt thì chỗ cũ bỏ."""
+    await conn.execute(
+        "UPDATE queue_entry SET status = 'cancelled', version = version + 1,"
+        "       updated_at = now()"
+        " WHERE clinic_id = $1::uuid AND ref_id = $2::uuid AND reason = 'SERVICE'"
+        "   AND status NOT IN ('done', 'left', 'cancelled')",
+        cid,
+        oid,
+    )
 
 
 def _uuid(v: Any) -> str | None:
@@ -145,6 +163,7 @@ async def lam_hom_nay(
             raise LuotKhamConflictError("ORDER_NOT_CARRYABLE", CAU_KHONG_CON_CU)
         q = (await finance_gate.states_for_orders(conn, cid, [oid])).get(oid)
         da_thu = q is not None and q.finance_state == finance_gate.PAID
+        await _dong_cho_phong(conn, cid, oid)
         await ChiDinhService.chuyen_sang_luot(
             conn,
             clinic_id=cid,
@@ -213,14 +232,7 @@ async def tra_ve(
             cid,
             oid,
         )
-        await conn.execute(
-            "UPDATE queue_entry SET status = 'cancelled', version = version + 1,"
-            "       updated_at = now()"
-            " WHERE clinic_id = $1::uuid AND ref_id = $2::uuid AND reason = 'SERVICE'"
-            "   AND status NOT IN ('done', 'left', 'cancelled')",
-            cid,
-            oid,
-        )
+        await _dong_cho_phong(conn, cid, oid)
         await record_event(
             conn,
             event_type="service_order.carry_reverted",
