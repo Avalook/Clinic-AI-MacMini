@@ -146,6 +146,7 @@ EVENT_LABELS: dict[str, str] = {
     "pharmacy.tach_kho_quay_doi": "Bật / tắt tách kho và quầy",
     "pharmacy.sale_units_changed": "Đổi đơn vị bán của thuốc",
     "pharmacy.price_changed": "Đổi giá bán thuốc",
+    "price.service_renamed": "Đổi tên dịch vụ ở Bảng giá (tên cũ vẫn tìm được)",
     "pharmacy.drug_deleted": "Xoá thuốc chưa từng dùng khỏi danh mục",
     "pharmacy.drug_restored": "Khôi phục thuốc đã xoá khỏi danh mục",
     "pharmacy.drug_usage_set": "Đổi cách dùng / đơn vị con / số con mỗi mẹ / giá con",
@@ -235,8 +236,7 @@ EVENT_LABELS: dict[str, str] = {
     # Hai mã ghép lúc chạy bằng f-string ở service_log.py (bài kiểm: `_FSTRING`).
     "service_log.started": "Bắt đầu làm dịch vụ",
     "service_log.finished": "Xong dịch vụ",
-    # Tên cũ (trước 22/09/2026) — giữ để đọc lịch sử.
-    "payment.recorded": "Ghi nhận thanh toán",
+    "payment.recorded": "Ghi nhận thanh toán",  # tên cũ trước 22/09, đọc lịch sử
     "payment.confirmed": "Đã nhận tiền",
     "payment.pending_verification": "Ghi chuyển khoản/QR chờ xác minh",
     "payment.pending_cancelled": "Huỷ lần chuyển khoản/QR chờ xác minh",

@@ -154,12 +154,9 @@ class PriceCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=300)
     group: PriceGroup
     unit_price: float | str | None = None
-    #: Mã phòng khám (mã SP KiotViet) — mã chuẩn để tra/nhập/hiển thị.
-    ma_kiotviet: str | None = Field(default=None, max_length=32)
-    #: Phòng làm (node) — dịch vụ mới phải biết xếp vào phòng nào.
-    node_code: str | None = Field(default=None, max_length=64)
-    #: Bên thu chọn tay (29/09/2026): CLINIC | EXTERNAL_PARTNER; bỏ trống = theo
-    #: phòng làm. Máy chủ đọc (rác → 422 có câu).
+    ma_kiotviet: str | None = Field(default=None, max_length=32)  # mã phòng khám
+    node_code: str | None = Field(default=None, max_length=64)  # nhóm việc
+    #: CLINIC | EXTERNAL_PARTNER; bỏ trống = theo phòng làm, rác → 422 có câu.
     billing_owner: str | None = Field(default=None, max_length=32)
     #: Nhóm hàng (Siêu âm, Thủ thuật, XN thu hộ…) — gom danh mục chỉ định (01/10/2026).
     nhom: str | None = Field(default=None, max_length=120)
@@ -183,14 +180,17 @@ class PriceUpdateRequest(BaseModel):
     can_ql_duyet: StrictBool | None = None
     chon_nhanh: StrictBool | None = None
     name: str | None = Field(default=None, max_length=300)
+    ten_cu: str | None = Field(default=None, max_length=1000)  # tên trước đây
+    mo_ta: str | None = Field(default=None, max_length=2000)
     unit_price: float | str | None = None
     active: bool | None = None
     ma_kiotviet: str | None = Field(default=None, max_length=32)
     node_code: str | None = Field(default=None, max_length=64)
-    #: Chọn tay bên thu (29/09/2026) — từ đó đổi phòng làm không ghi đè.
-    billing_owner: str | None = Field(default=None, max_length=32)
-    #: Nhóm hàng — rỗng = bỏ nhóm (01/10/2026).
-    nhom: str | None = Field(default=None, max_length=120)
+    billing_owner: str | None = Field(default=None, max_length=32)  # chọn tay
+    nhom: str | None = Field(default=None, max_length=120)  # rỗng = bỏ nhóm
+
+
+_KHOA_TEN = {"name", "ten_cu", "mo_ta"}  # → dich_vu_ten.patch_ten
 
 
 class VatTuHangLoatRequest(BaseModel):
@@ -553,7 +553,7 @@ async def update_price(
     await PriceListService(pool).update(
         price_id=str(price_id),
         identity=identity,
-        name=body.name,
+        ten=body.model_dump(include=body.model_fields_set & _KHOA_TEN),
         unit_price=body.unit_price,
         # Absent means "leave the price"; explicit null means "clear it".
         unit_price_provided="unit_price" in body.model_fields_set,

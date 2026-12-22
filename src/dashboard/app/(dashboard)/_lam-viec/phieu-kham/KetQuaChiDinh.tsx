@@ -313,6 +313,7 @@ export default function KetQuaChiDinh({
     const tt = trangThai(d);
     const mau = chipMau(d);
     const giay = nhanGiay[d.service_code];
+    const ten = d.ten_hien_hanh || d.ten_hien_thi; // tên hiện hành; dòng cũ: tên chụp
     const cacTep = tepCua(d);
     const coKq = d.ket_qua_trang_thai === "CO_KET_QUA";
     // Phiếu 2 ô trong thẻ điều trị tự có [In phiếu] — không vẽ nút In thứ hai.
@@ -323,15 +324,14 @@ export default function KetQuaChiDinh({
     const thanDieuTri = dieuTri?.than(d) ?? null;
     return (
       <li key={d.service_order_id} className="rounded-card border border-hairline bg-surface">
-        {/* Màn hẹp (Tuyền 29/10/2026, bấm staging 375): tên dịch vụ trọn MỘT
-            dòng trên cùng; dưới là chip/giá bên trái, nút xếp dọc mỗi nút một
-            dòng bên phải — cạnh tên thì nút chiếm nửa thẻ, tên bẻ từng chữ.
-            Màn rộng: tên + chip bên trái, hàng nút bên phải như cũ. */}
+        {/* Màn hẹp: tên trọn MỘT dòng trên cùng, chip/giá trái, nút xếp dọc phải
+            (cạnh tên thì nút chiếm nửa thẻ, tên bẻ từng chữ). Màn rộng: như cũ. */}
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 px-3 py-2.5 sm:items-center">
           <div className="col-span-2 min-w-0 sm:col-span-1">
-            <span className="font-semibold text-ink">{d.ten_hien_thi}</span>{" "}
+            <span className="font-semibold text-ink">{ten}</span>{" "}
+            {d.ten_truoc_day ? <span className="text-meta text-ink-muted">(trước đây: {d.ten_truoc_day}) </span> : null}
             {d.ma_kiotviet ? <span className="text-meta text-ink-muted">{d.ma_kiotviet}</span> : null}
-            {giay && giay !== d.ten_hien_thi ? (
+            {giay && giay !== ten && giay !== d.ten_truoc_day ? (
               <div className="text-meta text-ink-muted">Trên phiếu giấy: {giay}</div>
             ) : null}
           </div>
@@ -372,7 +372,7 @@ export default function KetQuaChiDinh({
                 nhan="Để lần sau"
                 variant="secondary"
                 className="max-sm:items-stretch"
-                tieuDe={`Để “${d.ten_hien_thi}” lần sau?`}
+                tieuDe={`Để “${ten}” lần sau?`}
                 nhanXacNhan="Để lần sau"
                 nhanLyDo="Lý do để lần sau"
                 moTa="Không làm hôm nay — chỉ định về lại khung chỉ định cũ, tiền đã thu giữ nguyên"
@@ -384,7 +384,7 @@ export default function KetQuaChiDinh({
                 nhan="Hoàn tác chỉ định"
                 variant="danger"
                 className="max-sm:items-stretch"
-                tieuDe={`Bỏ chỉ định “${d.ten_hien_thi}”?`}
+                tieuDe={`Bỏ chỉ định “${ten}”?`}
                 nhanXacNhan="Bỏ chỉ định"
                 nhanLyDo="Lý do bỏ chỉ định"
                 moTa="Bỏ chỉ định này (chỉ định sai chỗ) — quầy thu cập nhật ngay"
@@ -443,7 +443,7 @@ export default function KetQuaChiDinh({
               type="button"
               onClick={() => setHop({ id: d.service_order_id, i: 0, luoi: false })}
               title="Mở rộng — kết quả bên trái, ảnh/video bên phải"
-              aria-label={`Xem kết quả và ảnh cạnh nhau — ${d.ten_hien_thi}`}
+              aria-label={`Xem kết quả và ảnh cạnh nhau — ${ten}`}
               className="absolute right-2 top-2 grid size-7 place-items-center rounded-control bg-surface text-ink-muted ring-1 ring-inset ring-line hover:bg-surface-sunken"
             >
               ⤢
@@ -496,7 +496,7 @@ export default function KetQuaChiDinh({
     <>
       {dHop && hop ? (
         <Lightbox
-          tieuDe={dHop.ten_hien_thi}
+          tieuDe={dHop.ten_hien_hanh || dHop.ten_hien_thi}
           phuDe={NHAN_KET_QUA[dHop.ket_qua_trang_thai]}
           tep={tepCua(dHop)}
           batDau={hop.i}
