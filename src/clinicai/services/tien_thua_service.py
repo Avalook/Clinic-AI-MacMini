@@ -80,6 +80,12 @@ WITH nguon AS (
               AND k.bo_luc IS NULL
               AND bl.source_id = 'exam-' || k.visit_id::text || '-selected-'
                                  || k.service_price_id::text)
+    UNION ALL
+    -- (4) tiền khách trả dư gửi vào ví ở lần thu của lượt
+    SELECT bl.id, NULL, NULL, NULL, NULL, NULL
+      FROM public.payment_bill_line bl
+     WHERE bl.clinic_id = $1::uuid AND bl.source_type = 'nap_vi'
+       AND bl.visit_id = ANY($2::uuid[])
 ), dong AS (
     SELECT bl.id::text AS line_id, bl.visit_id::text AS line_visit_id,
            bl.payment_cycle_id::text AS payment_cycle_id,
@@ -106,7 +112,7 @@ WITH nguon AS (
               AND r.status IN ('PENDING', 'COMPLETED')) h ON true
      WHERE bl.clinic_id = $1::uuid AND c.status = 'PAID'
        AND bl.billing_owner = 'CLINIC' AND bl.kind = 'dich_vu'
-       AND bl.source_type IN ('service_order', 'phu_thu', 'exam')
+       AND bl.source_type IN ('service_order', 'phu_thu', 'exam', 'nap_vi')
 )
 SELECT d.*
   FROM dong d
@@ -150,9 +156,13 @@ async def dong_tien_thua(
                 "ten": d["name_snapshot"],
                 "con_sl": Decimal(str(d["quantity"])) - Decimal(str(d["da_hoan_sl"])),
                 "so_tien": int(d["line_total"]) - int(d["da_hoan"]),
+                # Số lượng ứng với một đồng — để hoàn một phần dòng.
+                "sl_moi_dong": Decimal(str(d["quantity"])) / int(d["line_total"]),
                 "loai": (
                     "BO_DICH_VU_KHAM"
                     if d["source_type"] == "exam"
+                    else "GUI_VI"
+                    if d["source_type"] == "nap_vi"
                     else "BO_CHI_DINH"
                     if d["exec_status"] == "cancelled"
                     else "KHONG_LAM"
@@ -220,6 +230,7 @@ SELECT coalesce(sum(rl.amount), 0)
          -- phải hoàn tiền thừa.
          AND public.lieu_trinh_giu_tien_cua_chi_dinh(o.clinic_id, o.id) IS NULL)
         OR op.exec_status IN ('cancelled', 'not_performed')
+        OR bl.source_type = 'nap_vi'
         OR (bl.source_type = 'exam' AND bl.source_id LIKE 'exam-%-selected-%'
             AND NOT EXISTS (
                 SELECT 1 FROM public.luot_phi_kham k

@@ -63,6 +63,7 @@ class DongVi(BaseModel):
     so_tien: int
     vi_khach: int
     co_the_hoan: bool
+    hoan_toi_da: int
     ly_do_khong: str | None
 
 
@@ -80,6 +81,8 @@ class HoanViVao(BaseModel):
     ly_do: str = Field(max_length=500)
     #: Bỏ trống = theo hình thức lần thu gốc.
     method: Literal["CASH", "TRANSFER"] | None = None
+    #: Bỏ trống = hoàn hết phần của lượt.
+    so_tien: int | None = None
 
 
 class HoanViRa(BaseModel):
@@ -146,7 +149,12 @@ async def hoan_vi_cua_luot(
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> HoanViRa:
     r = await hoan_vi(
-        pool, identity, visit_id=body.visit_id, ly_do=body.ly_do, method=body.method
+        pool,
+        identity,
+        visit_id=body.visit_id,
+        ly_do=body.ly_do,
+        method=body.method,
+        so_tien=body.so_tien,
     )
     return HoanViRa.model_validate(r)
 

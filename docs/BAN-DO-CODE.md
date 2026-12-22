@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 11:31. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 12:33. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -12,7 +12,7 @@ tệp mà hơn 25% số màn cùng import (dùng chung): `app/(dashboard)/dung-n
 
 Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. Sự kiện (consumer) · 5. Bảng → migration
 
-## 1. Màn (97)
+## 1. Màn (98)
 ### `/`
 - page: `src/dashboard/app/page.tsx` · quyền: ?
 - gọi API: (không thấy — màn tĩnh, hoặc gọi qua lối không suy được ?)
@@ -69,6 +69,12 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - ? không khớp route.ts nào: `/api/xet-nghiem/kho-email/${encodeURIComponent(t.id)}`, `/api/xet-nghiem/ban/${duong}`
 - service: CaiDatDoiTac.{danh_sach, luu_doi_tac, gan, nguong, +3} · quyen_ban.bang_quyen
 - test: test_xet_nghiem_nen_db.py
+
+### `/bao-cao-tai-chinh` — Báo cáo tài chính
+- page: `src/dashboard/app/(dashboard)/bao-cao-tai-chinh/page.tsx` · quyền: lego `ke_toan` (Kế toán · mặc định: Kế toán)
+- thành phần: BaoCaoTaiChinh.tsx, HopTruyNguon.tsx, KhoiDoanhThu.tsx, KhoiTienNghiaVu.tsx, kieu.ts
+- gọi API Next: `/api/tai-chinh/bao-cao`, `/api/tai-chinh/bao-cao/da-chot`, `/api/tai-chinh/bao-cao/dich-vu`, `/api/tai-chinh/bao-cao/nghia-vu`, `/api/tai-chinh/bao-cao/tien`
+- service: truy_nguon.{bao_cao_tai_chinh, bao_cao_da_chot, dong_cua_dich_vu, khach_nghia_vu, +1}
 
 ### `/cashier`
 - page: `src/dashboard/app/(dashboard)/cashier/page.tsx` · quyền: ?
@@ -255,10 +261,10 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 
 ### `/no-va-vi` — Nợ và ví khách
 - page: `src/dashboard/app/(dashboard)/no-va-vi/page.tsx` · quyền: ?
-- thành phần: NoVaVi.tsx
-- gọi API Next: `/api/tai-chinh/no-va-vi`, `/api/tai-chinh/xoa-no`, `/api/tai-chinh/hoan-vi`, `/api/tai-chinh/xoa-no/[id]/khoi-phuc`, `/api/tai-chinh/so-ngay-nhac-no`
-- service: no_va_vi · xu_ly_no
-- test: test_tra_bang_vi_db.py, test_xu_ly_no_db.py
+- thành phần: NoVaVi.tsx, SoKhach.tsx
+- gọi API Next: `/api/tai-chinh/no-va-vi`, `/api/tai-chinh/xoa-no`, `/api/tai-chinh/hoan-vi`, `/api/tai-chinh/xoa-no/[id]/khoi-phuc`, `/api/tai-chinh/so-ngay-nhac-no`, `/api/tai-chinh/so-khach/[id]`
+- service: no_va_vi · xu_ly_no · so_khach
+- test: test_xu_ly_no_db.py, test_mo_phong_ba_so_db.py, test_tra_bang_vi_db.py, test_cong_no_check_out_db.py, test_so_khach_db.py (+1)
 
 ### `/ops` — Vận hành hệ thống
 - page: `src/dashboard/app/(dashboard)/ops/page.tsx` · quyền: lego `van_hanh` (Vận hành hệ thống · mặc định: Quản lý)
@@ -644,7 +650,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - service: XuatHoaDonService.xem · HoaDonMisaService.gan_trang_thai · xuat_hoa_don_service
 - test: test_thue_gtgt_db.py, test_xuat_hoa_don_db.py, test_hoa_don_misa_db.py
 
-## 2. API Next → backend (143)
+## 2. API Next → backend (149)
 
 Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastAPI → service.
 
@@ -1592,6 +1598,26 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - test: src/tests/unit/test_staff_service.py, src/tests/services/test_quyen_khoi_dong_db.py, src/tests/services/test_vai_doi_tac_nhan_su_db.py
 - màn dùng: /nhan-su
 
+#### `/api/tai-chinh/bao-cao` · `src/dashboard/app/api/tai-chinh/bao-cao/route.ts`
+- GET `/api/v1/tai-chinh/bao-cao` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_bao_cao_tai_chinh` → truy_nguon.bao_cao_tai_chinh
+- màn dùng: /bao-cao-tai-chinh
+
+#### `/api/tai-chinh/bao-cao/da-chot` · `src/dashboard/app/api/tai-chinh/bao-cao/da-chot/route.ts`
+- GET `/api/v1/tai-chinh/bao-cao/da-chot` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_da_chot` → truy_nguon.bao_cao_da_chot
+- màn dùng: /bao-cao-tai-chinh
+
+#### `/api/tai-chinh/bao-cao/dich-vu` · `src/dashboard/app/api/tai-chinh/bao-cao/dich-vu/route.ts`
+- GET `/api/v1/tai-chinh/bao-cao/dich-vu` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_dong_cua_dich_vu` → truy_nguon.dong_cua_dich_vu
+- màn dùng: /bao-cao-tai-chinh
+
+#### `/api/tai-chinh/bao-cao/nghia-vu` · `src/dashboard/app/api/tai-chinh/bao-cao/nghia-vu/route.ts`
+- GET `/api/v1/tai-chinh/bao-cao/nghia-vu` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_khach_nghia_vu` → truy_nguon.khach_nghia_vu
+- màn dùng: /bao-cao-tai-chinh
+
+#### `/api/tai-chinh/bao-cao/tien` · `src/dashboard/app/api/tai-chinh/bao-cao/tien/route.ts`
+- GET `/api/v1/tai-chinh/bao-cao/tien` → `src/clinicai/api/v1/routers/tai_chinh_bao_cao.py:xem_dong_cua_o_tien` → truy_nguon.dong_cua_o_tien
+- màn dùng: /bao-cao-tai-chinh
+
 #### `/api/tai-chinh/da-ve-con-cho` · `src/dashboard/app/api/tai-chinh/da-ve-con-cho/route.ts`
 - GET `/api/v1/tai-chinh/da-ve-con-cho` → `src/clinicai/api/v1/routers/khach_khong_lam.py:xem_da_ve_con_cho` → da_ve_con_cho
 - test: src/tests/services/test_da_ve_con_cho_db.py
@@ -1614,7 +1640,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 
 #### `/api/tai-chinh/hoan-vi` · `src/dashboard/app/api/tai-chinh/hoan-vi/route.ts`
 - POST `/api/v1/tai-chinh/hoan-vi` → `src/clinicai/api/v1/routers/no_va_vi.py:hoan_vi_cua_luot` → hoan_vi
-- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
+- test: src/tests/services/test_thu_mot_phan_db.py, src/tests/services/test_tra_bang_vi_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/no-va-vi` · `src/dashboard/app/api/tai-chinh/no-va-vi/route.ts`
@@ -1622,19 +1648,24 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
+#### `/api/tai-chinh/so-khach/[id]` · `src/dashboard/app/api/tai-chinh/so-khach/[id]/route.ts`
+- GET `/api/v1/tai-chinh/so-khach/{clinic_patient_id}` → `src/clinicai/api/v1/routers/tai_chinh_so_khach.py:xem_so_khach` → so_tien_cua_khach
+- test: src/tests/services/test_cong_no_check_out_db.py, src/tests/services/test_so_khach_db.py
+- màn dùng: /no-va-vi
+
 #### `/api/tai-chinh/so-ngay-nhac-no` · `src/dashboard/app/api/tai-chinh/so-ngay-nhac-no/route.ts`
 - PUT `/api/v1/tai-chinh/so-ngay-nhac-no` → `src/clinicai/api/v1/routers/no_va_vi.py:dat_so_ngay_nhac_no` → dat_so_ngay_nhac
-- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
+- test: src/tests/services/test_mo_phong_ba_so_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/xoa-no` · `src/dashboard/app/api/tai-chinh/xoa-no/route.ts`
 - POST `/api/v1/tai-chinh/xoa-no` → `src/clinicai/api/v1/routers/no_va_vi.py:xoa_no_cua_luot` → xoa_no
-- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
+- test: src/tests/services/test_mo_phong_ba_so_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/xoa-no/[id]/khoi-phuc` · `src/dashboard/app/api/tai-chinh/xoa-no/[id]/khoi-phuc/route.ts`
 - POST `/api/v1/tai-chinh/xoa-no/{xoa_no_id}/khoi-phuc` → `src/clinicai/api/v1/routers/no_va_vi.py:khoi_phuc_no_da_xoa` → khoi_phuc_no
-- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
+- test: src/tests/services/test_mo_phong_ba_so_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-khoan-nhan` · `src/dashboard/app/api/tai-khoan-nhan/route.ts`
@@ -1788,7 +1819,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 - test: src/tests/services/test_thue_gtgt_db.py, src/tests/services/test_xuat_hoa_don_db.py, src/tests/services/test_hoa_don_misa_db.py
 - màn dùng: /xuat-hoa-don
 
-## 3. Service → màn (216)
+## 3. Service → màn (218)
 
 | Service | Tệp | Màn dùng |
 |---|---|---|
@@ -1964,6 +1995,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 | `ServiceSelectionService` | `src/clinicai/services/service_selection_service.py` | /pharmacy, /thu-ngan/dich-vu, /thu-ngan/dich-vu/lich-su, /thu-ngan/thuoc, /thu-ngan/thuoc/lich-su |
 | `SinhHieuService` | `src/clinicai/services/sinh_hieu_service.py` | /do-sinh-hieu |
 | `SlotHoldService` | `src/clinicai/services/slot_hold_service.py` | /appointments, /patients/new |
+| `so_khach` | `src/clinicai/services/tai_chinh/doc/so_khach.py` | /no-va-vi |
 | `so_thu_doc` | `src/clinicai/services/so_thu_doc.py` | /ban-kham, /ban-kham/[phong], /ban-xet-nghiem, /do-sinh-hieu, /doi-tac, /hanh-trinh, /home, /kho-vat-tu (+16) |
 | `SoSuaChiDinhService` | `src/clinicai/services/so_sua_chi_dinh_service.py` | /ban-kham, /ban-kham/[phong], /do-sinh-hieu, /doi-tac, /duyet-ket-qua, /hanh-trinh, /hoa-don, /home (+12) |
 | `StaffService` | `src/clinicai/services/staff_service.py` | /nhan-su, /phan-quyen, /settings/new-user, /settings/tai-khoan |
@@ -1986,6 +2018,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 | `tong_hop` | `src/clinicai/services/tai_chinh/doc/tong_hop.py` | — (chỉ API/worker) |
 | `tong_quan_giam_sat` | `src/clinicai/services/tong_quan_giam_sat.py` | /doi-tac, /giam-sat, /login |
 | `traffic_service` | `src/clinicai/services/traffic_service.py` | /ops, /traffic |
+| `truy_nguon` | `src/clinicai/services/tai_chinh/doc/truy_nguon.py` | /bao-cao-tai-chinh |
 | `TuongTacCskhService` | `src/clinicai/services/tuong_tac_cskh_service.py` | /appointments/cho-xep-bac-si, /customers, /home, /nhac-tai-kham, /reception/queue |
 | `ultrasound_board_service` | `src/clinicai/services/ultrasound_board_service.py` | — (chỉ API/worker) |
 | `UltrasoundBoardService` | `src/clinicai/services/ultrasound_board_service.py` | /ban-kham, /ban-kham/[phong], /patient-list, /tu-van |
@@ -2167,8 +2200,8 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `patient_next_of_kin` | `20260801000003_adopt_prod_only_tables.sql` | 0 |
 | `patient_sdt_them` | `20260815000002_nhieu_so_dien_thoai.sql` | 0 |
 | `payment` | `20260714000001_baseline_schema.sql` | 5 |
-| `payment_bill_line` | `20260919000001_tien_thuoc_cp1_hoa_don.sql` | 9 |
-| `payment_cycle` | `20260919000002_tien_thuoc_cp2_payment_cycle.sql` | 7 |
+| `payment_bill_line` | `20260919000001_tien_thuoc_cp1_hoa_don.sql` | 10 |
+| `payment_cycle` | `20260919000002_tien_thuoc_cp2_payment_cycle.sql` | 8 |
 | `payment_cycle_doi_hinh_thuc` | `20260930500000_doi_hinh_thuc_thu.sql` | 1 |
 | `payment_cycle_doi_tai_khoan` | `20261221100000_so_doi_tai_khoan_nhan.sql` | 0 |
 | `payment_cycle_phan` | `20261002300000_thu_nhieu_hinh_thuc.sql` | 0 |

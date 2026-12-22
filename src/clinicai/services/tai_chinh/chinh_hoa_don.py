@@ -18,12 +18,17 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
+from clinicai.services.tai_chinh.thu_mot_phan import them_phan_thieu
+
 if TYPE_CHECKING:  # bill_service gọi module này — không import ngược lúc chạy
     from clinicai.services.bill_service import DongHoaDon, HoaDon
 
 #: Dòng khám phòng khám đang giữ: đơn giá lúc thu + tiền còn giữ (trừ đã hoàn).
+#: Dòng trả nốt không cộng đơn giá lần hai (giá đã nằm ở dòng gốc).
 _DA_THU_SQL = """
-SELECT bl.source_id, sum(bl.unit_price * bl.quantity) AS gia_thu,
+SELECT bl.source_id,
+       coalesce(sum(bl.unit_price * bl.quantity) FILTER (WHERE bl.tra_cho IS NULL), 0)
+           AS gia_thu,
        sum(bl.line_total - coalesce((
            SELECT sum(rl.amount)
              FROM public.payment_refund_line rl
@@ -131,8 +136,10 @@ async def chinh_hoa_don(
     hoa_don: Mapping[str, HoaDon],
     kham: Mapping[str, Mapping[str, Any] | None],
 ) -> None:
-    """Một cửa cho hoá đơn còn nợ: cấn phí khám trước, trừ nợ đã xoá sau."""
+    """Một cửa cho hoá đơn còn nợ: cấn phí khám, thêm phần thiếu của lần thu trước
+    (thu một phần), trừ nợ đã xoá sau cùng."""
     await can_phi_kham(conn, clinic_id, hoa_don, kham)
+    await them_phan_thieu(conn, clinic_id, hoa_don)
     await tru_xoa_no(conn, clinic_id, hoa_don)
 
 

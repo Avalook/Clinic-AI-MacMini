@@ -10,7 +10,8 @@ import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import HopXacNhan from "@/components/ui/HopXacNhan";
 import ONhap from "@/components/ui/ONhap";
-import { tien } from "@/lib/hinh-thuc-thu";
+import { docSoTien, tien } from "@/lib/hinh-thuc-thu";
+import SoKhach from "./SoKhach";
 
 type DongNo = {
   khach_id: string; ten_khach: string | null; ma_khach: string | null; so_dien_thoai: string | null;
@@ -25,7 +26,7 @@ type DongXoa = {
 type DongVi = {
   khach_id: string; ten_khach: string | null; ma_khach: string | null; so_dien_thoai: string | null;
   visit_id: string | null; ngay_kham: string | null; nguon: string; so_tien: number; vi_khach: number;
-  co_the_hoan: boolean; ly_do_khong: string | null;
+  co_the_hoan: boolean; hoan_toi_da: number; ly_do_khong: string | null;
 };
 type Data = {
   so_ngay_nhac: number; co_the_xu_ly: boolean; nhom_tuoi: string[]; no: DongNo[]; da_xoa: DongXoa[]; vi: DongVi[];
@@ -59,9 +60,11 @@ export default function NoVaVi() {
   const [soNgay, setSoNgay] = useState("");
   const [lenh, setLenh] = useState<Lenh | null>(null);
   const [lyDo, setLyDo] = useState("");
+  const [soHoan, setSoHoan] = useState(""); // hoàn ví: khách lấy lại bao nhiêu
   const [dangChay, setDangChay] = useState(false);
   const [loiHop, setLoiHop] = useState<string | null>(null);
   const [vua, setVua] = useState<string | null>(null);
+  const [xem, setXem] = useState<{ id: string; ten: string } | null>(null);
 
   const apDung = useCallback((kq: Data | string) => {
     if (typeof kq === "string") { setLoi(kq); return; }
@@ -79,21 +82,27 @@ export default function NoVaVi() {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return typeof d.error === "string" ? d.error : "Máy chủ chưa lưu được — thử lại.";
     await tai();
+    // Sổ do worker ghi vài giây sau lệnh: đọc lại để số trên màn không đứng ở số cũ.
+    for (const ms of [2000, 6000, 15000]) setTimeout(() => void tai(), ms);
     return null;
   };
 
-  const moHop = (l: Lenh) => { setLenh(l); setLyDo(""); setLoiHop(null); };
+  const moHop = (l: Lenh) => {
+    setLenh(l); setLyDo(""); setLoiHop(null);
+    setSoHoan(l.loai === "hoan_vi" ? l.dong.hoan_toi_da.toLocaleString("vi-VN") : "");
+  };
   const xacNhan = async () => {
     if (!lenh) return;
     setDangChay(true);
     const loiGui = lenh.loai === "xoa"
       ? await gui("POST", "/api/tai-chinh/xoa-no", { visit_id: lenh.dong.visit_id, ly_do: lyDo })
       : lenh.loai === "hoan_vi"
-        ? await gui("POST", "/api/tai-chinh/hoan-vi", { visit_id: lenh.dong.visit_id, ly_do: lyDo })
+        ? await gui("POST", "/api/tai-chinh/hoan-vi", { visit_id: lenh.dong.visit_id, ly_do: lyDo, so_tien: docSoTien(soHoan) })
         : await gui("POST", `/api/tai-chinh/xoa-no/${lenh.dong.id}/khoi-phuc`, { ly_do: lyDo });
     setDangChay(false);
     if (loiGui) { setLoiHop(loiGui); return; }
-    const ai = `${tien(lenh.dong.so_tien)} của ${lenh.dong.ten_khach ?? "khách"}`;
+    const soTien = lenh.loai === "hoan_vi" ? docSoTien(soHoan) ?? lenh.dong.hoan_toi_da : lenh.dong.so_tien;
+    const ai = `${tien(soTien)} của ${lenh.dong.ten_khach ?? "khách"}`;
     setVua(lenh.loai === "xoa"
       ? `Đã xoá nợ ${ai} — muốn bỏ thì bấm Khôi phục ở mục Đã xoá nợ.`
       : lenh.loai === "hoan_vi"
@@ -113,6 +122,10 @@ export default function NoVaVi() {
 
   const dem = (n: string) => data.no.filter(d => d.nhom_tuoi === n).length;
   const hien = loc ? data.no.filter(d => d.nhom_tuoi === loc) : data.no;
+  const nutXemSo = (d: DongNo | DongVi) => (
+    <Button size="sm" aria-label={`Xem sổ tiền của ${d.ten_khach ?? "khách"}`}
+      onClick={() => setXem({ id: d.khach_id, ten: d.ten_khach ?? "khách" })}>Xem sổ</Button>
+  );
 
   return (
     <div className="min-w-0 space-y-4">
@@ -154,6 +167,7 @@ export default function NoVaVi() {
                 <span className="flex flex-wrap items-center gap-2">
                   {d.can_nhac ? <Chip tone="warning">Cần nhắc</Chip> : null}
                   <span className="text-body font-semibold tabular-nums text-ink">{tien(d.so_tien)}</span>
+                  {nutXemSo(d)}
                   {d.co_the_xoa ? <Button size="sm" variant="ghost" onClick={() => moHop({ loai: "xoa", dong: d })}>Xoá nợ</Button> : null}
                 </span>
               </li>
@@ -164,7 +178,7 @@ export default function NoVaVi() {
 
       <section className="space-y-3 rounded-card bg-surface p-4 ring-1 ring-hairline">
         <h2 className="text-emph font-semibold text-ink">Ví khách ({data.vi.length})</h2>
-        <p className="text-meta text-ink-muted">Tiền khách để lại (dịch vụ đã bỏ sau khi trả) — dùng trả lượt sau ở quầy, hoặc hoàn cho khách.</p>
+        <p className="text-meta text-ink-muted">Tiền khách để lại (trả dư, hoặc dịch vụ đã bỏ sau khi trả) — dùng trả lượt sau ở quầy, hoặc hoàn cho khách.</p>
         {data.vi.length === 0 ? <p className="text-body text-ink-muted">Không khách nào còn tiền trong ví.</p> : (
           <ul className="divide-y divide-hairline">
             {data.vi.map(d => (
@@ -178,6 +192,7 @@ export default function NoVaVi() {
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="text-body font-semibold tabular-nums text-ink">{tien(d.so_tien)}</span>
+                  {nutXemSo(d)}
                   {d.co_the_hoan ? <Button size="sm" variant="ghost" onClick={() => moHop({ loai: "hoan_vi", dong: d })}>Hoàn ví</Button> : null}
                 </span>
               </li>
@@ -214,13 +229,15 @@ export default function NoVaVi() {
         )}
       </section>
 
+      {xem ? <SoKhach khachId={xem.id} tenKhach={xem.ten} onDong={() => setXem(null)} /> : null}
+
       <HopXacNhan
         mo={lenh !== null}
         tieuDe={lenh ? TIEU_DE[lenh.loai][0] : ""}
         nhanXacNhan={lenh ? TIEU_DE[lenh.loai][1] : ""}
         nhanDangChay="Đang lưu…"
         dangChay={dangChay}
-        khoa={!lyDo.trim()}
+        khoa={!lyDo.trim() || (lenh?.loai === "hoan_vi" && !docSoTien(soHoan))}
         loi={loiHop}
         onXacNhan={() => void xacNhan()}
         onDong={() => setLenh(null)}
@@ -235,6 +252,15 @@ export default function NoVaVi() {
                   ? "Trả lại khách theo hình thức lần trả gốc (tiền mặt ra ngay; chuyển khoản là phiếu chờ quầy chuyển). Doanh thu giữ nguyên."
                   : "Khoản nợ quay lại đúng như trước khi xoá."}
             </p>
+            {lenh.loai === "hoan_vi" ? (
+              <>
+                <label htmlFor="so-tien-hoan" className="block text-body text-ink-muted">
+                  Số tiền khách lấy lại (tối đa {tien(lenh.dong.hoan_toi_da)})
+                </label>
+                <ONhap id="so-tien-hoan" inputMode="numeric" className="w-full" value={soHoan}
+                  onChange={e => setSoHoan(e.target.value)} />
+              </>
+            ) : null}
             <label htmlFor="ly-do-no" className="block text-body text-ink-muted">Lý do (ít nhất 5 ký tự)</label>
             <ONhap id="ly-do-no" className="w-full" value={lyDo} maxLength={500} onChange={e => setLyDo(e.target.value)} />
           </div>

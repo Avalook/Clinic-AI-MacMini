@@ -39,6 +39,7 @@ import asyncpg
 from clinicai.services.cashier_board_service import clean_name, norm_name
 from clinicai.services.dich_vu_ten import cac_khoa_ten, khoa_ten_chup
 from clinicai.services.tai_chinh.chinh_hoa_don import chinh_hoa_don
+from clinicai.services.tai_chinh.thu_mot_phan import thay_dong_tra_not
 
 CLINIC = "CLINIC"
 EXTERNAL = "EXTERNAL_PARTNER"
@@ -62,13 +63,12 @@ class DongHoaDon:
     # Vì sao dòng này chưa thu được (thiếu giá, mâu thuẫn giá, chưa xác định
     # thuốc kho, thiếu số lượng). Rỗng = thu được.
     van_de: str | None = None
-    # Dòng phụ thu / vật tư đi kèm chỉ định (Bio, G9): chỉ định dịch vụ cha. Cho
-    # quầy nối tick với lựa chọn của cha và cho luật nợ; source_id vẫn là ID
-    # dòng để ghi sổ.
+    # Phụ thu / vật tư đi kèm chỉ định (Bio, G9): chỉ định cha — quầy nối tick, luật nợ.
     order_id: str | None = None
-    # Thuốc bán theo đơn vị khác đơn vị gốc: hệ số về đơn vị gốc lúc này. Ảnh chụp
-    # giữ lại để giao / khách trả không đọc nhầm hệ số đã sửa ở danh mục. Không vào
-    # `revision`: đơn vị + đơn giá đã có ở đó, hệ số không đổi tiền.
+    # Dòng trả nốt: id dòng còn thiếu của lần thu trước (`tai_chinh/thu_mot_phan`).
+    tra_cho: str | None = None
+    # Thuốc bán theo đơn vị khác đơn vị gốc: hệ số về đơn vị gốc, chụp lại để giao /
+    # trả không đọc nhầm hệ số sửa sau. Không vào `revision`: không đổi tiền.
     he_so: Decimal | None = None
     # Thuốc chưa thu, quầy + kho thiếu: khoá; "Chỉ còn N" / hết hẳn (`hoa_don_thuoc`).
     ly_do_khoa: str | None = None
@@ -1238,7 +1238,7 @@ async def hoa_don_theo_anh_chup(
         legacy_line = _dong_kham_legacy(visit_id, kham or {})
         if legacy_line is not None:
             hd.dong.append(legacy_line)
-    return hd
+    return await thay_dong_tra_not(conn, clinic_id, cycle_id, hd)
 
 
 async def tinh_hoa_don(

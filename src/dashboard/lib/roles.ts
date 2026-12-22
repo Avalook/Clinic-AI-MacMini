@@ -319,7 +319,7 @@ const NAV_ROLES: Record<string, "all" | ClinicRole[]> = {
   // Nhân sự (staff.py gác ghi bằng require_role(MANAGEMENT)), Nợ và ví khách (gác
   // accounting.debt.manage, M14) — mở cho vai khác chỉ dẫn tới trang lưu gì cũng 403.
   "/nhan-su": ["MANAGEMENT"],
-  "/no-va-vi": ["MANAGEMENT"],
+  "/no-va-vi": ["MANAGEMENT"], "/bao-cao-tai-chinh": ["MANAGEMENT"],
 
   "/home": "all",
   // GỘP 18/09/2026 (Tuyền: "gộp hết" — docs/SITEMAP.md): /cskh-tasks,
@@ -604,7 +604,7 @@ const KHONG_MO_THEO_CONG_TAC = [
   "/reports",
   "/hoa-don",
   "/xuat-hoa-don",
-  "/ke-toan", "/no-va-vi",
+  "/ke-toan", "/no-va-vi", "/bao-cao-tai-chinh",
   "/admin",
   // Hai màn của người NGOÀI phòng khám. Chúng đóng theo thiết kế, và công tắc
   // "mở tạm" không được phép chạm vào — xem `test_mo_quyen_tam_thoi.py`.
@@ -670,7 +670,7 @@ const NAV_QUYEN: Record<string, string[]> = {
   "/xuat-hoa-don": ["report.view"],
   "/reports": ["report.view"], // 17 Báo cáo
   "/lich-do-ve": ["report.view"],
-  "/ke-toan": ["accounting.finance.full"], // 22 Kế toán (14/10/2026)
+  "/ke-toan": ["accounting.finance.full"], "/bao-cao-tai-chinh": ["accounting.finance.full"], // 22 Kế toán
   "/no-va-vi": ["accounting.debt.manage"], // Nợ và ví khách (21/12/2026, M14)
   "/settings": ["config.clinic.manage"], // 18 Cài đặt phòng khám
   "/settings/booking-policy": ["config.clinic.manage"],

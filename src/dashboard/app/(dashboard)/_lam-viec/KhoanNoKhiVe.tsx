@@ -180,7 +180,7 @@ export default function KhoanNoKhiVe({
             {tt.dong.map((d, i) => (
               <li key={`${d.ten ?? ""}-${i}`} className="flex justify-between gap-3">
                 <span className="min-w-0 truncate">
-                  {d.ten ?? "—"} · {d.loai === "KHONG_LAM" ? "không làm" : "đã bỏ"}
+                  {d.ten ?? "—"} · {d.loai === "GUI_VI" ? "khách gửi" : d.loai === "KHONG_LAM" ? "không làm" : "đã bỏ"}
                 </span>
                 <span className="shrink-0 tabular-nums">{tien(d.so_tien)}</span>
               </li>

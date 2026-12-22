@@ -126,6 +126,7 @@ export interface LenhThuMot {
     | { order_ids_seen: string[]; selected_order_ids: string[]; expected_selection_revision: number }
     | undefined;
   khoa: string;
+  thucThu?: number; // khách trả thiếu / dư so với hoá đơn
   tong: number;
   /** Giảm giá (13/10/2026): tham số gửi máy chủ + số phải thu xem trước. */
   discount?: GiamGiaParams;
@@ -254,15 +255,14 @@ export default function HoaDonMot({
       method: mienPhi ? "CASH" : pt,
       phan: chiChot || mienPhi || chia?.vi ? undefined : chia?.phan,
       anh: chiChot || mienPhi ? null : (chia?.anh ?? null),
-      chon: seen.length
-        ? { order_ids_seen: seen, selected_order_ids: selected, expected_selection_revision: qt.lua_chon.revision }
-        : undefined,
+      thucThu: chiChot || mienPhi ? undefined : chia?.thucThu,
+      chon: seen.length ? luaChon() : undefined,
       khoa: [
         "thu-mot",
         qt.revision,
         String(qt.lua_chon.revision),
         selected.join(","),
-        JSON.stringify(chiChot || mienPhi ? null : chia?.phan),
+        JSON.stringify(chiChot || mienPhi ? null : [chia?.phan, chia?.thucThu]),
         String(tong),
         giamGia?.params ? `${giamGia.params.discount_type}:${giamGia.params.discount_value}` : "",
         congTyId ?? "",
@@ -400,7 +400,7 @@ export default function HoaDonMot({
 
       {!chiChot && !mienPhi ? (
         <div className="border-t border-line pt-3">
-          <ChiaHinhThuc tong={tongSauGiam} visitId={visitId} vi={vi} onDoi={setChia} />
+          <ChiaHinhThuc tong={tongSauGiam} visitId={visitId} vi={vi} choTraKhac onDoi={setChia} />
         </div>
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-3">

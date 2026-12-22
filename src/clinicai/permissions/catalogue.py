@@ -1128,7 +1128,7 @@ MAN: dict[str, Man] = {
         _lego(
             "ke_toan",
             "Kế toán",
-            ["/ke-toan"],
+            ["/ke-toan", "/bao-cao-tai-chinh"],
             ["ke_toan"],
             "Kế toán",
         ),

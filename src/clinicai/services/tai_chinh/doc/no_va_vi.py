@@ -105,10 +105,12 @@ SELECT c.clinic_patient_id::text AS khach, c.phan, c.visit_id::text AS visit_id,
 
 
 def dong_vi(r: Any, co_the_xu_ly: bool) -> dict[str, Any]:
-    """Một khoản ví + cờ hoàn được không. Hoàn theo LƯỢT, cả khoản (phiếu hoàn
-    tiền thừa); ví cả khách nhỏ hơn khoản này = một phần đã trả lượt khác."""
+    """Một khoản ví + hoàn được tối đa bao nhiêu. Hoàn theo LƯỢT (phiếu hoàn tiền
+    thừa); ví cả khách nhỏ hơn khoản này = một phần đã trả lượt khác, chỉ hoàn được
+    phần còn lại."""
     la_luot = str(r["phan"]).startswith("luot:")
     so_tien, vi_khach = int(r["so_tien"]), int(r["vi_khach"])
+    toi_da = max(0, min(so_tien, vi_khach)) if la_luot else 0
     ly_do_khong = (
         "Tiền trả trước liệu trình — hoàn ở màn liệu trình."
         if not la_luot
@@ -126,7 +128,9 @@ def dong_vi(r: Any, co_the_xu_ly: bool) -> dict[str, Any]:
         "nguon": "Lượt khám" if la_luot else "Liệu trình",
         "so_tien": so_tien,
         "vi_khach": vi_khach,
-        "co_the_hoan": co_the_xu_ly and ly_do_khong is None,
+        "co_the_hoan": co_the_xu_ly and toi_da > 0,
+        "hoan_toi_da": toi_da,
+        # Vì sao không hoàn được cả khoản (màn hiện dưới tên khách).
         "ly_do_khong": ly_do_khong,
     }
 

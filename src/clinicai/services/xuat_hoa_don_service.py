@@ -193,12 +193,12 @@ def dung_hoa_don(
         dong: list[dict[str, Any]] = []
         for d in p.get("dong") or []:
             tien = int(d["thanh_tien"]) - hoan_tien.get(d["id"], 0)
-            if tien <= 0:
+            them = them_dong.get(d["id"]) or {}
+            if tien <= 0 or them.get("source_type") == "nap_vi":  # gửi ví: không bán
                 continue
             sl = float(d["so_luong"]) - hoan_sl.get(d["id"], 0.0)
             if sl <= 0:
                 sl = float(d["so_luong"])
-            them = them_dong.get(d["id"]) or {}
             dvt = (them.get("unit") or "").strip()
             if not dvt and them.get("source_type") in _NGUON_DICH_VU:
                 dvt = DVT_DICH_VU

@@ -339,7 +339,7 @@ dau_vet AS (
      WHERE bl.clinic_id = $1::uuid
        AND bl.source_type = 'service_order'
        AND bl.source_id IN (SELECT id::text FROM o)
-       AND bl.billing_owner = 'CLINIC'
+       AND bl.billing_owner = 'CLINIC' AND bl.tra_cho IS NULL -- trả nốt: không phủ lại
        AND (c.status = 'PENDING_VERIFICATION' OR c.paid_at IS NOT NULL)
      GROUP BY bl.source_id
 ),
