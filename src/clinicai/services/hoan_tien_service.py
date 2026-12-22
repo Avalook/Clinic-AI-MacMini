@@ -35,6 +35,7 @@ from clinicai.services.lieu_trinh_tien import loi_tien_lieu_trinh
 from clinicai.services.payment_access_service import head_money_grant
 from clinicai.services.phan_lo_service import so
 from clinicai.services.phan_thu import chuan_hinh_thuc
+from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import chan_hoan_phieu_cu
 from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
 from clinicai.services.tai_chinh.ghi.su_kien_hoan import phat_hoan
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu, doc_id
@@ -49,7 +50,8 @@ from clinicai.services.vat_tu_ban_service import (
 #: AI ĐƯỢC HOÀN TIỀN (Tuyền chốt 06/10/2026 — "ai có node cũng được"): QUYỀN,
 #: không vai. Hoàn tiền DỊCH VỤ = ai có lego Thu tiền dịch vụ; hoàn tiền THUỐC =
 #: ai có lego Thu tiền thuốc. Thay luật tạm HOLD J4 (chỉ vai Quản lý). Số tiền
-#: hoàn luôn do máy tính từ dòng ảnh chụp hoá đơn — không gõ số tuỳ ý.
+#: hoàn luôn do máy tính từ dòng ảnh chụp hoá đơn — không gõ số tuỳ ý. Hoàn mới
+#: trên phiếu của NGÀY CŨ thì chỉ Quản lý (22/12): ``chan_hoan_phieu_cu``.
 QUYEN_HOAN: dict[str, str] = {
     "dich_vu": "payment.service.collect",
     "thuoc": "payment.medicine.collect",
@@ -137,6 +139,7 @@ class HoanTienService:
         async with self._pool.acquire() as conn:
             async with conn.transaction():
                 await _doi_quyen_hoan(conn, identity, kind, visit_id)
+                await chan_hoan_phieu_cu(conn, identity, payment_cycle_id)
                 kq = await _tao_trong(
                     conn,
                     identity=identity,
@@ -248,22 +251,17 @@ class HoanTienService:
                     ma,
                     identity.staff_id,
                 )
-                vid_hoan = await conn.fetchval(
-                    "SELECT visit_id::text FROM public.payment_refund"
-                    " WHERE refund_id = $1::uuid AND clinic_id = $2::uuid",
-                    refund_id,
-                    identity.clinic_id,
-                )
+                vid = str(hoan["visit_id"])
                 await phat_hoan(
                     conn,
                     identity,
                     buoc="chi",
-                    visit_id=str(vid_hoan),
+                    visit_id=vid,
                     refund_id=refund_id,
                     so_tien=int(hoan["amount"]),
                 )
                 await dong_bo_ban_vat_tu(
-                    conn, identity, str(vid_hoan), ly_do=f"Hoàn tiền: {hoan['reason']}"
+                    conn, identity, vid, ly_do=f"Hoàn tiền: {hoan['reason']}"
                 )
                 await _log(
                     conn,

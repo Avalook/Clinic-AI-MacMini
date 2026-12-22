@@ -7,8 +7,8 @@
 // đã thu, màn này không nhân. Chuyển khoản / QR: chờ → xác nhận có mã giao dịch,
 // hoặc ghi không thành / huỷ yêu cầu.
 //
-// Ai được hoàn: tạm thời chỉ Quản lý (HOLD J4, chờ phòng khám chốt) — máy chủ
-// báo `coQuyenHoan`; không có quyền thì chỉ xem trạng thái.
+// Ai được hoàn: máy chủ báo theo TỪNG phiếu — `duoc_hoan_moi` (lập khoản mới; phiếu
+// ngày cũ chỉ Quản lý, 22/12) và `duoc_xu_ly` (đã chuyển / đóng khoản đã lập).
 
 import { useState } from "react";
 
@@ -42,6 +42,10 @@ export interface DongHoanDuoc {
 export interface HoanCuaLanThu {
   khoan_hoan: KhoanHoan[];
   dong_hoan_duoc: DongHoanDuoc[];
+  /** Phiếu thu từ ngày trước: tiền hoàn tính vào hôm nay. */
+  phieu_cu: boolean;
+  duoc_hoan_moi: boolean;
+  duoc_xu_ly: boolean;
 }
 
 const TRANG_THAI: Record<KhoanHoan["status"], { nhan: string; tone: StatusTone }> = {
@@ -77,14 +81,14 @@ export default function HoanTien({
   visitId,
   kind,
   hoan,
-  coQuyenHoan,
+  thaoTac,
   onXong,
 }: {
   paymentCycleId: string;
   visitId: string;
   kind: string;
   hoan: HoanCuaLanThu;
-  coQuyenHoan: boolean;
+  thaoTac: boolean;
   onXong: () => void;
 }) {
   const [mo, setMo] = useState(false);
@@ -124,10 +128,18 @@ export default function HoanTien({
     }
   }
 
-  if (hoan.khoan_hoan.length === 0 && (!coQuyenHoan || conHoan.length === 0)) return null;
+  const choHoanMoi = thaoTac && hoan.duoc_hoan_moi && conHoan.length > 0;
+  const choXuLy = thaoTac && hoan.duoc_xu_ly;
+  const coCho = choXuLy && hoan.khoan_hoan.some((k) => k.status === "PENDING");
+  if (hoan.khoan_hoan.length === 0 && !choHoanMoi) return null;
 
   return (
     <div className="mt-2 space-y-2 border-t border-line pt-2">
+      {hoan.phieu_cu && (coCho || (choHoanMoi && mo)) ? (
+        <p className="text-xs text-ink-soft">
+          Phiếu thu từ ngày trước: tiền hoàn tính vào <b className="text-ink">hôm nay</b>, số của ngày thu không đổi.
+        </p>
+      ) : null}
       {hoan.khoan_hoan.map((k) => (
         <div key={k.refund_id} className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
@@ -142,7 +154,7 @@ export default function HoanTien({
           {k.sau_khi_dong_luot ? (
             <p className="text-xs text-ink-muted">Phát sinh SAU khi đóng lượt — lượt không mở lại.</p>
           ) : null}
-          {coQuyenHoan && k.status === "PENDING" ? (
+          {choXuLy && k.status === "PENDING" ? (
             <div className="flex flex-wrap items-end gap-2">
               <input
                 aria-label="Mã giao dịch hoàn tiền"
@@ -185,7 +197,7 @@ export default function HoanTien({
         </div>
       ))}
 
-      {coQuyenHoan && conHoan.length > 0 ? (
+      {choHoanMoi ? (
         mo ? (
           <div className="space-y-2 rounded-control bg-surface-muted p-2">
             {conHoan.map((d) => (

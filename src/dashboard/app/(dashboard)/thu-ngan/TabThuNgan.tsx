@@ -86,7 +86,7 @@ export default function TabThuNgan({ quay, chiXem = false }: { quay: "dich_vu" |
       ) : tabXem === "lich_su" ? (
         <LichSuThu key={khoa} quay={quay} ngay={ngayXem} ca={phamVi.ca} coSo={phamVi.coSo} restricted={phamVi.restricted} thaoTac={thaoTac} />
       ) : (
-        <GiaoDich key={`${tabXem}:${khoa}`} lichSu={false} quay={quay} ngay={ngayXem} ca={phamVi.ca} coSo={phamVi.coSo} restricted={phamVi.restricted} thaoTac={thaoTac} />
+        <GiaoDich key={`${tabXem}:${khoa}`} lichSu={false} quay={quay} ngay={ngayXem} ca={phamVi.ca} coSo={phamVi.coSo} restricted={phamVi.restricted} thaoTac={thaoTac} xuLyHoan={!chiXem && phamVi.thaoTac} />
       ))}
     </div>
   );

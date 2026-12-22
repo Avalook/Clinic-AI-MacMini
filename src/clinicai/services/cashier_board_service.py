@@ -51,10 +51,11 @@ from clinicai.services.hoan_tac_service import tien_thua_cua_luot
 from clinicai.services.hoan_tien_service import hoan_cua_cac_lan_thu
 from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
-from clinicai.services.quay_thu_tong import thuc_thu_giao_dich
+from clinicai.services.quay_thu_tong import tong_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
 from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL, vi_cac_khach
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import lan_thu_qua_ca
+from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import gan_co_hoan
 
 if TYPE_CHECKING:
     from clinicai.services.bill_service import HoaDon
@@ -574,24 +575,20 @@ class CashierBoardService:
         # CP5: khoản hoàn của từng lần thu (kể cả đã huỷ phiếu) + dòng còn hoàn được.
         ids, cid = [r["id"] for r in rows], identity.clinic_id
         async with self._pool.acquire() as conn:
-            hoan = await hoan_cua_cac_lan_thu(
-                conn, identity, [r["id"] for r in rows if r["paid_at"] is not None]
-            )
-            doi = await trang_thai_doi(
-                conn, cid, [r["id"] for r in rows if r["paid_at"]]
-            )
+            da_thu = [r["id"] for r in rows if r["paid_at"]]
+            hoan = await hoan_cua_cac_lan_thu(conn, identity, da_thu)
+            doi = await trang_thai_doi(conn, cid, da_thu)
             anh = await anh_cua_cac_lan_thu(conn, cid, ids)
             quyen = await quyen_thu_theo_loai(conn, identity)
             qua_ca = await lan_thu_qua_ca(conn, cid, ids)  # M7: ca đã chốt
-            co_hoan = any(quyen[k] for k in loai)  # hoàn theo quyền thu của quầy
-            thuc_thu = await thuc_thu_giao_dich(
-                conn, identity, a, b, scope_starts, scope_ends, rows, loai
+            gan_co_hoan(identity, hoan, rows, quyen)  # nút hoàn theo từng phiếu
+            tong = await tong_giao_dich(
+                conn, identity, a, b, scope_starts, scope_ends, rows, loai, scope_actor
             )
         return {
             "tu": a.isoformat(),
             "den": b.isoformat(),
-            "co_quyen_hoan": co_hoan,
-            "thuc_thu": thuc_thu,
+            **tong,
             "giao_dich": [
                 {
                     "id": r["id"],

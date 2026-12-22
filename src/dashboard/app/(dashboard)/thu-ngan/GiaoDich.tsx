@@ -18,6 +18,7 @@ import { nhanPhan, tenHinhThuc, type PhanThu } from "@/lib/hinh-thuc-thu";
 import XemLuot from "../_lam-viec/XemLuot";
 import AnhChuyenKhoan, { type AnhCk } from "./AnhChuyenKhoan";
 import DoiHinhThuc, { type TrangThaiDoi } from "./DoiHinhThuc";
+import HoanPhieuTruoc, { type KhoanHoanTruoc } from "./HoanPhieuTruoc";
 import HoanTien, { type HoanCuaLanThu } from "./HoanTien";
 import NutHoanTac from "./NutHoanTac";
 import { sdtDoc } from "@/lib/sdt";
@@ -66,6 +67,7 @@ const INPUT = "min-h-10 rounded-control border border-line bg-surface px-3 text-
 const BANG_GIAO_DICH = [
   "payment_cycle",
   "payment_cycle_doi_hinh_thuc",
+  "payment_refund",
   "anh_chuyen_khoan",
 ] as const;
 
@@ -89,6 +91,7 @@ export default function GiaoDich({
   coSo,
   restricted = false,
   thaoTac = false,
+  xuLyHoan = false,
 }: {
   lichSu: boolean;
   /** Quầy đang đứng: chỉ xem / hoàn tác sổ của loại tiền mình (01/10/2026). */
@@ -100,6 +103,9 @@ export default function GiaoDich({
   coSo?: string;
   restricted?: boolean;
   thaoTac?: boolean;
+  /** Đang đứng quầy: nút hoàn hiện theo cờ từng phiếu, kể cả khi xem ngày cũ
+   *  (22/12). Các nút khác của ngày cũ vẫn tắt (`thaoTac`). */
+  xuLyHoan?: boolean;
 }) {
   const ngayXem = ngay ?? homNay();
   const [tu, setTu] = useState(ngayXem);
@@ -112,7 +118,7 @@ export default function GiaoDich({
   const [kq, setKq] = useState<{
     khoa: string;
     ds?: GiaoDichDong[];
-    coQuyenHoan?: boolean;
+    hoanTruoc?: KhoanHoanTruoc[];
     thucThu?: number;
     loi?: string;
   } | null>(null);
@@ -136,7 +142,7 @@ export default function GiaoDich({
             ? {
                 khoa: `${hoi.tu}|${hoi.den}`,
                 ds: (d as { giao_dich: GiaoDichDong[] }).giao_dich,
-                coQuyenHoan: (d as { co_quyen_hoan?: boolean }).co_quyen_hoan === true,
+                hoanTruoc: (d as { hoan_phieu_truoc?: KhoanHoanTruoc[] }).hoan_phieu_truoc ?? [],
                 thucThu: (d as { thuc_thu?: number }).thuc_thu ?? 0,
               }
             : { khoa: `${hoi.tu}|${hoi.den}`, loi: (d as { message?: string; error?: string } | null)?.message ?? "Không đọc được giao dịch." },
@@ -151,6 +157,7 @@ export default function GiaoDich({
   const loi = kq?.khoa === khoa ? kq.loi : undefined;
   // Máy chủ tính (dòng tiền một luật): thu − huỷ − hoàn, CK chờ chưa phải tiền.
   const tong = kq?.khoa === khoa ? (kq.thucThu ?? 0) : 0;
+  const hoanTruoc = kq?.khoa === khoa ? (kq.hoanTruoc ?? []) : [];
 
   return (
     <section className="space-y-3">
@@ -173,7 +180,7 @@ export default function GiaoDich({
         </p>
       ) : !ds ? (
         <p className="text-sm text-ink-muted">Đang tải…</p>
-      ) : ds.length === 0 ? (
+      ) : ds.length === 0 && hoanTruoc.length === 0 ? (
         <p className="py-16 text-center text-sm text-ink-muted">Chưa có giao dịch nào trong khoảng này.</p>
       ) : (
         <>
@@ -181,6 +188,7 @@ export default function GiaoDich({
             {ds.length} giao dịch {quay === "thuoc" ? "thuốc" : "dịch vụ"} · thực thu (đã trừ huỷ và hoàn):{" "}
             <b className="text-ink">{tong.toLocaleString("vi-VN")} đ</b>
           </p>
+          <HoanPhieuTruoc ds={hoanTruoc} />
           <ul className="grid gap-2">
             {ds.map((g) => (
               <li key={g.id} className="rounded-card border border-line bg-surface p-3 shadow-card">
@@ -245,7 +253,7 @@ cycleId={g.id}
                     visitId={g.visit_id}
                     kind={g.loai}
                     hoan={g.hoan}
-                    coQuyenHoan={thaoTac && kq?.coQuyenHoan === true}
+                    thaoTac={xuLyHoan}
                     onXong={() => setHoi((h) => ({ ...h, lan: h.lan + 1 }))}
                   />
                 ) : null}
