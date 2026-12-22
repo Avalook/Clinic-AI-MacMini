@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -32,7 +32,7 @@ from typing import Any
 import asyncpg
 
 from clinicai.api.identity import StaffIdentity
-from clinicai.events.catalogue import PayloadSuKien, tra
+from clinicai.events.catalogue import SO_DOANH_THU, SO_NGHIA_VU, PayloadSuKien, tra
 
 
 @dataclass(frozen=True)
@@ -213,19 +213,42 @@ async def emit_event(
     )
 
     if su_kien.consumers:
+        chup = (
+            await _chup_so(conn, clinic_id, noi_dung, su_kien.consumers)
+            if replay_id is None  # phát lại lịch sử: số bây giờ không phải số lúc ấy
+            else {}
+        )
         await conn.executemany(
             """
             INSERT INTO event_delivery
-                (event_id, consumer, clinic_id, aggregate_id, aggregate_version)
-            VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5)
+                (event_id, consumer, clinic_id, aggregate_id, aggregate_version,
+                 clinic_patient_id, chup)
+            VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5, $6::uuid, $7::jsonb)
             """,
             [
                 (event_id, consumer, clinic_id, aggregate_id, aggregate_version)
+                + chup.get(consumer, (None, None))
                 for consumer in su_kien.consumers
             ],
         )
 
     return event_id
+
+
+async def _chup_so(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    noi_dung: dict[str, Any],
+    ben_nhan: Sequence[str],
+) -> dict[str, tuple[str, str]]:
+    """Số của khách lúc này, cho hai sổ tài chính (`events/chup_so.py`). Sự kiện
+    không ai trong hai sổ nghe thì không tốn gì."""
+    if not {SO_DOANH_THU, SO_NGHIA_VU} & set(ben_nhan):
+        return {}
+    # Nạp muộn: chup_so → services → emit.
+    from clinicai.events.chup_so import chup_luc_phat
+
+    return await chup_luc_phat(conn, clinic_id, noi_dung, ben_nhan)
 
 
 __all__ = [

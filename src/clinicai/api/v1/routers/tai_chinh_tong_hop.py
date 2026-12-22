@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 import asyncpg
 from fastapi import APIRouter, Depends, Query
@@ -53,8 +54,16 @@ class KhachLech(BaseModel):
     lech: int
 
 
+class ChuaVaoSo(BaseModel):
+    dang_cho: int  # máy đang ghi, xong trong chốc lát
+    hong: int  # máy ghi lỗi, phải có người xử lý
+    luot_dau_ky_hong: int  # lượt cũ chưa nạp được số đầu kỳ
+
+
 class CanKy(BaseModel):
-    khop: bool
+    khop: bool  # phép cân bằng 0 và không có việc hỏng
+    tinh_trang: Literal["KHOP", "LECH", "CHUA_DU", "DANG_CHO"]
+    chua_vao_so: ChuaVaoSo
     tong_lech: int
     so_khach_lech: int
     khach_lech: list[KhachLech]

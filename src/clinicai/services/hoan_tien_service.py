@@ -39,6 +39,7 @@ from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
 from clinicai.services.tai_chinh.ghi.su_kien_hoan import phat_hoan
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu, doc_id
 from clinicai.services.thuoc.tien_hoan import tien_hoan_theo_so_luong
+from clinicai.services.thuoc.tran_hoan import chan_qua_so_tra, con_sau_tran, doc_tran
 from clinicai.services.vat_tu_ban_service import (
     dong_bo_ban_vat_tu,
     dong_la_vat_tu,
@@ -381,6 +382,7 @@ async def _tao_trong(
             "Lần thu này đã hoàn tác — tiền đã trả khách lúc hoàn tác, không hoàn thêm."
         )
     con = {r["id"]: r for r in await _con_hoan(conn, identity, payment_cycle_id)}
+    await chan_qua_so_tra(conn, identity.clinic_id, payment_cycle_id, yeu_cau)
     tong = 0
     ghi: list[tuple[str, Decimal, int]] = []
     for ma, sl in yeu_cau.items():
@@ -398,9 +400,8 @@ async def _tao_trong(
         con_hoan_sl = Decimal(str(r["con_hoan"]))
         if sl > con_hoan_sl:
             raise ConflictError(
-                f"“{r['ten']}” đã thu {so(so_luong_tong)}, đã hoàn "
-                f"{so(da_hoan_sl)} — chỉ còn hoàn được "
-                f"{so(con_hoan_sl)}."
+                f"“{r['ten']}” đã thu {so(so_luong_tong)}, đã hoàn {so(da_hoan_sl)}"
+                f" — chỉ còn hoàn được {so(con_hoan_sl)}."
             )
         tien = tien_hoan_theo_so_luong(
             sl,
@@ -411,7 +412,6 @@ async def _tao_trong(
             line_total=int(r["line_total"]),
             giam=int(r["discount_allocated"] or 0),
         )
-
         if tien <= 0:
             raise ValidationError(f"“{r['ten']}” thu 0đ — không có tiền để hoàn.")
         ghi.append((ma, sl, tien))
@@ -624,6 +624,7 @@ async def hoan_cua_cac_lan_thu(
     for c in cycle_ids:
         if c in da_huy:
             continue
+        tran = await doc_tran(conn, identity.clinic_id, c)
         for d in await _con_hoan(conn, identity, c):
             if d["billing_owner"] == "CLINIC" and d["don_gia"] is not None:
                 giam = int(d["discount_allocated"] or 0)
@@ -642,7 +643,7 @@ async def hoan_cua_cac_lan_thu(
                         "don_gia": don_gia_hien,
                         "discount_allocated": giam,
                         "da_hoan": d["da_hoan"],
-                        "con_hoan": d["con_hoan"],
+                        "con_hoan": con_sau_tran(tran, d["id"], d["con_hoan"]),
                         "la_vat_tu": d["id"] in vat_tu,
                     }
                 )

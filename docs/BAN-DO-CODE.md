@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 14:54. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 15:23. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -1795,7 +1795,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 
 #### `/api/work-items` · `src/dashboard/app/api/work-items/route.ts`
 - GET `/api/v1/work-items` → `src/clinicai/api/v1/routers/work_items.py:worklist` → QUYEN_THEO_KHU.get, doi_quyen, WorkItemService.list_worklist
-- test: src/tests/api/test_worklist.py, src/tests/services/test_doi_nguoi_trong_ca_db.py, src/tests/services/test_permission_db.py (+2)
+- test: src/tests/api/test_worklist.py, src/tests/services/test_doi_nguoi_trong_ca_db.py, src/tests/services/test_so_thieu_bao_cao_db.py (+2)
 - màn dùng: (không màn nào gọi thấy được ?)
 
 #### `/api/work-items/[id]/commands/[command]` · `src/dashboard/app/api/work-items/[id]/commands/[command]/route.ts`
@@ -2176,7 +2176,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `dtqg_gui` | `20261124020000_don_thuoc_quoc_gia.sql` | 0 |
 | `du_lieu_da_xoa` | `20261001240000_don_du_lieu_thu.sql` | 0 |
 | `encounter_flow` | `20260911000001_luot_kham_lat_1.sql` | 4 |
-| `event_delivery` | `20260923000001_domain_event.sql` | 1 |
+| `event_delivery` | `20260923000001_domain_event.sql` | 2 |
 | `event_log` | `20260714000001_baseline_schema.sql` | 0 |
 | `follow_up_case` | `20260730000005_workflow_kernel.sql` | 1 |
 | `form_definition` | `20260923000005_form_engine.sql` | 0 |
@@ -2300,7 +2300,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `staff_node` | `20260804000018_staff_node.sql` | 0 |
 | `staff_task` | `20260714000001_baseline_schema.sql` | 1 |
 | `staff_vi_tri` | `20260916000008_vi_tri_lam_viec_kim_nguu.sql` | 0 |
-| `tai_chinh_moc` | `20261221130000_so_doanh_thu.sql` | 1 |
+| `tai_chinh_moc` | `20261221130000_so_doanh_thu.sql` | 2 |
 | `tai_khoan_nhan` | `20261031120000_tai_khoan_nhan.sql` | 0 |
 | `tep_ket_qua` | `20260809000008_tep_ket_qua.sql` | 12 |
 | `thong_bao` | `20260807000006_thong_bao_goi_bo_phan.sql` | 1 |

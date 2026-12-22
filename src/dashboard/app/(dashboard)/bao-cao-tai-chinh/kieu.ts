@@ -19,6 +19,7 @@ export type BangNguoiThu = {
   dong: { nguoi_id: string | null; ten: string; vi_tri: string[]; o: OThuNgan[] }[];
   tong: OThuNgan[];
 };
+export type TinhTrangSo = "KHOP" | "LECH" | "CHUA_DU" | "DANG_CHO";
 export type BaoCao = {
   tu: string; den: string;
   gia_goc: { theo_nhom: Record<string, OGiaGoc>; tong: OGiaGoc };
@@ -30,7 +31,12 @@ export type BaoCao = {
   dong_tien: OTien;
   doanh_thu: { theo_nhom: Record<string, ODoanhThu>; tong: ODoanhThu };
   nghia_vu: { dau: SoDu; cuoi: SoDu };
-  can: { khop: boolean; tong_lech: number; so_khach_lech: number; khach_lech: (Khach & { lech: number })[] };
+  can: {
+    khop: boolean; tinh_trang: TinhTrangSo;
+    /** Việc đã xảy ra mà chưa có trong sổ: số trên báo cáo đang thiếu. */
+    chua_vao_so: { dang_cho: number; hong: number; luot_dau_ky_hong: number };
+    tong_lech: number; so_khach_lech: number; khach_lech: (Khach & { lech: number })[];
+  };
   theo_dich_vu: DichVu[]; khop_dich_vu: boolean;
   theo_hinh_thuc: (OTien & { ma: string; ten: string })[];
   theo_tai_khoan: (OTien & { id: string | null; ten: string })[];

@@ -20,13 +20,13 @@ khách mỗi lần là quá nặng); đọc số dư của khách thì cộng d�
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import astuple
 
 import asyncpg
 
 from clinicai.services.tai_chinh.doc.nghia_vu import SoDu
-from clinicai.services.tai_chinh.gia_tri import DongNguon, gia_tri_cac_luot
+from clinicai.services.tai_chinh.gia_tri import DongNguon, Nguon, gia_tri_cac_luot
 
 KHONG = SoDu(0, 0, 0, 0)
 
@@ -178,11 +178,15 @@ SELECT visit_id::text AS visit_id, sum(so_tien) AS so_tien
 
 
 async def so_du_cac_luot(
-    conn: asyncpg.Connection, clinic_id: str, visit_ids: Sequence[str]
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    visit_ids: Sequence[str],
+    nguon: Mapping[Nguon, tuple[DongNguon, int]] | None = None,
 ) -> dict[str, SoDu]:
     """``luot:<id>`` → số dư phần lượt, cho từng lượt hỏi (lượt không còn nguồn
-    nào vẫn có mặt với số 0 — để sổ ghi được dòng về 0)."""
-    nguon = await gia_tri_cac_luot(conn, clinic_id, visit_ids)
+    nào vẫn có mặt với số 0 — để sổ ghi được dòng về 0). ``nguon``: đã đọc sẵn."""
+    if nguon is None:
+        nguon = await gia_tri_cac_luot(conn, clinic_id, visit_ids)
     theo_luot: dict[str, list[tuple[DongNguon, int]]] = {v: [] for v in visit_ids}
     for d, gia in nguon.values():
         if d.visit_id in theo_luot:
