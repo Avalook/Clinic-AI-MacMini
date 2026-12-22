@@ -16,6 +16,8 @@ ALTER TABLE public.payment_cycle
 
 -- Trả bằng ví thì ghi đã thu ngay, không chờ.
 ALTER TABLE public.payment_cycle
+    DROP CONSTRAINT IF EXISTS payment_cycle_vi_khong_cho;
+ALTER TABLE public.payment_cycle
     ADD CONSTRAINT payment_cycle_vi_khong_cho
     CHECK (method IS DISTINCT FROM 'VI' OR status <> 'PENDING_VERIFICATION');
 

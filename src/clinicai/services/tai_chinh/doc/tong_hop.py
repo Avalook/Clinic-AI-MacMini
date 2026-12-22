@@ -74,7 +74,7 @@ SELECT visit_id::text AS visit_id, clinic_patient_id::text AS khach
 _TEN_KHACH_SQL = """
 SELECT clinic_patient_id::text AS khach, full_name, patient_code
   FROM public.patient
- WHERE clinic_patient_id::text = ANY($1::text[])
+ WHERE clinic_id = $1::uuid AND clinic_patient_id::text = ANY($2::text[])
 """
 
 
@@ -193,7 +193,10 @@ async def tong_hop_ky(
     lech = can_theo_khach(tien, dt, dau, cuoi)
     ds = sorted(lech.items(), key=lambda kv: (-abs(kv[1]), kv[0]))[:TRAN_LECH]
     canh_bao_neu_day("tai_chinh.tong_hop.lech", len(lech), TRAN_LECH)
-    ten = {r["khach"]: r for r in await conn.fetch(_TEN_KHACH_SQL, [k for k, _ in ds])}
+    ten = {
+        r["khach"]: r
+        for r in await conn.fetch(_TEN_KHACH_SQL, clinic_id, [k for k, _ in ds])
+    }
     return {
         "dong_tien": o_tien,
         "doanh_thu": await doanh_thu_ky(conn, clinic_id=clinic_id, tu=tu, den=den),
