@@ -90,6 +90,7 @@ from clinicai.services.tai_chinh.doc.tong_dong_tien import (
     su_viec_trong_khung,
 )
 from clinicai.services.tai_khoan_nhan_service import ten_cac_tai_khoan
+from clinicai.services.tien_thua_service import DAU_BU_NO, bao_cao_tien_thua
 from clinicai.services.xet_nghiem.thu_ho import doc_so_theo_ngay
 
 logger = structlog.get_logger(__name__)
@@ -878,6 +879,7 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
    AND ($5::timestamptz IS NULL OR pc.paid_at >= $5)
    AND ($6::timestamptz IS NULL OR pc.paid_at < $6)
    AND ($4::uuid IS NULL OR coalesce(v.location_id, ah.location_id) = $4::uuid)
+   AND pc.bill_revision IS DISTINCT FROM '{DAU_BU_NO}' -- tiền đã ở phiếu gốc
  ORDER BY pc.paid_at
  LIMIT 5000
 """
@@ -1187,8 +1189,6 @@ class BaoCaoCuoiNgayService:
             dt_hh = await doanh_thu_hang_hoa(conn, cid, **luc, co_so=cs)
             # Tiền thừa (06/10/2026, E2c): đã hoàn / giữ lại / còn treo — tiền
             # DỊCH VỤ, báo cáo quầy thuốc không có.
-            from clinicai.services.tien_thua_service import bao_cao_tien_thua
-
             tien_thua = (
                 await bao_cao_tien_thua(conn, cid, a, b, co_so=cs)
                 if loai_loc != "thuoc"

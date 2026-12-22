@@ -38,6 +38,7 @@ from clinicai.services.thue_gtgt import (
     ap_thue_hoa_don,
     nguon_thue_suat,
 )
+from clinicai.services.tien_thua_service import DAU_BU_NO
 from clinicai.services.xuat_hoa_don_bac_si import (
     doc_bac_si_dong,
     ghi_bac_si_dong,
@@ -107,7 +108,7 @@ WHERE bl.clinic_id=$1::uuid AND bl.payment_cycle_id=ANY($2::uuid[])
 """
 _THUE_NHOM = "SELECT nhom, thue_suat_ma FROM thue_suat_nhom WHERE clinic_id=$1::uuid"
 _THEM_KHACH = """
-SELECT pc.payment_cycle_id::text id,
+SELECT pc.payment_cycle_id::text id, pc.bill_revision,
  p.address, p.address_detail, p.ward_name, p.province_name,
  nullif(btrim(p.national_id_number), '') cccd,
  coalesce(nullif(btrim(p.email), ''),
@@ -158,10 +159,9 @@ def dung_hoa_don(
 ) -> list[dict[str, Any]]:
     """Phiếu thu trong kỳ → danh sách hoá đơn theo giờ thu. Hàm thuần.
 
-    Bỏ phiếu đã huỷ và phiếu thu ngoài kỳ (chỉ có hoàn / huỷ trong kỳ). Dòng
-    đã hoàn xong trừ đúng số tiền / số lượng hoàn; còn 0 thì bỏ dòng; phiếu
-    không còn dòng nào thì bỏ phiếu. Hoàn đang chờ chưa trừ — ghi chú để kế
-    toán xem lại.
+    Bỏ phiếu đã huỷ, phiếu thu ngoài kỳ, phiếu bù nợ cùng lượt (tiền đã nằm ở phiếu
+    gốc). Dòng hoàn xong trừ đúng số tiền / số lượng; còn 0 thì bỏ dòng, hết dòng thì
+    bỏ phiếu. Hoàn đang chờ chưa trừ — ghi chú để kế toán xem lại.
 
     Mỗi dòng mang `thue_suat` / `thue_nguon` (kế toán đặt: sửa tay dòng > mặt
     hàng > nhóm; rỗng = chưa đặt). Chưa đặt gì thì số tiền không đổi.
@@ -235,9 +235,9 @@ def dung_hoa_don(
                     "bs_thuc_hien": str(them.get("bs_thuc_hien") or ""),
                 }
             )
-        if not dong:
-            continue
         kh = them_khach.get(p["id"]) or {}
+        if not dong or kh.get("bill_revision") == DAU_BU_NO:
+            continue
         ct = (them_cong_ty or {}).get(p["id"]) or {}
         ghi_chu = []
         if hoan_khong_dong:
