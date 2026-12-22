@@ -82,6 +82,8 @@ export default function NoVaVi() {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return typeof d.error === "string" ? d.error : "Máy chủ chưa lưu được — thử lại.";
     await tai();
+    // Sổ do worker ghi vài giây sau lệnh: đọc lại để số trên màn không đứng ở số cũ.
+    for (const ms of [2000, 6000, 15000]) setTimeout(() => void tai(), ms);
     return null;
   };
 
@@ -176,7 +178,7 @@ export default function NoVaVi() {
 
       <section className="space-y-3 rounded-card bg-surface p-4 ring-1 ring-hairline">
         <h2 className="text-emph font-semibold text-ink">Ví khách ({data.vi.length})</h2>
-        <p className="text-meta text-ink-muted">Tiền khách để lại (dịch vụ đã bỏ sau khi trả) — dùng trả lượt sau ở quầy, hoặc hoàn cho khách.</p>
+        <p className="text-meta text-ink-muted">Tiền khách để lại (trả dư, hoặc dịch vụ đã bỏ sau khi trả) — dùng trả lượt sau ở quầy, hoặc hoàn cho khách.</p>
         {data.vi.length === 0 ? <p className="text-body text-ink-muted">Không khách nào còn tiền trong ví.</p> : (
           <ul className="divide-y divide-hairline">
             {data.vi.map(d => (
