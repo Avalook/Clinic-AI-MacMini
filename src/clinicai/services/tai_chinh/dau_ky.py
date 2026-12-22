@@ -24,6 +24,8 @@ logger = structlog.get_logger()
 
 #: Số lượt mỗi vòng worker — đủ nhỏ để nhịp tim và hẹn giờ không bị bỏ đói.
 LUOT_MOI_VONG = 200
+#: Số lượt mỗi giao dịch (giữ khoá theo khách tới hết giao dịch).
+LUOT_MOI_NHOM = 50
 
 _BEN_NHAN_SO = (SO_DOANH_THU, SO_NGHIA_VU)
 
@@ -51,15 +53,32 @@ SELECT visit_id::text AS visit_id, created_at
 
 
 async def _nap_luot(
-    pool: asyncpg.Pool, clinic_id: str, visit_id: str, luc: datetime
+    pool: asyncpg.Pool, clinic_id: str, visit_ids: Sequence[str], luc: datetime
 ) -> None:
     async with pool.acquire() as conn, conn.transaction():
         await ghi_chenh_doanh_thu(
-            conn, clinic_id=clinic_id, visit_ids=[visit_id], luc=luc
+            conn, clinic_id=clinic_id, visit_ids=visit_ids, luc=luc
         )
         await ghi_chenh_nghia_vu(
-            conn, clinic_id=clinic_id, visit_ids=[visit_id], luc=luc
+            conn, clinic_id=clinic_id, visit_ids=visit_ids, luc=luc
         )
+
+
+async def _nap_nhom(
+    pool: asyncpg.Pool, clinic_id: str, visit_ids: Sequence[str], luc: datetime
+) -> None:
+    """Cả nhóm một giao dịch cho nhanh; nhóm hỏng thì nạp lại từng lượt để một
+    lượt hỏng không chặn cả sổ."""
+    try:
+        await _nap_luot(pool, clinic_id, visit_ids, luc)
+        return
+    except Exception:  # noqa: BLE001
+        logger.warning("tai_chinh_nap_dau_ky_nhom_hong", so_luot=len(visit_ids))
+    for v in visit_ids:
+        try:
+            await _nap_luot(pool, clinic_id, [v], luc)
+        except Exception:  # noqa: BLE001
+            logger.exception("tai_chinh_nap_dau_ky_luot_hong", visit_id=v)
 
 
 async def _nap_mot_lo(pool: asyncpg.Pool, moc: asyncpg.Record, so_luot: int) -> None:
@@ -73,11 +92,9 @@ async def _nap_mot_lo(pool: asyncpg.Pool, moc: asyncpg.Record, so_luot: int) -> 
             moc["nap_den_id"] or "ffffffff-ffff-ffff-ffff-ffffffffffff",
             so_luot,
         )
-    for r in lo:
-        try:
-            await _nap_luot(pool, clinic_id, r["visit_id"], moc["bat_dau"])
-        except Exception:  # noqa: BLE001 — một lượt hỏng không được chặn cả sổ
-            logger.exception("tai_chinh_nap_dau_ky_luot_hong", visit_id=r["visit_id"])
+    ids = [str(r["visit_id"]) for r in lo]
+    for i in range(0, len(ids), LUOT_MOI_NHOM):
+        await _nap_nhom(pool, clinic_id, ids[i : i + LUOT_MOI_NHOM], moc["bat_dau"])
     cuoi = lo[-1] if lo else None
     async with pool.acquire() as conn:
         await conn.execute(

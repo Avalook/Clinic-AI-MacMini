@@ -23,7 +23,7 @@ from typing import Any
 
 import asyncpg
 
-from clinicai.services.bill_service import hoa_don_con_no
+from clinicai.services.bill_service import HoaDon, hoa_don_con_no_lo
 
 #: Khoá một nguồn: đúng cặp ``payment_bill_line.source_type / source_id``.
 Nguon = tuple[str, str]
@@ -269,10 +269,7 @@ def dung_nguon(
     return out
 
 
-async def _niem_yet(
-    conn: asyncpg.Connection, clinic_id: str, visit_id: str
-) -> dict[Nguon, int]:
-    hd = await hoa_don_con_no(conn, clinic_id=clinic_id, visit_id=visit_id)
+def _niem_yet(hd: HoaDon) -> dict[Nguon, int]:
     gia = {
         (d.source_type, d.source_id): int(d.thanh_tien)
         for d in hd.dong
@@ -295,8 +292,10 @@ async def gia_tri_cac_luot(
     nguon = dung_nguon(viec, tien, kham)
     co = {(d.nguon_loai, d.nguon_id) for d in nguon}
     gia: dict[Nguon, int] = {}
+    # Cả lô một lần: nạp đầu kỳ 17.422 lượt tính từng lượt mất hơn 15 phút.
+    hoa_don = await hoa_don_con_no_lo(conn, clinic_id=clinic_id, visit_ids=list(kham))
     for v, k in kham.items():
-        g = await _niem_yet(conn, clinic_id, v)
+        g = _niem_yet(hoa_don[v])
         gia.update(g)
         # Phí khám CHƯA thu chỉ có trong hoá đơn tính lại — chưa có dòng nào khác.
         for st, sid in sorted(g.keys() - co):
