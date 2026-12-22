@@ -2,9 +2,11 @@
 
 Kho nhận thuốc trả chỉ ghi `tien_hoan_thuoc`; tiền ra ở quầy. Trần cũ chỉ nhìn "đã
 thu − đã hoàn" nên khách trả 2 viên, quầy hoàn 2 viên được hai lần. Dòng đã có phiếu
-trả thì tổng số được hoàn = phần chưa giao + phần khách đã trả ở kho.
+trả VÀ đã hoàn rồi thì lần hoàn nữa chỉ được tới: phần chưa giao + phần khách đã trả ở
+kho − phần đã hoàn.
 
-Dòng CHƯA có phiếu trả nào giữ như cũ: quầy được hoàn trước, kho nhận sau.
+Giữ như cũ, vì là luật đang chạy (KB8): dòng chưa có phiếu trả (quầy hoàn trước, kho
+nhận sau), và lần hoàn ĐẦU TIÊN — quầy được hoàn cả phiếu dù khách chỉ trả một phần.
 Người gọi đang khoá lượt (`_khoa_luot`), phiếu trả và phiếu hoàn của cùng lượt cũng
 khoá lượt ấy, nên hai quầy bấm cùng lúc tính lần lượt.
 """
@@ -23,7 +25,7 @@ from clinicai.services.phan_lo_service import so
 
 @dataclass(frozen=True)
 class TranTra:
-    """Một dòng thuốc đã có phiếu trả còn hiệu lực. Số theo đơn vị ĐÃ BÁN."""
+    """Một dòng thuốc đã có phiếu trả và đã hoàn. Số theo đơn vị ĐÃ BÁN."""
 
     ten: str
     da_tra: Decimal
@@ -58,7 +60,7 @@ SELECT b.id::text AS id, b.name_snapshot AS ten, t.da_tra,
 async def doc_tran(
     conn: asyncpg.Connection, clinic_id: str, payment_cycle_id: str
 ) -> dict[str, TranTra]:
-    """{dòng hoá đơn: trần}. Chỉ có dòng thuốc đã có phiếu khách trả."""
+    """{dòng hoá đơn: trần}. Chỉ có dòng thuốc đã có phiếu khách trả và đã hoàn."""
     return {
         str(r["id"]): TranTra(
             str(r["ten"]),
@@ -67,6 +69,7 @@ async def doc_tran(
             Decimal(str(r["chua_giao"])),
         )
         for r in await conn.fetch(_SQL, clinic_id, payment_cycle_id)
+        if r["da_hoan"] > 0
     }
 
 

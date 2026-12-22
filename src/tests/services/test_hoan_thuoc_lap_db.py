@@ -130,8 +130,9 @@ async def test_man_hien_dung_so_con_hoan_duoc(co: Co) -> None:
             kq = await hoan_cua_cac_lan_thu(conn, co.q.thu_ngan, [lan])
         return [int(d["con_hoan"]) for d in kq[lan]["dong_hoan_duoc"]]
 
-    assert await con() == [5]  # chưa có phiếu trả: như cũ
     await _tra(co, g, 2)
-    assert await con() == [2]
+    assert await con() == [5]  # lần hoàn đầu: như cũ (KB8 hoàn cả phiếu)
     await _hoan(co.q, lan, 2)
     assert await con() == [0]
+    await _tra(co, g, 1)
+    assert await con() == [1]
