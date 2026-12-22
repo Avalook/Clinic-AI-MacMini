@@ -280,7 +280,6 @@ async def test_doc_nhap_va_chi_phi() -> None:
             ],
         ),
         (
-            # Lần thu (payment_cycle) — bảng `payment` ngừng ghi 22/12/2026.
             "FROM payment_cycle",
             [
                 {

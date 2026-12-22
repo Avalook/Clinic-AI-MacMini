@@ -730,15 +730,12 @@ class ServiceOrderService:
             identity.clinic_id,
         )
 
-        # Voided payments are history, not money. They are returned separately
-        # so a cashier can see a correction was made without it counting twice.
+        # Voided payments are history, not money — shown, never counted twice.
         paid = await self._pool.fetch(
             """
             SELECT payment_cycle_id AS id, kind, status, amount, paid_at,
-                   CASE WHEN status = 'VOIDED' THEN closed_at END AS voided_at,
-                   CASE WHEN status = 'VOIDED' THEN close_reason END AS void_reason
-              FROM payment_cycle
-             WHERE clinic_id = $2::uuid AND visit_id = $1::uuid
+                   closed_at AS voided_at, close_reason AS void_reason
+              FROM payment_cycle WHERE clinic_id = $2::uuid AND visit_id = $1::uuid
                AND status IN ('PAID', 'VOIDED')
              ORDER BY paid_at NULLS LAST, created_at
             """,

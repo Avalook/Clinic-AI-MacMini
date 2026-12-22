@@ -1066,12 +1066,10 @@ async def test_billing_external_partner_separation(kban: BoKichBan) -> None:
     assert thu_res["status"] == "PAID"
     cycle_id = thu_res["payment_cycle_id"]
 
-    # Kiểm tra lần thu (payment_cycle — bảng `payment` ngừng ghi 22/12/2026)
-    # và payment_bill_line
+    # Kiểm tra database payment_cycle và payment_bill_line
     async with kban.pool.acquire() as conn:
         pay_row = await conn.fetchrow(
-            "SELECT amount, status FROM payment_cycle"
-            " WHERE payment_cycle_id = $1::uuid",
+            "SELECT amount, status FROM payment_cycle WHERE payment_cycle_id = $1",
             cycle_id,
         )
         assert pay_row["amount"] == hd.tong

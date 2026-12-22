@@ -110,12 +110,10 @@ async def bat_bien(ca: LT, lt_id: str) -> None:
 
 
 async def so_tien(ca: LT, visit: str) -> tuple[int, int]:
-    """(đã thu, đã hoàn) dịch vụ của lượt — sổ tiền thật (lần thu PAID;
-    bảng `payment` ngừng ghi 22/12/2026)."""
+    """(đã thu, đã hoàn) dịch vụ của lượt — sổ tiền thật (lần thu PAID)."""
     r = await ca.pool.fetchrow(
-        "SELECT coalesce((SELECT sum(amount) FROM payment_cycle"
-        "                  WHERE visit_id = $1::uuid AND kind = 'dich_vu'"
-        "                    AND status = 'PAID'), 0) AS thu,"
+        "SELECT coalesce((SELECT sum(amount) FROM payment_cycle WHERE visit_id ="
+        "   $1::uuid AND kind = 'dich_vu' AND status = 'PAID'), 0) AS thu,"
         "       coalesce((SELECT sum(amount) FROM payment_refund"
         "                  WHERE visit_id = $1::uuid AND status = 'COMPLETED'), 0)"
         "           AS hoan",

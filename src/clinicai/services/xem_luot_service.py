@@ -727,14 +727,9 @@ class XemLuotService:
         rows = await conn.fetch(
             """
             SELECT pm.payment_cycle_id::text AS id, pm.kind, pm.status, pm.amount,
-                   pm.paid_at,
-                   CASE WHEN pm.status = 'VOIDED' THEN pm.closed_at END AS voided_at,
-                   CASE WHEN pm.status = 'VOIDED' THEN pm.close_reason END
-                       AS void_reason,
-                   s.full_name AS nguoi_thu, vb.full_name AS nguoi_huy,
-                   NULL::text AS paid_by_text
-              FROM payment_cycle pm
-              LEFT JOIN staff s ON s.id = pm.confirmed_by
+                   pm.paid_at, pm.closed_at AS voided_at, pm.close_reason
+                   AS void_reason, s.full_name AS nguoi_thu, vb.full_name AS nguoi_huy
+              FROM payment_cycle pm LEFT JOIN staff s ON s.id = pm.confirmed_by
               LEFT JOIN staff vb ON vb.id = pm.closed_by
              WHERE pm.clinic_id = $1::uuid AND pm.visit_id = $2::uuid
                AND pm.status IN ('PAID', 'VOIDED')
@@ -750,7 +745,7 @@ class XemLuotService:
                 "trang_thai": r["status"],
                 "so_tien": _so(r["amount"]),
                 "luc": iso(r["paid_at"]),
-                "nguoi_thu": r["nguoi_thu"] or r["paid_by_text"],
+                "nguoi_thu": r["nguoi_thu"],
                 "huy_luc": iso(r["voided_at"]),
                 "nguoi_huy": r["nguoi_huy"],
                 "ly_do_huy": r["void_reason"],

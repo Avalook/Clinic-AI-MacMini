@@ -204,16 +204,8 @@ async def test_golden_hai_lan_thu_chi_thu_phan_con_no(q: Quay) -> None:
     assert await _dong_cua(q, c2) == {("service_order", xn)}
     assert (await _hd(q)).dong == []
 
-    # Sự thật tài chính là sổ lần thu (bảng `payment` ngừng ghi 22/12/2026):
-    # tổng đã thu = cả hai lần; SA phủ bởi lần #1, XN bởi lần #2.
-    assert (
-        await q.pool.fetchval(
-            "SELECT sum(amount) FROM payment_cycle WHERE visit_id = $1::uuid"
-            " AND kind = 'dich_vu' AND status = 'PAID'",
-            q.visit_id,
-        )
-        == 570_000
-    )
+    # Sự thật tài chính là sổ lần thu: tổng đã thu = cả hai lần; SA phủ bởi #1.
+    assert (await _so_thu_dich_vu(q))[1] == 570_000
     g = await _gate(q, sa, xn)
     assert (g[sa].finance_state, g[sa].coverage_cycle_id) == ("PAID", c1)
     assert (g[xn].finance_state, g[xn].coverage_cycle_id) == ("PAID", c2)

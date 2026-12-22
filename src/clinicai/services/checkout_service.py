@@ -506,9 +506,8 @@ class CheckoutService:
                 """
                 SELECT pm.kind, pm.amount, pm.status, pm.paid_at,
                        pm.status = 'VOIDED' AS da_huy
-                  FROM public.payment_cycle pm
-                 WHERE pm.visit_id = $2::uuid AND pm.clinic_id = $1::uuid
-                   AND pm.status IN ('PAID', 'VOIDED')
+                  FROM public.payment_cycle pm WHERE pm.visit_id = $2::uuid
+                   AND pm.clinic_id = $1::uuid AND pm.status IN ('PAID', 'VOIDED')
                  ORDER BY pm.paid_at NULLS LAST, pm.created_at
                 """,
                 identity.clinic_id,

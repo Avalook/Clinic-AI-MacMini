@@ -107,9 +107,7 @@ _GHI_BANG_PAYMENT = re.compile(r"\b(INTO|UPDATE|DELETE\s+FROM)\s+payment(?!\w)",
 
 
 def _khong_ghi_bang_payment(conn: AsyncMock) -> None:
-    """Bảng `payment` (hình chiếu cũ) ngừng ghi từ 22/12/2026 — không câu SQL nào
-    của connection giả được INSERT/UPDATE/DELETE vào nó (payment_cycle,
-    payment_bill_line… không tính)."""
+    """Bảng `payment` ngừng ghi 22/12/2026: không câu SQL nào được ghi vào nó."""
     for ham in (conn.execute, conn.fetchrow, conn.fetchval, conn.fetch):
         for call in ham.await_args_list:
             if call.args and isinstance(call.args[0], str):
@@ -511,7 +509,6 @@ async def test_payment_derives_patient_from_locked_visit() -> None:
             identity=_identity(ClinicRole.CASHIER),
         )
 
-    # Bảng `payment` ngừng ghi 22/12/2026: sự thật là dòng payment_cycle.
     _khong_ghi_bang_payment(conn)
     lan_thu = next(
         c
@@ -548,11 +545,9 @@ async def test_paid_amount_change_requires_void_first() -> None:
         },
         None,  # không có lần chờ xác minh (CP2)
         {
-            "id": "a9000000-0000-4000-8000-000000000001",
             "status": "PAID",
             "amount": 100_000,
             "payment_cycle_id": "aa000000-0000-4000-8000-000000000001",
-            "clinic_patient_id": PATIENT_ID,
             "bill_revision": None,
         },
     ]
