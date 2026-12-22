@@ -10,7 +10,7 @@ import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import HopXacNhan from "@/components/ui/HopXacNhan";
 import ONhap from "@/components/ui/ONhap";
-import { tien } from "@/lib/hinh-thuc-thu";
+import { docSoTien, tien } from "@/lib/hinh-thuc-thu";
 import SoKhach from "./SoKhach";
 
 type DongNo = {
@@ -26,7 +26,7 @@ type DongXoa = {
 type DongVi = {
   khach_id: string; ten_khach: string | null; ma_khach: string | null; so_dien_thoai: string | null;
   visit_id: string | null; ngay_kham: string | null; nguon: string; so_tien: number; vi_khach: number;
-  co_the_hoan: boolean; ly_do_khong: string | null;
+  co_the_hoan: boolean; hoan_toi_da: number; ly_do_khong: string | null;
 };
 type Data = {
   so_ngay_nhac: number; co_the_xu_ly: boolean; nhom_tuoi: string[]; no: DongNo[]; da_xoa: DongXoa[]; vi: DongVi[];
@@ -60,6 +60,7 @@ export default function NoVaVi() {
   const [soNgay, setSoNgay] = useState("");
   const [lenh, setLenh] = useState<Lenh | null>(null);
   const [lyDo, setLyDo] = useState("");
+  const [soHoan, setSoHoan] = useState(""); // hoàn ví: khách lấy lại bao nhiêu
   const [dangChay, setDangChay] = useState(false);
   const [loiHop, setLoiHop] = useState<string | null>(null);
   const [vua, setVua] = useState<string | null>(null);
@@ -84,18 +85,22 @@ export default function NoVaVi() {
     return null;
   };
 
-  const moHop = (l: Lenh) => { setLenh(l); setLyDo(""); setLoiHop(null); };
+  const moHop = (l: Lenh) => {
+    setLenh(l); setLyDo(""); setLoiHop(null);
+    setSoHoan(l.loai === "hoan_vi" ? l.dong.hoan_toi_da.toLocaleString("vi-VN") : "");
+  };
   const xacNhan = async () => {
     if (!lenh) return;
     setDangChay(true);
     const loiGui = lenh.loai === "xoa"
       ? await gui("POST", "/api/tai-chinh/xoa-no", { visit_id: lenh.dong.visit_id, ly_do: lyDo })
       : lenh.loai === "hoan_vi"
-        ? await gui("POST", "/api/tai-chinh/hoan-vi", { visit_id: lenh.dong.visit_id, ly_do: lyDo })
+        ? await gui("POST", "/api/tai-chinh/hoan-vi", { visit_id: lenh.dong.visit_id, ly_do: lyDo, so_tien: docSoTien(soHoan) })
         : await gui("POST", `/api/tai-chinh/xoa-no/${lenh.dong.id}/khoi-phuc`, { ly_do: lyDo });
     setDangChay(false);
     if (loiGui) { setLoiHop(loiGui); return; }
-    const ai = `${tien(lenh.dong.so_tien)} của ${lenh.dong.ten_khach ?? "khách"}`;
+    const soTien = lenh.loai === "hoan_vi" ? docSoTien(soHoan) ?? lenh.dong.hoan_toi_da : lenh.dong.so_tien;
+    const ai = `${tien(soTien)} của ${lenh.dong.ten_khach ?? "khách"}`;
     setVua(lenh.loai === "xoa"
       ? `Đã xoá nợ ${ai} — muốn bỏ thì bấm Khôi phục ở mục Đã xoá nợ.`
       : lenh.loai === "hoan_vi"
@@ -230,7 +235,7 @@ export default function NoVaVi() {
         nhanXacNhan={lenh ? TIEU_DE[lenh.loai][1] : ""}
         nhanDangChay="Đang lưu…"
         dangChay={dangChay}
-        khoa={!lyDo.trim()}
+        khoa={!lyDo.trim() || (lenh?.loai === "hoan_vi" && !docSoTien(soHoan))}
         loi={loiHop}
         onXacNhan={() => void xacNhan()}
         onDong={() => setLenh(null)}
@@ -245,6 +250,15 @@ export default function NoVaVi() {
                   ? "Trả lại khách theo hình thức lần trả gốc (tiền mặt ra ngay; chuyển khoản là phiếu chờ quầy chuyển). Doanh thu giữ nguyên."
                   : "Khoản nợ quay lại đúng như trước khi xoá."}
             </p>
+            {lenh.loai === "hoan_vi" ? (
+              <>
+                <label htmlFor="so-tien-hoan" className="block text-body text-ink-muted">
+                  Số tiền khách lấy lại (tối đa {tien(lenh.dong.hoan_toi_da)})
+                </label>
+                <ONhap id="so-tien-hoan" inputMode="numeric" className="w-full" value={soHoan}
+                  onChange={e => setSoHoan(e.target.value)} />
+              </>
+            ) : null}
             <label htmlFor="ly-do-no" className="block text-body text-ink-muted">Lý do (ít nhất 5 ký tự)</label>
             <ONhap id="ly-do-no" className="w-full" value={lyDo} maxLength={500} onChange={e => setLyDo(e.target.value)} />
           </div>

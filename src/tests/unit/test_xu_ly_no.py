@@ -86,7 +86,9 @@ def test_dong_vi_hoan_duoc_khi_ca_khoan_con_trong_vi() -> None:
     assert d["co_the_hoan"] and d["ly_do_khong"] is None and d["nguon"] == "Lượt khám"
     assert not dong_vi(_v("luot:v", 1080, 1080), False)["co_the_hoan"]
     da_dung = dong_vi(_v("luot:v", 1_080_000, 480_000), True)
-    assert not da_dung["co_the_hoan"]
+    # 22/12: khách xin nốt phần còn lại thì hoàn được đúng phần ấy.
+    assert da_dung["co_the_hoan"] and da_dung["hoan_toi_da"] == 480_000
+    assert not dong_vi(_v("luot:v", 1080, 0), True)["co_the_hoan"]
     assert da_dung["ly_do_khong"] == (
         "Khách đã dùng một phần trả lượt khác — ví còn 480.000đ."
     )

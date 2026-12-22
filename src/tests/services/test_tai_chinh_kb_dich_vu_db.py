@@ -29,11 +29,13 @@ from clinicai.services.service_selection_service import (
     ServiceSelectionService,
     cho_khach_quyet,
 )
+from clinicai.services.tai_chinh.ghi.xu_ly_no import hoan_vi
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
 )
+from tests.services.test_luot_kham_service_db import _nguoi
 from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _thu, _ve
 from tests.services.test_thu_tien_xep_phong_mang_sang_db import (
     NODE,
@@ -223,8 +225,8 @@ async def _huy_bat_dau(pool: asyncpg.Pool, ca: Ca, order: str) -> None:  # noqa:
 async def test_kb1_chi_a(pool: asyncpg.Pool, lop: str) -> None:  # noqa: F811
     """Phiếu 3.000k giảm 300k, CK 2.700k; khám, siêu âm xong; OGTT huỷ.
 
-    Bước "hoàn 400k từ ví" của anh Quang chưa có lệnh (ví là chặng 3) — thêm
-    vào đây khi có; lúc đó ví cuối ngày còn 500k, thực thu 2.300k."""
+    Chị A lấy lại 400k trong ví 900k → ví còn 500k, thực thu 2.300k: đúng số trong
+    tài liệu anh Quang."""
     ca, ma = await _ca(pool, kham=800, sa=1200, ogtt=1000)
     v, o, so = await _luot(pool, ca, ma, lop)
     async with pool.acquire() as conn:
@@ -258,7 +260,18 @@ async def test_kb1_chi_a(pool: asyncpg.Pool, lop: str) -> None:  # noqa: F811
     await _lam_xong(pool, ca, o["kham"])
     await _lam_xong(pool, ca, o["sa"])
     await _bo(pool, ca, o["ogtt"])
-    await so.het_ngay(Ngay(tien=2700, dt=1800, vi=900))
+    async with pool.acquire() as conn:
+        ql = await _nguoi(conn, ca.loc, "MANAGEMENT")
+    kq = await hoan_vi(
+        pool,
+        ql,
+        visit_id=v,
+        ly_do="Chị A lấy lại 400k",
+        method="CASH",
+        so_tien=400_000,
+    )
+    assert kq["so_tien"] == 400_000
+    await so.het_ngay(Ngay(tien=2300, dt=1800, vi=500))
     await so.ket_thuc()
 
 

@@ -19,6 +19,7 @@ from clinicai.events.emit import emit_event, nguoi
 from clinicai.permissions.can import doi_quyen
 from clinicai.services.hoan_tac_service import doc_ly_do
 from clinicai.services.lenh_kham_core import ma_uuid
+from clinicai.services.tai_chinh.ghi.hoan_vi_mot_phan import doc_so_tien_hoan
 from clinicai.services.tai_chinh.gia_tri import gia_tri_cac_luot
 from clinicai.services.tai_chinh.nghia_vu import so_du_cac_luot, so_du_nguon
 
@@ -43,9 +44,11 @@ def _can_ly_do(ly_do: object) -> str:
     return s
 
 
+#: Khoá lượt như lúc thu / huỷ phiếu: hai việc không chen nhau trên cùng khoản nợ.
 _LUOT_SQL = """
 SELECT clinic_patient_id::text AS khach FROM public.visit
  WHERE clinic_id = $1::uuid AND visit_id = $2::uuid
+   FOR UPDATE
 """
 
 _GHI_XOA_SQL = """
@@ -186,8 +189,10 @@ async def hoan_vi(
     visit_id: object,
     ly_do: object,
     method: str | None = None,
+    so_tien: object = None,
 ) -> dict[str, Any]:
-    """Hoàn tiền ví của MỘT lượt cho khách (M14). Không có đường riêng: chính là
+    """Hoàn tiền ví của MỘT lượt cho khách (M14); ``so_tien`` bỏ trống = hoàn hết
+    phần của lượt. Không có đường riêng: chính là
     phiếu hoàn tiền thừa của lượt (``hoan_tien_thua``) — két, dòng tiền, quầy, sổ
     nghĩa vụ đi đúng đường cũ; ví âm thì ``phat_hoan`` chặn (409). ``method`` bỏ
     trống = theo hình thức lần thu gốc."""
@@ -196,10 +201,12 @@ async def hoan_vi(
 
     vid = ma_uuid(visit_id, "Mã lượt không hợp lệ.")
     s = _can_ly_do(ly_do)
+    # Số khách lấy lại (None = hết phần của lượt).
+    n = doc_so_tien_hoan(so_tien)
     async with pool.acquire() as conn:
         await doi_quyen(conn, identity, QUYEN_XU_LY)
     kq = await HoanTienService(pool).hoan_tien_thua(
-        identity=identity, visit_id=vid, reason=s, method=method
+        identity=identity, visit_id=vid, reason=s, method=method, so_tien=n
     )
     if kq.get("already"):
         raise ConflictError(

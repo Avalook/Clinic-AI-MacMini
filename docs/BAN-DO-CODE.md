@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 12:10. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-22 12:24. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -264,7 +264,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - thành phần: NoVaVi.tsx, SoKhach.tsx
 - gọi API Next: `/api/tai-chinh/no-va-vi`, `/api/tai-chinh/xoa-no`, `/api/tai-chinh/hoan-vi`, `/api/tai-chinh/xoa-no/[id]/khoi-phuc`, `/api/tai-chinh/so-ngay-nhac-no`, `/api/tai-chinh/so-khach/[id]`
 - service: no_va_vi · xu_ly_no · so_khach
-- test: test_thu_mot_phan_db.py, test_xu_ly_no_db.py, test_tra_bang_vi_db.py, test_cong_no_check_out_db.py, test_so_khach_db.py
+- test: test_xu_ly_no_db.py, test_mo_phong_ba_so_db.py, test_tra_bang_vi_db.py, test_cong_no_check_out_db.py, test_so_khach_db.py (+1)
 
 ### `/ops` — Vận hành hệ thống
 - page: `src/dashboard/app/(dashboard)/ops/page.tsx` · quyền: lego `van_hanh` (Vận hành hệ thống · mặc định: Quản lý)
@@ -1654,17 +1654,17 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 
 #### `/api/tai-chinh/so-ngay-nhac-no` · `src/dashboard/app/api/tai-chinh/so-ngay-nhac-no/route.ts`
 - PUT `/api/v1/tai-chinh/so-ngay-nhac-no` → `src/clinicai/api/v1/routers/no_va_vi.py:dat_so_ngay_nhac_no` → dat_so_ngay_nhac
-- test: src/tests/services/test_thu_mot_phan_db.py, src/tests/services/test_xu_ly_no_db.py
+- test: src/tests/services/test_mo_phong_ba_so_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/xoa-no` · `src/dashboard/app/api/tai-chinh/xoa-no/route.ts`
 - POST `/api/v1/tai-chinh/xoa-no` → `src/clinicai/api/v1/routers/no_va_vi.py:xoa_no_cua_luot` → xoa_no
-- test: src/tests/services/test_thu_mot_phan_db.py, src/tests/services/test_xu_ly_no_db.py
+- test: src/tests/services/test_mo_phong_ba_so_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/xoa-no/[id]/khoi-phuc` · `src/dashboard/app/api/tai-chinh/xoa-no/[id]/khoi-phuc/route.ts`
 - POST `/api/v1/tai-chinh/xoa-no/{xoa_no_id}/khoi-phuc` → `src/clinicai/api/v1/routers/no_va_vi.py:khoi_phuc_no_da_xoa` → khoi_phuc_no
-- test: src/tests/services/test_thu_mot_phan_db.py, src/tests/services/test_xu_ly_no_db.py
+- test: src/tests/services/test_mo_phong_ba_so_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-khoan-nhan` · `src/dashboard/app/api/tai-khoan-nhan/route.ts`

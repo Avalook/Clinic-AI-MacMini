@@ -1393,6 +1393,7 @@ class PaymentService:
                     raise ConflictError(
                         "Lần thu này không còn chờ xác minh — không huỷ lần chờ được."
                     )
+                await chan_da_tra_not(conn, identity.clinic_id, payment_cycle_id, kind)
                 await conn.execute(
                     """
                     UPDATE payment_cycle

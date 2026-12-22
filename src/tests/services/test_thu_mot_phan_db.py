@@ -16,7 +16,7 @@ import pytest
 from clinicai.api.exceptions import ConflictError, ValidationError
 from clinicai.services.bill_service import hoa_don_con_no_lo
 from clinicai.services.payment_service import PaymentService
-from clinicai.services.tai_chinh.ghi.xu_ly_no import hoan_vi
+from clinicai.services.tai_chinh.ghi.xu_ly_no import hoan_vi, khoi_phuc_no, xoa_no
 from clinicai.services.tai_chinh.vi import vi_kha_dung
 from clinicai.services.tien_thua_service import tien_thua_khi_ve
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
@@ -205,6 +205,48 @@ async def test_chuyen_khoan_tra_thieu_roi_xac_minh(pool: asyncpg.Pool) -> None: 
         )
         == 2000 * K
     )
+
+
+async def test_da_xoa_phan_thieu_thi_khoi_phuc_truoc_khi_huy_phieu(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """Trả 1.500k / 2.000k, quản lý xoá 500k còn thiếu, thu ngân huỷ phiếu rồi thu lại:
+    500k bị trừ hai lần, doanh thu hụt (bài bấm ngẫu nhiên hạt 80). Phải khôi phục nợ
+    trước; khôi phục rồi thì huỷ được và quầy đòi lại đủ 2.000k."""
+    ca, ma = await _ca(pool, a=2000)
+    v, o, _so = await _luot(pool, ca, ma, "nghia_vu")
+    ql = await _quan_ly(pool, ca)
+    l1 = await _tra(pool, ca, v, 1500)
+    await _lam_xong(pool, ca, o["a"])
+    x = await xoa_no(pool, ql, visit_id=v, ly_do="Gọi ba lần không nghe")
+    assert x["so_tien"] == 500 * K
+    with pytest.raises(ConflictError, match="khôi phục nợ"):
+        await _huy(pool, ca, v, l1)
+    await khoi_phuc_no(
+        pool, ql, xoa_no_id=x["xoa_no_id"], ly_do="Khách gọi lại nhận nợ"
+    )
+    await _huy(pool, ca, v, l1)
+    assert await _con_no(pool, v) == 2000 * K
+
+
+async def test_huy_lan_cho_ck_khi_phan_thieu_da_xoa_no(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """CK 1.500k còn chờ, quản lý xoá 500k thiếu; huỷ lần chờ cũng phải khôi phục
+    trước. Trong lúc chờ thì không thu nốt được (một lần chờ một lúc)."""
+    ca, ma = await _ca(pool, a=2000)
+    v, o, _so = await _luot(pool, ca, ma, "nghia_vu")
+    l1 = await _tra(pool, ca, v, 1500, "TRANSFER")
+    with pytest.raises(ConflictError, match="chờ xác minh"):
+        await _tra(pool, ca, v)
+    await _lam_xong(pool, ca, o["a"])
+    await xoa_no(pool, await _quan_ly(pool, ca), visit_id=v, ly_do="Khách bỏ về")
+    with pytest.raises(ConflictError, match="khôi phục nợ"):
+        await PaymentService(pool).huy_cho_xac_minh(
+            payment_cycle_id=l1,
+            visit_id=v,
+            kind="dich_vu",
+            reason="Tiền chưa về, huỷ lần chờ",
+            identity=ca.thu_ngan,
+        )
 
 
 async def test_giam_gia_cung_tra_thieu(pool: asyncpg.Pool) -> None:  # noqa: F811

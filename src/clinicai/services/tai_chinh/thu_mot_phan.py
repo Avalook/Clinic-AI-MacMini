@@ -226,6 +226,27 @@ async def chan_da_tra_not(
         raise ConflictError(
             "Khách đã trả nốt phần thiếu ở lần thu sau — hoàn tác lần thu sau trước."
         )
+    # Quản lý đã xoá phần thiếu của phiếu này: huỷ phiếu thì khoản nợ lớn lên mà lần
+    # xoá vẫn trừ số cũ — thu lại sẽ trừ hai lần. Khoá lượt giữ thứ tự với xoá nợ.
+    if await conn.fetchval(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM public.payment_bill_line bl
+              JOIN public.xoa_no x
+                ON x.clinic_id = bl.clinic_id AND x.visit_id = bl.visit_id
+               AND x.khoi_phuc_luc IS NULL
+             CROSS JOIN LATERAL jsonb_to_recordset(x.dong)
+                   AS d(nguon_loai text, nguon_id text)
+             WHERE bl.clinic_id = $1::uuid AND bl.payment_cycle_id = $2::uuid
+               AND bl.source_type = d.nguon_loai AND bl.source_id = d.nguon_id)
+        """,
+        clinic_id,
+        payment_cycle_id,
+    ):
+        raise ConflictError(
+            "Quản lý đã xoá phần nợ còn thiếu của phiếu này — khôi phục nợ ở màn Nợ và"
+            " ví trước, rồi mới huỷ phiếu."
+        )
 
 
 __all__ = [

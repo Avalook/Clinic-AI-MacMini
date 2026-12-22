@@ -156,6 +156,8 @@ async def dong_tien_thua(
                 "ten": d["name_snapshot"],
                 "con_sl": Decimal(str(d["quantity"])) - Decimal(str(d["da_hoan_sl"])),
                 "so_tien": int(d["line_total"]) - int(d["da_hoan"]),
+                # Số lượng ứng với một đồng — để hoàn một phần dòng.
+                "sl_moi_dong": Decimal(str(d["quantity"])) / int(d["line_total"]),
                 "loai": (
                     "BO_DICH_VU_KHAM"
                     if d["source_type"] == "exam"

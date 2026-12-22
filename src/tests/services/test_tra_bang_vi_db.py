@@ -120,7 +120,7 @@ async def test_vi_khong_du_thi_409_va_khong_ghi_gi(pool: asyncpg.Pool) -> None: 
 
 async def test_khong_hoan_duoc_tien_da_dung_tra_luot_khac(pool: asyncpg.Pool) -> None:  # noqa: F811
     """Ví 1.080k sinh ở lượt 1; 600k đã trả lượt 2. Hoàn trọn 1.080k của lượt 1 thì
-    ví âm → 409; màn quản lý thấy lý do, không có nút."""
+    ví âm → 409; quản lý chỉ hoàn được 480k còn lại."""
     ca, ma, v1, so = await _vi_1080(pool, sb=600)
     v2, _ = await _luot_moi(pool, ca, so.pid, ma["sb"])
     await _tra_vi(pool, ca, v2)
@@ -140,8 +140,14 @@ async def test_khong_hoan_duoc_tien_da_dung_tra_luot_khac(pool: asyncpg.Pool) ->
     assert [(d["visit_id"], d["so_tien"], d["vi_khach"]) for d in dong] == [
         (v1, 1080 * K, 480 * K)
     ]
-    assert dong[0]["co_the_hoan"] is False
+    assert (dong[0]["co_the_hoan"], dong[0]["hoan_toi_da"]) == (True, 480 * K)
     assert "ví còn 480.000đ" in str(dong[0]["ly_do_khong"])
+    # Khách xin nốt phần còn lại: hoàn đúng 480k, quá một đồng thì chặn.
+    kw = {"visit_id": v1, "ly_do": "Khách xin nốt", "method": "CASH"}
+    with pytest.raises(ConflictError, match="ví của khách sẽ âm"):
+        await hoan_vi(pool, ql, so_tien=480 * K + 1, **kw)
+    assert (await hoan_vi(pool, ql, so_tien=480 * K, **kw))["so_tien"] == 480 * K
+    assert await _vi(pool, so.pid) == 0
 
 
 async def test_huy_phieu_tra_bang_vi_tra_lai_vi(pool: asyncpg.Pool) -> None:  # noqa: F811
