@@ -1,10 +1,9 @@
-"""Cách dùng có cấu trúc — phần đọc/ghi DB (luật thuần ở `cach_dung.py`).
+"""Cách dùng + liều × số ngày — phần đọc/ghi DB (luật thuần ở `cach_dung.py`).
 
-- `tinh_don`: màn kê đơn gửi các dòng đang mở (chưa cần lưu) → số ngày, ngày hết, gợi
-  ý số lượng, câu in, hoặc lý do không tính. Kinh lần cuối + chu kỳ đọc từ phiếu khám
-  của lượt (`pk_*`, `sk_*`, `hmvs_w_*`) — bác sĩ nhập tay thì dùng số bác sĩ nhập.
-- `chuan_hoa_dong` + `ct_json`: đường LƯU đơn — câu cách dùng của dòng có cấu trúc do
-  MÁY sinh (không tin chữ màn gửi), bản chụp cấu trúc ghi vào `prescription`.
+- `chuan_hoa_don` / `chuan_hoa_dong`: đường LƯU đơn ở bàn khám. Liều 1 ngày × số ngày
+  → số lượng do MÁY tính (Tuyền 03/12, `docs/KE-HOACH-DON-THUOC-LIEU-NGAY.md` việc 2),
+  ghi vào `quantity` như cũ (quầy, bản in, báo cáo đọc cột này). Dòng có cấu trúc
+  cách dùng → câu do máy sinh, bản chụp ghi vào `prescription.cach_dung_ct`.
 - `doc_mac_dinh` / `luu_mac_dinh`: mặc định ở danh mục + "1 [đơn vị kho] có bao nhiêu
   [viên]" (Kho thuốc › Danh mục › Sửa).
 """
@@ -13,7 +12,8 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date
+from dataclasses import dataclass
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
@@ -21,38 +21,24 @@ import asyncpg
 
 from clinicai.api.exceptions import ValidationError
 from clinicai.api.identity import StaffIdentity
-from clinicai.core.clock import hom_nay_vn
-from clinicai.services.don_vi_thuoc import BangDonVi, chuan, doc_bang
+from clinicai.services.don_vi_thuoc import BangDonVi, chuan, doc_bang, so_dep
 from clinicai.services.thuoc.cach_dung import (
+    LIEU_NGAY_TOI_DA,
     LY_DO_NGOAI_DANH_MUC,
+    SO_NGAY_TOI_DA,
     CachDung,
     cau_cach_dung,
+    chu_o_so,
     chua_chon_khoang,
-    doc_chu_ky,
     doc_ct,
-    doc_ngay_kinh,
+    doc_lieu_ngay,
+    doc_so_ngay_dung,
     lieu_ngay,
     moc_chu_ky,
-    tinh_dong,
+    so_luong_theo_lieu,
 )
-from clinicai.services.thuoc.tach_cau import de_xuat_cach_dung
 
-#: Cặp ô (kinh lần cuối, chu kỳ) của các phiếu có hỏi kinh nguyệt.
-O_KINH = (
-    ("pk_lmp", "pk_cycle"),
-    ("sk_lmp", "sk_cycle"),
-    ("hmvs_w_lmp", "hmvs_w_cycle"),
-)
 NOI = " — "
-#: Chu kỳ kinh trung bình (Cleveland Clinic: 28 ngày, bình thường 21–35) — dùng khi
-#: có ngày bắt đầu kỳ kinh mà để trống chu kỳ.
-CHU_KY_MAC_DINH = 28
-
-
-def _gia_tri_o_phieu(o: Any) -> Any:
-    """Ô phiếu lưu dạng {gia_tri, nguon}; bản cũ có thể là giá trị trần."""
-    return o.get("gia_tri") if isinstance(o, dict) else o
-
 
 #: Tên đơn vị mẹ ghi kèm số con: "hộp 60 viên" = hộp (mẹ) chứa 60 viên (con).
 _ME_CO_SO_CON = re.compile(r"^\S+\s+(\d+(?:[.,]\d+)?)\s+(\S+)$")
@@ -79,167 +65,64 @@ def lieu_moi_don_vi_kho(ct: CachDung, goc: str, so_lieu: Any) -> Fraction | None
     return so_con_trong_ten(goc, ct.don_vi_lieu)
 
 
-def _ghi_de_moc_chu_ky(ct: CachDung, tu: Any, den: Any) -> CachDung:
-    """Bác sĩ sửa tay "uống từ ngày thứ … đến ngày thứ … của chu kỳ" (Tuyền 26/11: không
-    fix cứng theo câu danh mục). Câu không đọc ra chu kỳ vẫn tính được ngày theo mốc."""
-    if not tu or not den or int(tu) > int(den):
-        return ct
-    goc = ct if ct.kieu == "chu_ky" else CachDung(kieu="chu_ky")
-    return goc.model_copy(update={"tu_ngay": int(tu), "den_ngay": int(den)})
+@dataclass(frozen=True)
+class DonViLieu:
+    """Liều bác sĩ khai theo `lieu`; số lượng ghi theo `ban`; 1 `ban` = N `lieu`."""
+
+    lieu: str
+    ban: str
+    lieu_moi_ban: Fraction
 
 
-def he_so_dong(bang: BangDonVi, don_vi: str | None) -> Fraction | None:
-    """Đổi đơn vị dòng về gốc, dùng mặc định kê khi dòng để trống."""
-    dv = bang.don_vi_dong(don_vi)
-    if not dv:
-        return Fraction(1)
-    h = bang.he_so(dv)
-    return Fraction(h) if h is not None else None
+def don_vi_lieu(bang: BangDonVi, don_vi_con: Any, so_con: Any) -> DonViLieu:
+    """Đơn vị liều của một thuốc. Thuần.
+
+    Số lượng ghi theo đơn vị NHỎ NHẤT quầy bán được (gốc + đơn vị đang bán có giá —
+    `BangDonVi.lua_chon`), nên quầy bán đúng số ấy. Danh mục khai đơn vị con ("1 hộp =
+    15 viên") mà quầy chưa bán lẻ đơn vị con → liều theo viên, số lượng làm tròn LÊN số
+    hộp (không ghi "20 viên" cho thuốc quầy không bán được viên)."""
+    chon = bang.lua_chon()
+    nho = min(chon, key=lambda x: Decimal(x["he_so"])) if chon else None
+    ban = str(nho["don_vi"]) if nho else bang.goc
+    con = " ".join(str(don_vi_con or "").split())
+    so = Decimal(str(so_con)) if so_con is not None else Decimal(0)
+    if nho and con and so > 0 and bang.he_so(con) is None:
+        return DonViLieu(con, ban, Fraction(so) * Fraction(str(nho["he_so"])))
+    return DonViLieu(ban, ban, Fraction(1))
 
 
-async def _kinh_cua_luot(
-    conn: asyncpg.Connection, clinic_id: str, visit_id: str
-) -> dict[str, str | None]:
-    """Chữ hai ô kinh lần cuối + chu kỳ ở phiếu sửa gần nhất có ghi (chưa đọc ngày)."""
-    rows = await conn.fetch(
-        "SELECT du_lieu FROM public.phieu_kham_luot"
-        " WHERE clinic_id = $1::uuid AND visit_id = $2::uuid ORDER BY sua_luc DESC",
-        clinic_id,
-        visit_id,
-    )
-    for r in rows:
-        dl = r["du_lieu"]
-        dl = json.loads(dl) if isinstance(dl, str) else (dl or {})
-        for o_lmp, o_ck in O_KINH:
-            lmp = _gia_tri_o_phieu(dl.get(o_lmp))
-            if lmp not in (None, ""):
-                ck = _gia_tri_o_phieu(dl.get(o_ck))
-                return {
-                    "kinh_lan_cuoi": str(lmp),
-                    "chu_ky": None if ck is None else str(ck),
-                }
-    return {"kinh_lan_cuoi": None, "chu_ky": None}
-
-
-async def _ngay_ke(
-    conn: asyncpg.Connection, clinic_id: str, visit_id: str | None
-) -> date:
-    """Ngày kê = ngày của lượt (giờ VN); không có lượt thì hôm nay."""
-    if visit_id:
-        d = await conn.fetchval(
-            "SELECT (coalesce(checked_in_at, created_at)"
-            "        AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
-            "  FROM public.visit WHERE clinic_id = $1::uuid AND visit_id = $2::uuid",
+async def doc_don_vi_lieu(
+    conn: asyncpg.Connection, clinic_id: str, thuoc_ids: list[str]
+) -> dict[str, DonViLieu]:
+    """`don_vi_lieu` của nhiều thuốc — ba câu SQL cho cả danh sách."""
+    bang = await doc_bang(conn, clinic_id, thuoc_ids)
+    if not bang:
+        return {}
+    con = {
+        r["id"]: r
+        for r in await conn.fetch(
+            "SELECT id::text, don_vi_con, so_lieu_moi_don_vi_goc AS so_con"
+            " FROM public.drug_catalog"
+            " WHERE clinic_id = $1::uuid AND id = ANY($2::uuid[])",
             clinic_id,
-            visit_id,
+            sorted(bang),
         )
-        if d is not None:
-            return d  # type: ignore[no-any-return]
-    return hom_nay_vn()
-
-
-async def tinh_don(
-    pool: asyncpg.Pool,
-    *,
-    identity: StaffIdentity,
-    visit_id: str | None,
-    dong: list[dict[str, Any]],
-    kinh_lan_cuoi: str | None,
-    chu_ky: str | None,
-    da_gac_quyen: bool = False,
-    ngay_mua: date | None = None,
-) -> dict[str, Any]:
-    """`da_gac_quyen`: người gọi đã gác quyền riêng (quầy thu thuốc xem ngày hết thuốc
-    — `het_thuoc`), không đòi quyền đọc phiếu khám. `ngay_mua`: ngày khách mua — ngày
-    hết thuốc tính từ đây (Tuyền 26/11); không có thì tính từ ngày kê."""
-    from clinicai.services.phieu_kham_service import kiem_quyen_core
-
-    cid = identity.clinic_id
-    async with pool.acquire() as conn:
-        # Đọc phiếu của lượt (kinh lần cuối) = quyền xem phiếu khám.
-        if not da_gac_quyen:
-            await kiem_quyen_core(conn, identity, "doc_phieu")
-        ngay_ke = ngay_mua or await _ngay_ke(conn, cid, visit_id)
-        tu_phieu = (
-            await _kinh_cua_luot(conn, cid, visit_id)
-            if visit_id
-            else {"kinh_lan_cuoi": None, "chu_ky": None}
-        )
-        ids = [str(d["drug_catalog_id"]) for d in dong if d.get("drug_catalog_id")]
-        bang = await doc_bang(conn, cid, ids)
-        danh_muc = {
-            r["id"]: r
-            for r in await conn.fetch(
-                "SELECT id::text, so_lieu_moi_don_vi_goc, cach_dung_ct"
-                " FROM public.drug_catalog"
-                " WHERE clinic_id = $1::uuid AND id = ANY($2::uuid[])",
-                cid,
-                sorted(set(ids)),
-            )
-        }
-    go_tay = bool((kinh_lan_cuoi or "").strip() or (chu_ky or "").strip())
-    kinh_chu = (
-        {"kinh_lan_cuoi": kinh_lan_cuoi, "chu_ky": chu_ky} if go_tay else tu_phieu
-    )
-    lmp = doc_ngay_kinh(kinh_chu["kinh_lan_cuoi"], ngay_ke)
-    ck = doc_chu_ky(kinh_chu["chu_ky"]) or (CHU_KY_MAC_DINH if lmp else None)
-    kinh = (lmp, ck) if lmp is not None and ck is not None else None
-
-    ra = []
-    for d in dong:
-        ma = str(d.get("drug_catalog_id") or "")
-        chu = str(d.get("chu") or "")
-        # Bác sĩ không khai cấu trúc (Tuyền 26/11): đọc chữ cách dùng của dòng (mặc định
-        # = chữ danh mục); đọc không ra thì lấy cấu trúc kho khai ở Danh mục.
-        ct: CachDung = de_xuat_cach_dung(chu)
-        if ct.kieu == "chu" and ma in danh_muc:
-            ct = doc_ct(danh_muc[ma]["cach_dung_ct"]) or ct
-        ct = _ghi_de_moc_chu_ky(ct, d.get("tu_ngay"), d.get("den_ngay"))
-        cau = chu
-        if not ma or ma not in bang:
-            kq = tinh_dong(
-                None,
-                so_luong=None,
-                he_so=None,
-                lieu_moi_kho=None,
-                don_vi_kho="",
-                ngay_ke=ngay_ke,
-            )
-            ra.append({**kq, "cau": cau, "ly_do": LY_DO_NGOAI_DANH_MUC})
-            continue
-        b = bang[ma]
-        kq = tinh_dong(
-            ct,
-            so_luong=d.get("so_luong"),
-            he_so=he_so_dong(b, d.get("don_vi")),
-            lieu_moi_kho=lieu_moi_don_vi_kho(
-                ct, b.goc, danh_muc[ma]["so_lieu_moi_don_vi_goc"]
-            )
-            if ct and ma in danh_muc
-            else None,
-            don_vi_kho=b.goc,
-            ngay_ke=ngay_ke,
-            kinh=kinh,
-        )
-        ra.append({**kq, "cau": cau})
+    }
     return {
-        "ngay_ke": ngay_ke,
-        "kinh": {
-            **kinh_chu,
-            "nguon": "go_tay"
-            if go_tay
-            else ("phieu" if tu_phieu["kinh_lan_cuoi"] else None),
-            "doc_duoc": kinh is not None,
-        },
-        "dong": ra,
+        ma: don_vi_lieu(
+            b,
+            con[ma]["don_vi_con"] if ma in con else None,
+            con[ma]["so_con"] if ma in con else None,
+        )
+        for ma, b in bang.items()
     }
 
 
-def chuan_hoa_dong(d: dict[str, Any]) -> dict[str, Any]:
-    """Đường LƯU: dòng có cấu trúc (không phải "chỉ chữ") → chữ cách dùng do máy sinh.
+def _cau_may_sinh(d: dict[str, Any]) -> dict[str, Any]:
+    """Dòng có cấu trúc (không phải "chỉ chữ") → chữ cách dùng do máy sinh.
 
     `dosage` = "<đường dùng> — <câu>" như cũ (bản in, quầy, đơn quốc gia đọc chữ này).
-    Dòng không gửi cấu trúc (màn cũ, quầy) đi nguyên như trước."""
+    Dòng không gửi cấu trúc (màn bàn khám, quầy) đi nguyên như trước."""
     ct = d.get("cach_dung_ct")
     if isinstance(ct, dict):
         ct = CachDung.model_validate(ct)
@@ -251,7 +134,7 @@ def chuan_hoa_dong(d: dict[str, Any]) -> dict[str, Any]:
     if not d.get("drug_catalog_id"):
         raise ValidationError(LY_DO_NGOAI_DANH_MUC)
     # Chưa điền đủ: vẫn lưu (màn tự lưu khi gõ — chặn thì mất cả đơn nháp), giữ chữ
-    # bác sĩ đã gõ, không sinh câu thiếu đè lên. Màn tự hiện lý do "chưa tính được".
+    # bác sĩ đã gõ, không sinh câu thiếu đè lên.
     if (
         chua_chon_khoang(ct)
         or lieu_ngay(ct) is None
@@ -262,6 +145,61 @@ def chuan_hoa_dong(d: dict[str, Any]) -> dict[str, Any]:
     duong = str(d.get("duong_dung") or "").strip()
     out["dosage"] = NOI.join(x for x in (duong, cau_cach_dung(ct)) if x)
     return out
+
+
+def chuan_hoa_dong(d: dict[str, Any], dvl: DonViLieu | None = None) -> dict[str, Any]:
+    """Đường LƯU một dòng: câu máy sinh + liều × số ngày → số lượng.
+
+    Để trống liều hoặc số ngày (thuốc bôi / gel / xịt) → số lượng bác sĩ gõ đi nguyên
+    như trước. Ô có chữ mà không đọc ra số hợp lệ → 422 câu tiếng Việt (không lưu
+    im một con số khác chữ bác sĩ thấy trên màn). `dvl` None = không tính (thuốc
+    ngoài danh mục)."""
+    out = _cau_may_sinh(d)
+    ten = str(d.get("drug_name") or "thuốc").strip()
+    lieu_chu, ngay_chu = chu_o_so(d.get("lieu_ngay")), chu_o_so(d.get("so_ngay"))
+    lieu, so_ngay = doc_lieu_ngay(lieu_chu), doc_so_ngay_dung(ngay_chu)
+    if lieu_chu and lieu is None:
+        raise ValidationError(
+            f"“{ten}”: Liều dùng là số thuốc uống 1 ngày — nhập số lớn hơn 0, tối đa "
+            f"{so_dep(LIEU_NGAY_TOI_DA)}, nhiều nhất 3 số lẻ (vd 2 hoặc 0,5)."
+        )
+    if ngay_chu and so_ngay is None:
+        raise ValidationError(
+            f"“{ten}”: Số ngày phải là số nguyên từ 1 đến {SO_NGAY_TOI_DA}."
+        )
+    out["lieu_ngay"], out["so_ngay"] = lieu, so_ngay
+    if lieu is not None and so_ngay is not None and dvl is not None:
+        n = so_luong_theo_lieu(lieu, so_ngay, dvl.lieu_moi_ban)
+        out["quantity"] = f"{n} {dvl.ban}".strip()
+    return out
+
+
+async def chuan_hoa_don(
+    conn: asyncpg.Connection, clinic_id: str, dong: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Một dòng gọi từ `phieu_kham_service.luu_don_thuoc`: đọc đơn vị liều của các
+    thuốc có khai liều rồi chuẩn hoá từng dòng."""
+    ids = [
+        str(d["drug_catalog_id"])
+        for d in dong
+        if d.get("drug_catalog_id") and chu_o_so(d.get("lieu_ngay"))
+    ]
+    dvl = await doc_don_vi_lieu(conn, clinic_id, ids) if ids else {}
+    return [chuan_hoa_dong(d, dvl.get(str(d.get("drug_catalog_id")))) for d in dong]
+
+
+def lieu_cot(item: dict[str, Any]) -> tuple[Decimal | None, int | None]:
+    """Hai cột `prescription.lieu_ngay`, `so_ngay` của một dòng (chuẩn hoá / đọc DB)."""
+    return item.get("lieu_ngay"), item.get("so_ngay")
+
+
+def lieu_ra(r: Any) -> dict[str, Any]:
+    """Liều + số ngày đã lưu → chữ cho màn ("2", "0.5"), số ngày nguyên."""
+    lieu = r["lieu_ngay"]
+    return {
+        "lieu_ngay": so_dep(Decimal(lieu)) if lieu is not None else None,
+        "so_ngay": r["so_ngay"],
+    }
 
 
 def ct_ra(v: Any) -> dict[str, Any] | None:
@@ -374,12 +312,16 @@ async def luu_mac_dinh(
 
 
 __all__ = [
+    "DonViLieu",
+    "chuan_hoa_don",
     "chuan_hoa_dong",
     "ct_json",
+    "doc_don_vi_lieu",
     "doc_mac_dinh",
+    "don_vi_lieu",
     "gan_mac_dinh_ke_don",
-    "he_so_dong",
+    "lieu_cot",
     "lieu_moi_don_vi_kho",
+    "lieu_ra",
     "luu_mac_dinh",
-    "tinh_don",
 ]

@@ -6,6 +6,7 @@
 //   POST { thao_tac: "chon",     du_lieu: { prescription_id, mua } }
 //   POST { thao_tac: "so-luong", du_lieu: { prescription_id, so_luong } }
 //   POST { thao_tac: "don-vi",   du_lieu: { prescription_id, don_vi } }
+//   POST { thao_tac: "lieu-ngay", du_lieu: { prescription_id, lieu_ngay, so_ngay } }
 //   POST { thao_tac: "them", id: visit, du_lieu: { dong: [...] } }
 //
 // Quyền (Thu tiền thuốc) và mọi luật nằm ở FastAPI; proxy giữ nguyên mã lỗi.
@@ -53,6 +54,9 @@ export async function POST(request: Request) {
   }
   if (than.thao_tac === "don-vi") {
     return proxyJsonToBackend("POST", "/api/v1/quay-thuoc/don-vi", duLieu);
+  }
+  if (than.thao_tac === "lieu-ngay") {
+    return proxyJsonToBackend("POST", "/api/v1/quay-thuoc/lieu-ngay", duLieu);
   }
   // Gỡ dòng thuốc lệch (T3, 26/11) — quyền và luật ở FastAPI.
   if (

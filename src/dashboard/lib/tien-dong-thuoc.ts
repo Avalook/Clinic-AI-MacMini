@@ -4,9 +4,11 @@
 
 import { gopSoLuongQuayDien, type DongThuoc } from "./phieu-kham.ts";
 
-/** Dòng vừa sửa số lượng / ĐVT: bỏ thành tiền cũ tới khi máy chủ trả số mới. */
+/** Dòng vừa sửa số lượng / ĐVT / liều / số ngày: bỏ thành tiền cũ tới khi máy chủ trả
+ *  số mới (liều × số ngày đổi thì số lượng máy chủ tính cũng đổi). */
 export function boTienCu(d: DongThuoc, ma: keyof DongThuoc): DongThuoc {
-  return ma === "so_luong" || ma === "don_vi" ? { ...d, thanh_tien: null } : d;
+  const doiSo = ["so_luong", "don_vi", "lieu_ngay", "so_ngay"].includes(ma);
+  return doiSo ? { ...d, thanh_tien: null } : d;
 }
 
 /** Đơn vừa nạp lại (sự kiện `prescription`): gộp số quầy điền (`gopSoLuongQuayDien`),
