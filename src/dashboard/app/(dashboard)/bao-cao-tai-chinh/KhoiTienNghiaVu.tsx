@@ -6,6 +6,7 @@ import Link from "next/link";
 import Chip from "@/components/ui/Chip";
 import { tien } from "@/lib/hinh-thuc-thu";
 import BangSo, { type DongSo } from "./BangSo";
+import BangThuNgan from "./BangThuNgan";
 import type { BaoCao, Mo, OTien, SoDu } from "./kieu";
 
 const O_TIEN: readonly [keyof OTien, string][] = [
@@ -33,6 +34,11 @@ export function KhoiTien({ bc, onMo }: { bc: BaoCao; onMo: (m: Mo) => void }) {
         ...bc.theo_hinh_thuc.map(h => dong(h.ma, h.ten, h, { hinhThuc: h.ma })),
         dong("tong", "Tổng dòng tiền", bc.dong_tien, {}, true),
       ]} />
+      <p className="text-body text-ink">
+        Nợ thu được: <strong className="tabular-nums">{tien(bc.no_thu_duoc)}</strong>
+        <span className="block text-meta text-ink-muted">Khách trả nợ của lần khám trước. Đã nằm trong tiền vào ở trên, không cộng thêm.</span>
+      </p>
+      <BangThuNgan ds={bc.theo_thu_ngan} onMo={onMo} />
       {bc.theo_tai_khoan.length > 0 ? (
         <div className="space-y-2">
           <h3 className="text-body font-semibold text-ink">Chuyển khoản theo tài khoản nhận</h3>

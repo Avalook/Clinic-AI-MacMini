@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from clinicai.api.identity import StaffIdentity, get_current_identity
 from clinicai.api.v1.routers.tai_chinh_tong_hop import NhomDoanhThu, OTienKy, TongHopKy
 from clinicai.core.database import get_db_pool
-from clinicai.services.tai_chinh.doc import truy_nguon
+from clinicai.services.tai_chinh.doc import truy_nguon, truy_nguon_tien
 
 router = APIRouter(prefix="/tai-chinh/bao-cao")
 
@@ -36,7 +36,61 @@ class TienTaiKhoan(OTienKy):
     ten: str
 
 
+class ODoanhThu(BaseModel):
+    """gia_goc − giam_gia − tra_lai = thuan."""
+
+    gia_goc: int
+    giam_gia: int
+    tra_lai: int
+    thuan: int
+
+
+class GiaGocKy(BaseModel):
+    theo_nhom: dict[str, ODoanhThu]
+    tong: ODoanhThu
+
+
+class SoTienSoLuong(BaseModel):
+    so_tien: int
+    so_luong: int
+
+
+class OThuNgan(BaseModel):
+    thu: SoTienSoLuong
+    ra: SoTienSoLuong
+    thuc_thu: SoTienSoLuong
+
+
+class CotThuNgan(BaseModel):
+    """``hinh_thuc`` rỗng = cột Tổng."""
+
+    hinh_thuc: str | None
+    tai_khoan: str | None
+    ten: str
+
+
+class DongThuNgan(BaseModel):
+    nguoi_id: str | None
+    ten: str
+    vi_tri: list[str]
+    o: list[OThuNgan]
+
+
+class BangThuNgan(BaseModel):
+    """``o`` và ``tong`` cùng thứ tự với ``cot``. ``don_vi``: đếm khách hay đơn."""
+
+    loai: str
+    ten: str
+    don_vi: str
+    cot: list[CotThuNgan]
+    dong: list[DongThuNgan]
+    tong: list[OThuNgan]
+
+
 class BaoCaoTaiChinh(TongHopKy):
+    gia_goc: GiaGocKy
+    theo_thu_ngan: list[BangThuNgan]
+    no_thu_duoc: int
     theo_dich_vu: list[DichVuKy]
     khop_dich_vu: bool
     theo_hinh_thuc: list[TienHinhThuc]
@@ -82,6 +136,7 @@ class DongDoanhThu(Khach):
     luc: datetime
     loai: str
     nhan: str
+    dich_vu: str
     so_tien: int
     su_kien: str | None
     visit_id: str
@@ -165,6 +220,22 @@ async def xem_dong_cua_dich_vu(
     return DongCuaDichVu.model_validate(kq)
 
 
+@router.get("/doanh-thu", response_model=DongCuaDichVu)
+async def xem_dong_cua_o_doanh_thu(
+    o: str = Query("", max_length=40),
+    nhom: str = Query("", max_length=40),
+    tu: NgayHoi = None,
+    den: NgayHoi = None,
+    identity: StaffIdentity = Depends(get_current_identity),
+    pool: asyncpg.Pool = Depends(get_db_pool),
+) -> DongCuaDichVu:
+    """``o``: gia_goc | giam_gia | tra_lai | thuan; ``nhom`` rỗng = mọi nhóm."""
+    kq = await truy_nguon.dong_cua_o_doanh_thu(
+        pool, identity, tu=tu, den=den, o=o, nhom=nhom
+    )
+    return DongCuaDichVu.model_validate(kq)
+
+
 @router.get("/nghia-vu", response_model=DanhSachNghiaVu)
 async def xem_khach_nghia_vu(
     o: str = Query("", max_length=40),
@@ -183,13 +254,23 @@ async def xem_dong_cua_o_tien(
     o: str = Query("", max_length=40),
     hinh_thuc: str | None = Query(None, max_length=40),
     tai_khoan: str | None = Query(None, max_length=40),
+    loai: str | None = Query(None, max_length=20),
+    nguoi: str | None = Query(None, max_length=40),
     tu: NgayHoi = None,
     den: NgayHoi = None,
     identity: StaffIdentity = Depends(get_current_identity),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> DanhSachTien:
-    """``tai_khoan`` rỗng (có gửi) = chuyển khoản chưa rõ tài khoản."""
-    kq = await truy_nguon.dong_cua_o_tien(
-        pool, identity, tu=tu, den=den, o=o, hinh_thuc=hinh_thuc, tai_khoan=tai_khoan
+    """``tai_khoan`` / ``nguoi`` rỗng (có gửi) = chưa rõ tài khoản / người thu."""
+    kq = await truy_nguon_tien.dong_cua_o_tien(
+        pool,
+        identity,
+        tu=tu,
+        den=den,
+        o=o,
+        hinh_thuc=hinh_thuc,
+        tai_khoan=tai_khoan,
+        loai=loai,
+        nguoi=nguoi,
     )
     return DanhSachTien.model_validate(kq)

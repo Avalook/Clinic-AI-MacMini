@@ -8,8 +8,23 @@ export type ODoanhThu = { gop: number; giam_tru: number; thuan: number };
 export type SoDu = { vi: number; nhan_truoc: number; cho_hoan: number; khach_no: number; no_da_xoa: number };
 export type DichVu = ODoanhThu & { khoa: string; nhom: string; ten: string; so_lan: number; so_lan_dao: number };
 export type Khach = { khach_id: string | null; ten_khach: string | null; ma_khach: string | null };
+/** Giá gốc − giảm giá − trả lại = thuần. */
+export type OGiaGoc = { gia_goc: number; giam_gia: number; tra_lai: number; thuan: number };
+export type KhoiThuNgan = "thu" | "ra" | "thuc_thu";
+export type OThuNgan = Record<KhoiThuNgan, { so_tien: number; so_luong: number }>;
+/** `o` và `tong` cùng thứ tự với `cot`; cột có `hinh_thuc` rỗng là cột Tổng. */
+export type BangNguoiThu = {
+  loai: string; ten: string; don_vi: string;
+  cot: { hinh_thuc: string | null; tai_khoan: string | null; ten: string }[];
+  dong: { nguoi_id: string | null; ten: string; vi_tri: string[]; o: OThuNgan[] }[];
+  tong: OThuNgan[];
+};
 export type BaoCao = {
   tu: string; den: string;
+  gia_goc: { theo_nhom: Record<string, OGiaGoc>; tong: OGiaGoc };
+  theo_thu_ngan: BangNguoiThu[];
+  /** Phần tiền vào là khách trả nợ của lượt đã về. */
+  no_thu_duoc: number;
   /** Giờ bật sổ — chỉ có khi kỳ đang xem gồm phần trước giờ đó. */
   so_tu: string | null;
   dong_tien: OTien;
@@ -29,7 +44,7 @@ export type DongChot = Khach & {
 export type KhoiChot = DanhSach<DongChot> & { so_chua_gia: number };
 export type DaChot = { chot_moi: KhoiChot; chua_lam: KhoiChot };
 export type DongDoanhThu = Khach & {
-  luc: string; loai: string; nhan: string; so_tien: number; su_kien: string | null; visit_id: string;
+  luc: string; loai: string; nhan: string; dich_vu: string; so_tien: number; su_kien: string | null; visit_id: string;
 };
 export type KhachNghiaVu = Khach & {
   so_tien: number; luc: string;
@@ -44,7 +59,9 @@ export type DongTien = Khach & {
 export type Mo =
   | { loai: "dich_vu"; tieuDe: string; khoa: string }
   | { loai: "nghia_vu"; tieuDe: string; o: keyof SoDu; moc: "dau" | "cuoi" }
-  | { loai: "tien"; tieuDe: string; o: keyof OTien; hinhThuc?: string; taiKhoan?: string }
+  | { loai: "doanh_thu"; tieuDe: string; o: keyof OGiaGoc; nhom?: string }
+  /** `kind` dich_vu | thuoc; `nguoi` rỗng = không rõ người thu. */
+  | { loai: "tien"; tieuDe: string; o: keyof OTien | KhoiThuNgan; hinhThuc?: string; taiKhoan?: string; kind?: string; nguoi?: string }
   | { loai: "chot"; tieuDe: string; khoi: KhoiChot };
 
 export const TEN_NHOM: Record<string, string> = {

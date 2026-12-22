@@ -59,7 +59,7 @@ function DanhSachTai<T>({ url, donVi, ve }: { url: string; donVi: string; ve: (d
 
 const veDoanhThu = (d: DongDoanhThu, i: number) => (
   <Dong key={i} trai={<TenKhach k={d} />} so={tien(d.so_tien)} visitId={d.visit_id}
-    phu={`${fmtDateTime(d.luc)} · ${d.nhan}${d.su_kien ? ` · ${d.su_kien}` : ""}`} />
+    phu={`${d.dich_vu} · ${fmtDateTime(d.luc)} · ${d.nhan}${d.su_kien ? ` · ${d.su_kien}` : ""}`} />
 );
 
 const veTien = (d: DongTien, i: number) => (
@@ -89,6 +89,8 @@ export default function HopTruyNguon({ mo, tu, den, onDong }: { mo: Mo; tu: stri
     <HopChiTiet tieuDe={mo.tieuDe} onDong={onDong}>
       {mo.loai === "dich_vu" ? (
         <DanhSachTai<DongDoanhThu> url={url("dich-vu", { khoa: mo.khoa })} donVi="dòng sổ" ve={veDoanhThu} />
+      ) : mo.loai === "doanh_thu" ? (
+        <DanhSachTai<DongDoanhThu> url={url("doanh-thu", { o: mo.o, nhom: mo.nhom ?? "" })} donVi="dòng sổ" ve={veDoanhThu} />
       ) : mo.loai === "nghia_vu" ? (
         <DanhSachTai<KhachNghiaVu> url={url("nghia-vu", { o: mo.o, moc: mo.moc })} donVi="khách" ve={veNghiaVu} />
       ) : mo.loai === "tien" ? (
@@ -96,6 +98,8 @@ export default function HopTruyNguon({ mo, tu, den, onDong }: { mo: Mo; tu: stri
           o: mo.o,
           ...(mo.hinhThuc !== undefined ? { hinh_thuc: mo.hinhThuc } : {}),
           ...(mo.taiKhoan !== undefined ? { tai_khoan: mo.taiKhoan } : {}),
+          ...(mo.kind !== undefined ? { loai: mo.kind } : {}),
+          ...(mo.nguoi !== undefined ? { nguoi: mo.nguoi } : {}),
         })} />
       ) : (
         <Khung ds={mo.khoi} donVi="dịch vụ">
