@@ -54,7 +54,7 @@ export default function KhoiDoanhThu({ bc, q, onMo }: { bc: BaoCao; q: string; o
     <section className="space-y-4 rounded-card bg-surface p-4 ring-1 ring-hairline">
       <div className="space-y-1">
         <h2 className="text-emph font-semibold text-ink">1. Doanh thu</h2>
-        <p className="text-meta text-ink-muted">Ghi khi dịch vụ làm xong (thuốc, vật tư: khi thu tiền), không phải lúc khách trả tiền. Bấm tên nhóm để lọc dịch vụ bên dưới.</p>
+        <p className="text-meta text-ink-muted">Ghi khi dịch vụ làm xong (thuốc, vật tư: khi thu tiền), không phải lúc khách trả tiền. Làm trước, thu sau mà được giảm giá: phần giảm trừ vào ngày thu, số của ngày làm giữ nguyên. Bấm tên nhóm để lọc dịch vụ bên dưới.</p>
       </div>
       <BangSo nhan="Doanh thu theo nhóm" cot={["Nhóm", ...COT]}
         dong={[...dongNhom, { khoa: "tong", ten: "Tổng doanh thu", dam: true, so: baSo(bc.doanh_thu.tong) }]} />

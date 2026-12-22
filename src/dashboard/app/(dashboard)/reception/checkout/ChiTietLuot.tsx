@@ -86,6 +86,7 @@ export interface ChiTiet {
   can_close: boolean;
   dich_vu: DichVu[];
   tai_chinh: KhoanTien[];
+  no_khi_ve?: { tong: number } | null;
   ho_so_tra: { muc: TepTra[]; vi_sao_rong: string };
   theo_doi: TheoDoi[];
   moc_thoi_gian: MocThoiGian[];
@@ -210,6 +211,7 @@ export default function ChiTietLuot({ visitId }: { visitId: string }) {
     (x) => x.status === "COMPLETED" || x.status === "NOT_PERFORMED",
   ).length;
   const tienDaThu = d.tai_chinh.filter((x) => !x.da_huy && x.status === "PAID");
+  const conNo = d.no_khi_ve?.tong ?? 0; // máy chủ tính, kể cả phần đã ghi nợ
   const tdXong = d.theo_doi.filter((x) => x.status !== "OPEN").length;
 
   return (
@@ -258,16 +260,9 @@ export default function ChiTietLuot({ visitId }: { visitId: string }) {
         </section>
 
         <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-          <DauMuc
-            so={2}
-            ten="Tài chính"
-            xong={tienDaThu.length}
-            tong={d.tai_chinh.length}
-          />
-          {d.tai_chinh.length === 0 ? (
-            <p className="px-4 py-4 text-sm text-ink-muted">
-              Chưa có phiếu thu nào cho lượt này.
-            </p>
+          <DauMuc so={2} ten="Tài chính" xong={tienDaThu.length} tong={d.tai_chinh.length + (conNo > 0 ? 1 : 0)} />
+          {d.tai_chinh.length === 0 && conNo === 0 ? (
+            <p className="px-4 py-4 text-sm text-ink-muted">Chưa có phiếu thu nào cho lượt này.</p>
           ) : (
             <ul className="divide-y divide-line">
               {d.tai_chinh.map((x, i) => (
@@ -279,9 +274,7 @@ export default function ChiTietLuot({ visitId }: { visitId: string }) {
                   <span className="min-w-0 flex-1 truncate text-ink">
                     Nghĩa vụ: {TEN_KHOAN[x.loai] ?? x.loai}
                   </span>
-                  <span className="shrink-0 text-xs text-ink-muted">
-                    {x.da_huy ? "Đã huỷ phiếu" : "Đã thanh toán"}
-                  </span>
+                  <span className="shrink-0 text-xs text-ink-muted">{x.da_huy ? "Đã huỷ phiếu" : "Đã thanh toán"}</span>
                   <span
                     className={`w-28 shrink-0 text-right font-semibold tabular-nums ${
                       x.da_huy ? "text-ink-faint line-through" : "text-ink"
@@ -291,6 +284,13 @@ export default function ChiTietLuot({ visitId }: { visitId: string }) {
                   </span>
                 </li>
               ))}
+              {conNo > 0 ? (
+                <li className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                  <Dau xong={false} />
+                  <span className="min-w-0 flex-1 truncate text-ink">Khách còn nợ</span>
+                  <span className="w-28 shrink-0 text-right font-semibold tabular-nums text-warning">{tien(conNo)}</span>
+                </li>
+              ) : null}
             </ul>
           )}
         </section>

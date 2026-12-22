@@ -62,6 +62,7 @@ class DongVi(BaseModel):
     nguon: str
     so_tien: int
     vi_khach: int
+    con_lai: int
     co_the_hoan: bool
     hoan_toi_da: int
     ly_do_khong: str | None

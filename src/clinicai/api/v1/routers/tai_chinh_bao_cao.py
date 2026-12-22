@@ -4,6 +4,7 @@ luật ở ``services/tai_chinh/doc``. Ngày rác / rỗng = hôm nay; quá 92 n
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
 import asyncpg
 from fastapi import APIRouter, Depends, Query
@@ -124,13 +125,15 @@ class DanhSachTien(DanhSach):
     dong: list[DongTien]
 
 
-NgayHoi = Query(None, max_length=40)
+#: ``Annotated`` chứ không phải ``= Query(...)`` dùng chung: FastAPI ghi tên URL vào đối
+#: tượng ``Query``, dùng chung một cái cho ``tu`` và ``den`` thì ``den`` đọc của ``tu``.
+NgayHoi = Annotated[str | None, Query(max_length=40)]
 
 
 @router.get("", response_model=BaoCaoTaiChinh)
 async def xem_bao_cao_tai_chinh(
-    tu: str | None = NgayHoi,
-    den: str | None = NgayHoi,
+    tu: NgayHoi = None,
+    den: NgayHoi = None,
     identity: StaffIdentity = Depends(get_current_identity),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> BaoCaoTaiChinh:
@@ -140,8 +143,8 @@ async def xem_bao_cao_tai_chinh(
 
 @router.get("/da-chot", response_model=DaChot)
 async def xem_da_chot(
-    tu: str | None = NgayHoi,
-    den: str | None = NgayHoi,
+    tu: NgayHoi = None,
+    den: NgayHoi = None,
     identity: StaffIdentity = Depends(get_current_identity),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> DaChot:
@@ -153,8 +156,8 @@ async def xem_da_chot(
 @router.get("/dich-vu", response_model=DongCuaDichVu)
 async def xem_dong_cua_dich_vu(
     khoa: str = Query("", max_length=400),
-    tu: str | None = NgayHoi,
-    den: str | None = NgayHoi,
+    tu: NgayHoi = None,
+    den: NgayHoi = None,
     identity: StaffIdentity = Depends(get_current_identity),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> DongCuaDichVu:
@@ -166,8 +169,8 @@ async def xem_dong_cua_dich_vu(
 async def xem_khach_nghia_vu(
     o: str = Query("", max_length=40),
     moc: str = Query("cuoi", max_length=10),
-    tu: str | None = NgayHoi,
-    den: str | None = NgayHoi,
+    tu: NgayHoi = None,
+    den: NgayHoi = None,
     identity: StaffIdentity = Depends(get_current_identity),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> DanhSachNghiaVu:
@@ -180,8 +183,8 @@ async def xem_dong_cua_o_tien(
     o: str = Query("", max_length=40),
     hinh_thuc: str | None = Query(None, max_length=40),
     tai_khoan: str | None = Query(None, max_length=40),
-    tu: str | None = NgayHoi,
-    den: str | None = NgayHoi,
+    tu: NgayHoi = None,
+    den: NgayHoi = None,
     identity: StaffIdentity = Depends(get_current_identity),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> DanhSachTien:

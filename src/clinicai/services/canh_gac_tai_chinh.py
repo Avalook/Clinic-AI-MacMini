@@ -6,7 +6,7 @@ mỗi phút. Các phút còn lại trả ``co_chuyen=None``: giữ nguyên cản
 cộng dồn.
 
 - ``tai_chinh_khong_can``: phương trình cân lệch ở khách nào đó
-  (``tai_chinh/doc/tong_hop.lech_cac_khach``) = có đường ghi tiền / doanh thu /
+  (``tai_chinh/doc/tong_hop.lech_tu_moc``) = có đường ghi tiền / doanh thu /
   nghĩa vụ thiếu sự kiện. Chi tiết khách: màn tổng hợp (quyền tài chính đầy đủ).
 - ``vi_khach_am``: ví khách âm (đường khôi phục chưa gọi ``chan_vi_am`` — kế
   hoạch 6, việc mang sang của 3c).
@@ -23,7 +23,7 @@ import structlog
 
 from clinicai.core.clock import CLINIC_TZ, hom_nay_vn
 from clinicai.services.canh_gac import KetQuaKiem
-from clinicai.services.tai_chinh.doc.tong_hop import lech_cac_khach
+from clinicai.services.tai_chinh.doc.tong_hop import lech_tu_moc
 
 logger = structlog.get_logger()
 
@@ -100,7 +100,7 @@ async def _tinh_ngay_tai_chinh(
     vi_am: dict[str, tuple[int, int]] = {}
     for phong_kham in await conn.fetch("SELECT id::text FROM public.clinic"):
         cid = str(phong_kham["id"])
-        lech[cid] = await lech_cac_khach(conn, cid, tu=tu, den=den)
+        lech[cid] = await lech_tu_moc(conn, cid, tu=tu, den=den)
         r = await conn.fetchrow(_VI_AM_SQL, cid)
         vi_am[cid] = (int(r["so_khach"]), int(r["tong"])) if r else (0, 0)
     return danh_gia_tai_chinh(ngay, lech, vi_am)

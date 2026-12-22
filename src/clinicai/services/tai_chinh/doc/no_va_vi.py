@@ -99,7 +99,9 @@ SELECT c.clinic_patient_id::text AS khach, c.phan, c.visit_id::text AS visit_id,
   JOIN tong t ON t.clinic_patient_id = c.clinic_patient_id
   JOIN public.patient p ON p.clinic_patient_id = c.clinic_patient_id
   LEFT JOIN public.visit v ON v.clinic_id = $1::uuid AND v.visit_id = c.visit_id
- WHERE c.so_du_vi > 0 AND c.phan <> 'vi'
+   -- Khách đã tiêu hết ví: phần gốc vẫn dương (đối trừ nằm ở phần 'vi') mà không
+   -- còn đồng nào — không phải việc của ai.
+ WHERE c.so_du_vi > 0 AND c.phan <> 'vi' AND t.vi_khach > 0
  ORDER BY p.full_name, c.phan
 """
 
@@ -110,7 +112,8 @@ def dong_vi(r: Any, co_the_xu_ly: bool) -> dict[str, Any]:
     phần còn lại."""
     la_luot = str(r["phan"]).startswith("luot:")
     so_tien, vi_khach = int(r["so_tien"]), int(r["vi_khach"])
-    toi_da = max(0, min(so_tien, vi_khach)) if la_luot else 0
+    con_lai = max(0, min(so_tien, vi_khach))
+    toi_da = con_lai if la_luot else 0
     ly_do_khong = (
         "Tiền trả trước liệu trình — hoàn ở màn liệu trình."
         if not la_luot
@@ -128,6 +131,7 @@ def dong_vi(r: Any, co_the_xu_ly: bool) -> dict[str, Any]:
         "nguon": "Lượt khám" if la_luot else "Liệu trình",
         "so_tien": so_tien,
         "vi_khach": vi_khach,
+        "con_lai": con_lai,  # số còn dùng được của khoản này — màn hiện số này
         "co_the_hoan": co_the_xu_ly and toi_da > 0,
         "hoan_toi_da": toi_da,
         # Vì sao không hoàn được cả khoản (màn hiện dưới tên khách).

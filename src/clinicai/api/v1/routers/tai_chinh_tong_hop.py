@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import asyncpg
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -61,6 +63,7 @@ class CanKy(BaseModel):
 class TongHopKy(BaseModel):
     tu: str
     den: str
+    so_tu: datetime | None = None  # kỳ có phần trước giờ bật sổ → giờ bật sổ
     dong_tien: OTienKy
     doanh_thu: DoanhThuKy
     nghia_vu: NghiaVuKy

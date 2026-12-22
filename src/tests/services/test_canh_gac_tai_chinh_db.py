@@ -56,7 +56,7 @@ async def test_loi_khong_lam_chet_vong(
     async def hong(*_a: object, **_k: object) -> dict[str, int]:
         raise RuntimeError("sổ hỏng")
 
-    monkeypatch.setattr(cg, "lech_cac_khach", hong)
+    monkeypatch.setattr(cg, "lech_tu_moc", hong)
     cg._DA_TINH.clear()
     async with pool.acquire() as conn:
         assert await cg.kiem_tai_chinh(conn, hom_nay=NGAY) == []

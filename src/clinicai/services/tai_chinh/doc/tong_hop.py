@@ -204,12 +204,36 @@ async def lech_cac_khach(
     return can_theo_khach(tien, dt, dau, cuoi)
 
 
+async def moc_bat_so(conn: asyncpg.Connection, clinic_id: str) -> datetime | None:
+    """Giờ phòng khám bật sổ doanh thu / nghĩa vụ (M4)."""
+    moc: datetime | None = await conn.fetchval(
+        "SELECT bat_dau FROM public.tai_chinh_moc WHERE clinic_id = $1::uuid", clinic_id
+    )
+    return moc
+
+
+async def lech_tu_moc(
+    conn: asyncpg.Connection, clinic_id: str, *, tu: datetime, den: datetime
+) -> dict[str, int]:
+    """``lech_cac_khach``, nhưng chỉ cân phần SAU khi bật sổ. Trước mốc có tiền mà
+    không có sổ doanh thu — cân cả kỳ thì khách nào của ngày cũ cũng thành "lệch"."""
+    tu = max(tu, await moc_bat_so(conn, clinic_id) or tu)
+    return await lech_cac_khach(conn, clinic_id, tu=tu, den=den) if tu < den else {}
+
+
 async def tong_hop_ky(
     conn: asyncpg.Connection, clinic_id: str, *, tu: datetime, den: datetime
 ) -> dict[str, Any]:
-    """Ba khối của kỳ ``[tu, den)`` + khối ``can``. Khoảng rỗng → mọi số 0."""
+    """Ba khối của kỳ ``[tu, den)`` + khối ``can``. Khoảng rỗng → mọi số 0.
+    ``so_tu`` = giờ bật sổ khi kỳ có phần trước đó (màn phải nói rõ), còn lại None."""
     tien, o_tien, dt, dau, cuoi = await _ba_khoi(conn, clinic_id, tu, den)
-    lech = can_theo_khach(tien, dt, dau, cuoi)
+    moc = await moc_bat_so(conn, clinic_id)
+    so_tu = moc if moc is not None and tu < moc else None
+    lech = (
+        await lech_tu_moc(conn, clinic_id, tu=tu, den=den)
+        if so_tu
+        else can_theo_khach(tien, dt, dau, cuoi)
+    )
     ds = sorted(lech.items(), key=lambda kv: (-abs(kv[1]), kv[0]))[:TRAN_LECH]
     canh_bao_neu_day("tai_chinh.tong_hop.lech", len(lech), TRAN_LECH)
     ten = {
@@ -217,6 +241,7 @@ async def tong_hop_ky(
         for r in await conn.fetch(_TEN_KHACH_SQL, clinic_id, [k for k, _ in ds])
     }
     return {
+        "so_tu": so_tu,
         "dong_tien": o_tien,
         "doanh_thu": await doanh_thu_ky(conn, clinic_id=clinic_id, tu=tu, den=den),
         "nghia_vu": {
@@ -287,6 +312,7 @@ __all__ = [
     "giu_ho",
     "lech_cac_khach",
     "lech_khach",
+    "lech_tu_moc",
     "so_du_dict",
     "tong_hop_ky",
 ]

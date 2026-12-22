@@ -141,6 +141,7 @@ async def test_khong_hoan_duoc_tien_da_dung_tra_luot_khac(pool: asyncpg.Pool) ->
         (v1, 1080 * K, 480 * K)
     ]
     assert (dong[0]["co_the_hoan"], dong[0]["hoan_toi_da"]) == (True, 480 * K)
+    assert dong[0]["con_lai"] == 480 * K  # số màn hiện, không phải 1.080k lúc đầu
     assert "ví còn 480.000đ" in str(dong[0]["ly_do_khong"])
     # Khách xin nốt phần còn lại: hoàn đúng 480k, quá một đồng thì chặn.
     kw = {"visit_id": v1, "ly_do": "Khách xin nốt", "method": "CASH"}
@@ -148,6 +149,10 @@ async def test_khong_hoan_duoc_tien_da_dung_tra_luot_khac(pool: asyncpg.Pool) ->
         await hoan_vi(pool, ql, so_tien=480 * K + 1, **kw)
     assert (await hoan_vi(pool, ql, so_tien=480 * K, **kw))["so_tien"] == 480 * K
     assert await _vi(pool, so.pid) == 0
+    # Ví về 0: khách rời danh sách, dù phần gốc của lượt 1 vẫn còn 600k chưa đối trừ.
+    await chay_ben_nhan(pool, SO_NGHIA_VU)
+    con = [d for d in (await no_va_vi(pool, ql))["vi"] if d["khach_id"] == so.pid]
+    assert con == []
 
 
 async def test_huy_phieu_tra_bang_vi_tra_lai_vi(pool: asyncpg.Pool) -> None:  # noqa: F811
