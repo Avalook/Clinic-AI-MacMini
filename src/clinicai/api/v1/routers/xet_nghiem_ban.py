@@ -19,7 +19,15 @@ from clinicai.api.than_json import than_json as _than
 from clinicai.core.clock import doc_ngay, hom_nay_vn
 from clinicai.core.database import get_db_pool
 from clinicai.permissions.cua_quyen import cua_quyen
-from clinicai.services.xet_nghiem import anh_ck, ket_qua, mau, qua_trinh, thu_ho
+from clinicai.services.cashier_board_service import doc_khoang_ngay
+from clinicai.services.xet_nghiem import (
+    anh_ck,
+    bao_cao_thu_ho,
+    ket_qua,
+    mau,
+    qua_trinh,
+    thu_ho,
+)
 from clinicai.services.xet_nghiem.doi_tac import QUYEN_QUAN_LY
 from clinicai.services.xet_nghiem.lenh import chay, chay_khong_ngay
 from clinicai.services.xet_nghiem.thu_ho import doc_doi_tac
@@ -218,27 +226,46 @@ class DongTienOut(BaseModel):
     ma_bn: str | None
     sdt: str | None
     nguoi: str | None
+    order_id: str | None
+    nam_sinh: int | None
+    bac_si: str | None
+    ten_doi_tac: str | None
+    gui_mau_luc: datetime | None
+
+
+class TongThuHo(BaseModel):
+    so_tien: int
+    tien_mat: int
+    chuyen_khoan: int
+
+
+class TheoXetNghiem(TongThuHo):
+    ten: str | None
+    ten_doi_tac: str | None
+    so_luong: int
 
 
 class TienOut(BaseModel):
-    ngay: date
-    tong: int
-    tien_mat: int
-    chuyen_khoan: int
+    tu: date
+    den: date
+    tong: TongThuHo
+    theo_xet_nghiem: list[TheoXetNghiem]
     dong: list[DongTienOut]
 
 
 @router.get(f"{P}/tien", response_model=TienOut)
 async def tien_thu_ho(
-    ngay: str | None = Query(default=None, max_length=10),
+    tu: str | None = Query(default=None, max_length=10),
+    den: str | None = Query(default=None, max_length=10),
     doi_tac: str | None = Query(default=None, max_length=40),
     identity: StaffIdentity = Depends(_QUAN_LY),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> object:
-    """Tab "Tiền thu hộ": theo NGÀY GHI NHẬN / ngày hoàn (giờ VN). Rác ⇒ hôm nay.
-    `doi_tac` = ô lọc đối tác (rỗng/rác ⇒ mọi đối tác). CHỈ quản lý."""
-    d = doc_ngay(ngay) or hom_nay_vn()
-    return await thu_ho.so_ngay(pool, identity.clinic_id, d, doc_doi_tac(doi_tac))
+    """Tab "Tiền thu hộ": theo NGÀY GHI NHẬN / ngày hoàn (giờ VN), tối đa 92 ngày.
+    Rác ⇒ hôm nay. `doi_tac` rỗng/rác ⇒ mọi đối tác. CHỈ quản lý."""
+    a, b = doc_khoang_ngay(tu, den)
+    dt = doc_doi_tac(doi_tac)
+    return await bao_cao_thu_ho.so_khoang(pool, identity.clinic_id, a, b, dt)
 
 
 def _ok(kq: object) -> dict[str, Any]:

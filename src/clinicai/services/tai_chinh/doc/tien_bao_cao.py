@@ -88,10 +88,6 @@ def tien_bao_cao(
     )
     loai = _o_tien_theo(ds, lambda s: s.kind)
     rong = {**o_bao_cao(OTien()), "so_phieu": 0}
-
-    def bo_dem(o: Mapping[str, int]) -> dict[str, int]:
-        return {k: v for k, v in o.items() if k != "so_phieu"}
-
     return {
         "tong": {
             **o_bao_cao(gom(ds)),
@@ -103,7 +99,7 @@ def tien_bao_cao(
             {
                 "ma": m,
                 "ten": TEN_HINH_THUC.get(m, "Khác (dữ liệu cũ)"),
-                **bo_dem(ht.get(m, rong)),
+                **ht.get(m, rong),
             }
             for m in (*HINH_THUC_THU, KHAC)
             if m != KHAC or m in ht
@@ -112,15 +108,14 @@ def tien_bao_cao(
             {
                 "id": k,
                 "ten": tk_ten.get(k, "Tài khoản khác") if k else CHUA_PHAN_LOAI,
-                **bo_dem(o),
+                **o,
             }
             for k, o in sorted(
                 tk.items(), key=lambda kv: (kv[0] is None, tk_ten.get(kv[0] or "", ""))
             )
         ],
         "theo_loai": [
-            {"ma": k, "ten": ten, **bo_dem(loai.get(k, rong))}
-            for k, ten in TEN_LOAI.items()
+            {"ma": k, "ten": ten, **loai.get(k, rong)} for k, ten in TEN_LOAI.items()
         ],
         "theo_ngay": _theo_ngay(ds, tu, den),
     }

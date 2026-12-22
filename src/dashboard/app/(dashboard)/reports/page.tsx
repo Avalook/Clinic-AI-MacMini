@@ -14,6 +14,7 @@ import { VN_TZ } from "../../../lib/datetime";
 import PrintReportButton from "./PrintReportButton";
 import BaoCaoHangHoa from "./BaoCaoHangHoa";
 import CuoiNgay from "./CuoiNgay";
+import VanHanhNgay from "./VanHanhNgay";
 
 export const dynamic = "force-dynamic";
 
@@ -216,18 +217,16 @@ export default async function ReportsPage({
         </div>
       )}
 
+      <VanHanhNgay coSo={coSoChon} />
+
       {/* Khối 1 — Hôm nay */}
       <Section title="Hôm nay">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-5">
           <StatCard label="Tổng lịch hẹn" value={todayTotal} />
           <StatCard label="Đã khám xong" value={tq?.hom_nay_xong ?? 0} />
           <StatCard label="Đang chờ" value={tq?.hom_nay_cho ?? 0} />
-          {/* Ô này đếm status = SCHEDULED, mà từ 04/08/2026 lịch mới vào
-              thẳng CONFIRMED — vòng gọi-xác-nhận đã bỏ. Nên nó chỉ còn đếm
-              LỊCH CŨ đặt trước ngày đó, và sẽ về 0 khi đám cũ khám xong.
-              Giữ ô lại nhưng gọi đúng tên: để nguyên nhãn "Chưa xác nhận" thì
-              một số 0 vĩnh viễn trông như "mọi thứ đều ổn" chứ không như
-              "phép đếm này đã hết ý nghĩa". */}
+          {/* Đếm status = SCHEDULED; lịch mới vào thẳng CONFIRMED nên chỉ còn lịch cũ.
+              Đã gọi hay chưa xem ở khối Vận hành trong ngày. */}
           <StatCard
             label="Lịch cũ chờ xác nhận"
             value={tq?.hom_nay_chua_xn ?? 0}

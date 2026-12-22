@@ -61,6 +61,20 @@ LOC: Final[tuple[str, ...]] = (
 # (DA_DONG không có chip lọc: lệnh đóng đã bỏ 05/11 — chỉ còn việc đã lỡ đóng trước đó,
 # hiện trong "Tất cả" và mở lại được.)
 
+#: Báo cáo trả kết quả đếm theo bốn bước này; mã không có ở đây = chưa làm.
+_BUOC_TRA: Final[dict[str, int]] = {
+    "CHO_KET_QUA": 1,
+    "CO_KET_QUA": 2,
+    "DA_GUI": 3,
+    "DA_DONG": 3,
+}
+
+
+def buoc_tra_ket_qua(ma: str) -> int:
+    """0 chưa làm · 1 đã làm, chờ kết quả · 2 có kết quả · 3 đã trả khách."""
+    return _BUOC_TRA.get(ma, 0)
+
+
 #: Việc đã xong — không còn ở tab "Còn tồn".
 XONG: Final = frozenset({"DA_GUI", "DA_DONG", "DA_HUY"})
 

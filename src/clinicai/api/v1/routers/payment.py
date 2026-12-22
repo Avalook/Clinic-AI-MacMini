@@ -512,12 +512,12 @@ async def dong_khoan_hoan(
 
 # ── Hoàn tác lần thu (Tuyền 01/10/2026) ────────────────────────────────────
 # MỘT nút cho mọi lần thu: đã thu → huỷ phiếu; chuyển khoản chờ → huỷ lần chờ.
-# Ai giữ quyền thu đúng loại tiền ấy là làm được (service kiểm). Lý do tuỳ chọn.
+# Ai giữ quyền thu đúng loại tiền ấy là làm được (service kiểm). BẮT lý do (SKB v2).
 
 
 class HoanTacRequest(BaseModel):
     payment_cycle_id: UUID
-    ly_do: str | None = Field(default=None, max_length=500)
+    ly_do: str = Field(min_length=1, max_length=500, pattern=r"\S")
     quay: QuayThu | None = None
 
 
