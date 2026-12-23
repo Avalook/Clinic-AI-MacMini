@@ -17,6 +17,8 @@ interface LuaChon {
   id: string;
   ma_kiotviet: string | null;
   ten: string;
+  /** Tên trước khi đổi ("A; B") — máy chủ gửi, hiện dòng phụ. */
+  ten_cu?: string | null;
   gia: number | null;
 }
 
@@ -130,6 +132,7 @@ export default function ChonDichVuKham({
                   {c.ma_kiotviet ? (
                     <span className="text-meta text-ink-muted"> · {c.ma_kiotviet}</span>
                   ) : null}
+                  {c.ten_cu ? <span className="block text-meta text-ink-faint">Trước đây: {c.ten_cu}</span> : null}
                 </span>
                 <span className="shrink-0 text-meta text-ink-soft">{tien(c.gia)}</span>
               </label>

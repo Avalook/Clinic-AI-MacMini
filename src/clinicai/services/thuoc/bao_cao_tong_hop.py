@@ -86,7 +86,8 @@ def ba_bang(hang_lo: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, An
 
     Bảng Tổng gộp hai hàng KHO / QUẦY cùng thuốc + số lô + hạn + đơn vị (hai hàng của
     một lô luôn cùng hạn; khoá có hạn để hai lô số lô rỗng khác hạn không dồn một dòng).
-    Dòng mà cả năm con số đều 0 thì bỏ (lô không tồn, không phát sinh trong khoảng).
+    Lô đã về 0 vẫn có dòng (phòng khám báo 23/12): ẩn đi thì không phân biệt được
+    thuốc hết với thuốc bị xoá.
     """
     ra: dict[str, dict[tuple[str, ...], dict[str, Any]]] = {
         "kho": {},
@@ -113,12 +114,7 @@ def ba_bang(hang_lo: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, An
             else:
                 for k in _SO:
                     dong[k] += so[k]
-    return {
-        bang: sorted(
-            (d for d in dong.values() if any(d[k] != 0 for k in _SO)), key=_thu_tu
-        )
-        for bang, dong in ra.items()
-    }
+    return {bang: sorted(dong.values(), key=_thu_tu) for bang, dong in ra.items()}
 
 
 def _thu_tu(d: Mapping[str, Any]) -> tuple[Any, ...]:
@@ -148,6 +144,11 @@ async def bao_cao_tong_hop(
                 ON c.id = b.drug_catalog_id AND c.clinic_id = b.clinic_id
               LEFT JOIN so ON so.drug_batch_id = b.id
              WHERE b.clinic_id = $1::uuid AND b.location_id = $5::uuid
+               /* Xem khoảng ngày cũ: lô nhập SAU khoảng thì lúc ấy chưa có, không vẽ
+                  dòng 0. Sổ ghi lùi ngày vẫn giữ nhờ hai điều kiện sau. */
+               AND (b.created_at < $3
+                    OR b.quantity_on_hand <> coalesce(so.tu_cuoi, 0)
+                    OR coalesce(so.tu_dau, 0) <> coalesce(so.tu_cuoi, 0))
             """,
             identity.clinic_id,
             dau_ngay_vn(a),
