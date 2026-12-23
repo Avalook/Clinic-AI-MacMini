@@ -1,11 +1,9 @@
 "use client";
 
-// BÀN XÉT NGHIỆM ĐỐI TÁC — "Việc của đối tác" (ADR-0015). HÌNH theo bản mẫu 05/11:
-// đầu trang (tìm khách / mã mẫu, chọn đối tác) · tab Việc theo ngày · Còn tồn · Kết
-// quả · Tiền thu hộ · Cài đặt (quản lý). "Việc theo ngày": chip ngày + chip tình trạng,
-// khung trái một khách một dòng, khung phải "Hành trình xét nghiệm" 5 mốc + thẻ từng việc.
-// HÀNH VI giữ nguyên máy chủ: trạng thái, màu chip, mốc nào sáng, nút nào bấm được,
-// khách mang chip gì — đều do máy chủ tính; màn chỉ vẽ và lọc tại chỗ theo mã nó trả.
+// BÀN XÉT NGHIỆM ĐỐI TÁC — "Việc của đối tác" (ADR-0015). Tab "Việc theo ngày": khung
+// trái một khách một dòng, khung phải "Hành trình xét nghiệm" 5 mốc + thẻ từng việc.
+// Trạng thái, màu chip, mốc nào sáng, nút nào bấm được, khách mang chip gì — đều do máy
+// chủ tính; màn chỉ vẽ và lọc tại chỗ theo mã nó trả.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -71,7 +69,7 @@ export default function BanXetNghiem() {
   const [popup, setPopup] = useState<string | null>(null);
   const [moVua, setMoVua] = useState<string | null>(null);
 
-  // Ngày đang xem: mặc định hôm nay; chọn được cả ngày không có việc, ngày cũ hơn 30 ngày.
+  // Ngày đang xem: mặc định hôm nay; chọn được cả ngày cũ hơn cửa sổ 30 ngày.
   const homNay = homNayVN();
   const ngayChon = ngay || homNay;
   // Bàn đang vẽ là của ngày nào: khác ngày đang chọn ⇒ đang tải (không chớp "trống").
@@ -110,10 +108,11 @@ export default function BanXetNghiem() {
   const dsKhach = (ban?.khach ?? []).filter(
     (k) => k.ngay === ngayChon && viecCua(k).some((v) => !loc || v.trang_thai.ma === loc),
   );
-  const dang = dsKhach.find((k) => k.khoa === chon) ?? dsKhach[0] ?? null;
+  // GHIM KHÁCH ĐANG HIỆN: người ấy rời danh sách thì khung trống, không nhảy sang người khác.
+  const dang = (chon ? dsKhach.find((k) => k.khoa === chon) : dsKhach[0]) ?? null;
+  if (dang && dang.khoa !== chon) setChon(dang.khoa);
   const viecDang = dang ? viecCua(dang).filter((v) => !loc || v.trang_thai.ma === loc) : [];
-  // Chung một ống chỉ trong CÙNG đối tác (máy chủ cũng chặn bằng khoá ngoại) — chia nhóm
-  // để không cho tick lẫn, khỏi nhận 409. Chỉ hiện nhóm có từ hai việc lấy được.
+  // Chung một ống chỉ trong CÙNG đối tác (máy chủ cũng chặn); chỉ hiện nhóm từ hai việc.
   const nhomOng = [
     ...viecDang
       .filter((v) => v.nut.lay_mau)
@@ -137,13 +136,18 @@ export default function BanXetNghiem() {
   // Popup đọc thẳng từ bàn (ô tìm đã xoá chữ khi mở) — mọi việc của khách đó.
   const popupDs = popup ? (ban?.viec ?? []).filter((v) => cuaDt(v) && (v.clinic_patient_id ?? v.order_id) === popup) : [];
 
+  // Đổi khách / đối tác / ngày / nhóm: mã ống vừa cấp không ở lại dưới tên người khác.
+  function boChon() {
+    setChon(null);
+    setGop([]);
+    setMauMoi(null);
+  }
   function moKhach(k: Khach) {
     setTab("ngay");
     setNgay(k.ngay);
     setLoc("");
+    boChon();
     setChon(k.khoa);
-    setGop([]);
-    setMauMoi(null);
     setTim("");
   }
   const moViec = (v: Viec) => {
@@ -194,14 +198,13 @@ export default function BanXetNghiem() {
     <section aria-label="Việc của đối tác" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 className="text-title font-semibold text-ink">Việc của đối tác</h2>
-        {/* Ô thả xuống như bản mẫu ("Đối tác: … ▾"); danh sách do máy chủ trả. */}
         {doiTacDs.length ? (
           <MenuChon
             nhan="Đối tác"
             chon={doiTac}
             onChon={(d) => {
               setDoiTac(d);
-              setChon(null);
+              boChon();
             }}
             muc={[{ ma: "", nhan: "Mọi đối tác" }, ...doiTacDs.map((d) => ({ ma: d.id, nhan: d.ten }))]}
           />
@@ -240,8 +243,6 @@ export default function BanXetNghiem() {
         </div>
         <ThanhTab nhan="Việc của đối tác" muc={tabs} chon={tab} onChon={setTab} />
         {tab === "ngay" ? (
-          // Thanh ngày dùng chung (như phòng dịch vụ): Hôm nay · Hôm qua · Hôm kia, dải
-          // ngày, "Chọn ngày…" — xem được cả ngày cũ, kể cả ngày chưa có việc.
           <ThanhNgay
             motNgay
             nhan="Xem việc theo ngày chỉ định"
@@ -254,9 +255,7 @@ export default function BanXetNghiem() {
             dangTai={dangTaiNgay}
             onChon={(k) => {
               setNgay(k?.den ?? homNay);
-              setChon(null);
-              setGop([]);
-              setMauMoi(null);
+              boChon();
             }}
           />
         ) : null}
@@ -285,7 +284,11 @@ export default function BanXetNghiem() {
           <ChipLoc
             nhan="Tình trạng"
             chon={loc}
-            onChon={setLoc}
+            onChon={(l) => {
+              setLoc(l);
+              // Tự tay lọc mà khách đang mở không thuộc nhóm ấy ⇒ mở người đầu nhóm.
+              if (l && dang && !viecCua(dang).some((v) => v.trang_thai.ma === l)) boChon();
+            }}
             muc={[{ ma: "", nhan: "Tất cả" }, ...(ban?.loc ?? []).map((l) => ({ ma: l.ma, nhan: l.nhan }))]}
           />
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -307,8 +310,7 @@ export default function BanXetNghiem() {
               ) : null}
               <ul className="space-y-1" aria-label="Khách trong ngày">
               {dsKhach.map((k) => {
-                // Đang lọc đối tác / tình trạng ⇒ chip theo việc ĐANG HIỆN đầu tiên (chip đã
-                // gộp quá hẹn do máy chủ tính), khỏi mang chip của việc bị ẩn.
+                // Đang lọc ⇒ chip theo việc ĐANG HIỆN đầu tiên, khỏi mang chip của việc bị ẩn.
                 const dau = doiTac || loc ? viecCua(k).find((v) => !loc || v.trang_thai.ma === loc) : undefined;
                 return (
                   <TheKhachHangCho
@@ -323,9 +325,8 @@ export default function BanXetNghiem() {
                     dangChon={dang?.khoa === k.khoa}
                     phai={<Chip tone={dau ? dau.trang_thai.chip_mau : k.mau}>{dau ? dau.trang_thai.chip_nhan : k.nhan}</Chip>}
                     onChon={() => {
+                      boChon();
                       setChon(k.khoa);
-                      setGop([]);
-                      setMauMoi(null);
                       setMoVua(null);
                     }}
                   />
@@ -336,10 +337,9 @@ export default function BanXetNghiem() {
 
             <div className="flex min-w-0 flex-col gap-3">
               {bao ? <p className="text-meta text-success">{bao}</p> : null}
-              {loi ? (
-                <p role="alert" className="text-meta text-danger">
-                  {loi}
-                </p>
+              {loi ? <p role="alert" className="text-meta text-danger">{loi}</p> : null}
+              {chon && !dang && dsKhach.length ? (
+                <p role="status" className="text-meta text-ink-muted">Khách vừa xem không có trong danh sách đang hiện — chọn khách ở danh sách.</p>
               ) : null}
               {dang && viecDang.length ? (
                 <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
