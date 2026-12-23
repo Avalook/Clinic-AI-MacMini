@@ -629,17 +629,17 @@ _CON_TINH_TIEN = """
         IN ('PENDING', 'IN_PROGRESS', 'COMPLETED')
 """
 
-#: Buổi của LIỆU TRÌNH (08/10/2026, Q2): giá = đơn giá CHỐT của liệu trình,
-#: không phải bảng giá hiện hành; buổi dùng tiền trả trước (``lb.tra_truoc``)
-#: không vào hoá đơn còn nợ (điều kiện ở ``hoa_don_con_no``).
+#: Không theo bảng giá hiện hành: buổi LIỆU TRÌNH theo đơn giá CHỐT, việc làm xong
+#: theo giá LÚC XONG. Buổi dùng tiền trả trước (``lb.tra_truoc``) không vào hoá đơn
+#: còn nợ (điều kiện ở ``hoa_don_con_no``).
 _GIA_CHI_DINH = """
-SELECT o.id::text AS id, o.visit_id::text AS visit_id, o.service_name,
-       o.service_code,
-       CASE WHEN lt.id IS NOT NULL THEN ARRAY[lt.don_gia]
+SELECT o.id::text AS id, o.visit_id::text AS visit_id, o.service_name, o.service_code,
+       CASE WHEN coalesce(lt.don_gia, o.gia_luc_xong) IS NOT NULL
+            THEN ARRAY[coalesce(lt.don_gia, o.gia_luc_xong)]
             ELSE coalesce(array_agg(pr.unit_price)
                           FILTER (WHERE pr.unit_price IS NOT NULL), '{{}}')
        END AS gia,
-       CASE WHEN lt.id IS NOT NULL THEN ARRAY['CLINIC']::text[]
+       CASE WHEN coalesce(lt.don_gia, o.gia_luc_xong) IS NOT NULL THEN ARRAY['CLINIC']
             ELSE coalesce(array_agg(DISTINCT pr.billing_owner)
                           FILTER (WHERE pr.billing_owner IS NOT NULL), '{{}}')
        END AS ben_thu
@@ -788,8 +788,8 @@ SELECT vi.visit_id::text AS visit_id,
 """
 
 _PHI_KHAM_CHON_LO_SQL = """
-SELECT l.visit_id::text AS visit_id,
-       sp.id::text AS id, sp.name, sp.ten_cu, sp.unit_price, sp.billing_owner
+SELECT l.visit_id::text AS visit_id, coalesce(l.don_gia, sp.unit_price) AS unit_price,
+       sp.id::text AS id, sp.name, sp.ten_cu, sp.billing_owner
   FROM public.luot_phi_kham l
   JOIN public.service_price sp
     ON sp.id = l.service_price_id AND sp.clinic_id = l.clinic_id

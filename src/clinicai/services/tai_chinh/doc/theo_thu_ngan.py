@@ -6,7 +6,8 @@ dòng chỉ hiện thứ có tiền trong kỳ — không cố định số tài
 
 Chỉ gom ``su_viec_tien``, không có luật tiền riêng. Tiền của ai:
 - thu, đổi hình thức, đổi tài khoản → người THU phiếu (người khác sửa hình thức hộ
-  thì số của người thu đổi theo, không sinh dòng âm ở tên người sửa);
+  thì số của người thu đổi theo, không sinh dòng âm ở tên người sửa); trả trộn thì
+  tiền mặt của người lập phiếu, chuyển khoản của người xác minh;
 - huỷ → người huỷ; hoàn → người chi tiền hoàn.
 """
 
@@ -72,8 +73,12 @@ async def nguoi_thu_cac_phieu(
 
 
 def nguoi_cua(s: SuViecTien, nguoi_thu: Mapping[str, str | None]) -> str | None:
-    """Khoản tiền này tính cho ai. Thuần."""
-    return s.boi if s.loai in ("HUY", "HOAN") else nguoi_thu.get(s.payment_cycle_id)
+    """Khoản tiền này tính cho ai. Thuần. Tiền thu mang sẵn tên người cầm tiền: tiền
+    mặt của lần trả trộn là của người LẬP phiếu, dù người khác xác minh chuyển khoản."""
+    if s.loai in ("HUY", "HOAN"):
+        return s.boi
+    cua_phieu = nguoi_thu.get(s.payment_cycle_id)
+    return (s.boi or cua_phieu) if s.loai == "THU" else cua_phieu
 
 
 def cot_cua(s: SuViecTien) -> tuple[str, str | None]:

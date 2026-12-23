@@ -21,8 +21,9 @@ from clinicai.services.tai_chinh.gia_tri import DongNguon, Nguon, gia_tri_cac_lu
 def loai_chenh(truoc: int | None, sau: int, *, truoc_moc: bool) -> str | None:
     """Vì sao giá trị của nguồn đổi. ``None`` = không đổi, không ghi.
 
-    ``truoc_moc``: nguồn thuộc lượt mở trước khi bật sổ (M4) — lần đầu chạm tới ghi
-    DAU_KY (giá trị đang có), không tính vào doanh thu ngày chạm."""
+    ``truoc_moc``: lượt mở trước khi bật sổ mà CHƯA nạp đầu kỳ (M4) — giá trị đang
+    có là DAU_KY, không vào doanh thu. Nạp rồi mà nguồn chưa có dòng nào nghĩa là lúc
+    nạp nó đáng 0: phần phát sinh sau đó là doanh thu thật (GHI_NHAN)."""
     cu = truoc or 0
     if sau == cu:
         return None
@@ -53,7 +54,8 @@ SELECT DISTINCT ON (s.nguon_loai, s.nguon_id)
 
 _LUOT_SQL = """
 SELECT v.visit_id::text AS visit_id, v.clinic_patient_id::text AS khach,
-       v.created_at < coalesce(m.bat_dau, '-infinity') AS truoc_moc
+       v.created_at < coalesce(m.bat_dau, '-infinity')
+           AND (NOT m.nap_xong OR m.nap_hong ? v.visit_id::text) AS truoc_moc
   FROM public.visit v
   LEFT JOIN public.tai_chinh_moc m ON m.clinic_id = v.clinic_id
  WHERE v.clinic_id = $1::uuid AND v.visit_id::text = ANY($2::text[])

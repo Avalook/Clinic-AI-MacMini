@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-23 16:25. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-23 17:25. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -312,7 +312,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - gọi API Next: `/api/payment/anh-ck`, `/api/quay-thuoc`, `/api/payment`, `/api/nhac-viec`, `/api/doi-tac`, `/api/pharmacy/[action]`, `/api/cskh/ket-qua`, `/api/phieu-kham`, `/api/luot-kham`, `/api/cashier`
 - gọi thẳng backend (server): `/api/v1/pharmacy/ban-thuoc`
 - service: payment_access_service · AnhChuyenKhoanService.{doc, tai_len, go} · CashierScopeService.{authorize_any_active, authorize_active, days, receipt, +1} · nhan_tep_luong · QuayThuocService.{doc, chon, doi_so_luong, doi_don_vi, +1} · go_dong_lech.{hoan_tac_gan, dien_gia_thuoc, gan_thuoc_dung} (+38 service)
-- test: test_ban_le_thuoc_db.py, test_ban_theo_don_db.py, test_ke_het_hang_thu_in_huy_db.py, test_kho_quay_that_db.py, test_payment_access.py (+102)
+- test: test_ban_le_thuoc_db.py, test_ban_theo_don_db.py, test_ke_het_hang_thu_in_huy_db.py, test_kho_quay_that_db.py, test_payment_access.py (+104)
 
 ### `/pharmacy/consult` — Tư vấn dùng thuốc
 - page: `src/dashboard/app/(dashboard)/pharmacy/consult/page.tsx` · quyền: lego `kho_thuoc` (Kho thuốc · mặc định: Dược sĩ (+ lễ tân))
@@ -456,7 +456,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - gọi API Next: `/api/reports/cuoi-ngay`, `/api/reports/chot-ca`, `/api/reports/cuoi-ngay/dong`, `/api/reports/cuoi-ngay/no-thu-duoc`, `/api/reports/van-hanh/khach`, `/api/reports/van-hanh`, `/api/tai-chinh/bao-cao/da-chot`, `/api/tai-chinh/bao-cao/dich-vu`, `/api/tai-chinh/bao-cao/doanh-thu`, `/api/tai-chinh/bao-cao/nghia-vu` (+3)
 - gọi thẳng backend (server): `/api/v1/reports/access${ngay`, `/api/v1/reports/tong-quan${locCoSo`, `/api/v1/reports/booking-channels`, `/api/v1/reports/kpi-dat-lich${locCoSo`, `/api/v1/catalog/locations`, `/api/v1/catalog/service-types`
 - service: ReportAccessService.{authorize, access} · BaoCaoCuoiNgayService.bao_cao · report_access_service · ChotSoCaService.{chot, mo_khoa} · dong_cuoi_ngay.{dong_tien_cuoi_ngay, no_thu_duoc_cuoi_ngay} · mot_ngay.{khach_cua_o, bao_cao_van_hanh} (+9 service)
-- test: test_tien_quay_va_van_hanh_db.py, test_cashier_scope_db.py, test_bao_cao_theo_co_so_db.py, test_payment_access.py, test_chot_so_ca_db.py (+20)
+- test: test_tien_quay_va_van_hanh_db.py, test_cashier_scope_db.py, test_bao_cao_theo_co_so_db.py, test_payment_access.py, test_chot_so_ca_db.py (+19)
 
 ### `/reset-password`
 - page: `src/dashboard/app/(auth)/reset-password/page.tsx` · quyền: ?
@@ -648,7 +648,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - gọi API Next: `/api/xuat-hoa-don`
 - gọi thẳng backend (server): `/api/v1/catalog/locations`, `/api/v1/catalog/service-types`
 - service: XuatHoaDonService.xem · HoaDonMisaService.gan_trang_thai · xuat_hoa_don_service
-- test: test_thue_gtgt_db.py, test_xuat_hoa_don_db.py, test_hoa_don_misa_db.py
+- test: test_thue_gtgt_db.py, test_hoa_don_misa_db.py, test_tai_chinh_sua_loi_2312_db.py, test_xuat_hoa_don_db.py
 
 ## 2. API Next → backend (157)
 
@@ -1857,7 +1857,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 #### `/api/xuat-hoa-don` · `src/dashboard/app/api/xuat-hoa-don/route.ts`
 - GET `/api/v1/hoa-don/xuat` → `src/clinicai/api/v1/routers/hoa_don.py:xuat_hoa_don` → XuatHoaDonService.xem, HoaDonMisaService.gan_trang_thai
 - GET `/api/v1/hoa-don/xuat/xlsx` → `src/clinicai/api/v1/routers/hoa_don.py:xuat_hoa_don_excel` → xlsx_misa
-- test: src/tests/services/test_thue_gtgt_db.py, src/tests/services/test_xuat_hoa_don_db.py, src/tests/services/test_hoa_don_misa_db.py
+- test: src/tests/services/test_thue_gtgt_db.py, src/tests/services/test_hoa_don_misa_db.py, src/tests/services/test_tai_chinh_sua_loi_2312_db.py (+1)
 - màn dùng: /xuat-hoa-don
 
 ## 3. Service → màn (223)
@@ -2222,7 +2222,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `luat_cskh` | `20260809000005_trang_thai_cskh_suy_ra.sql` | 0 |
 | `luot_dong_thoi_gian` | `20260923000002_projection_dong_thoi_gian.sql` | 2 |
 | `luot_ghi_chu` | `20261007640000_luot_ghi_chu.sql` | 0 |
-| `luot_phi_kham` | `20260928000100_phi_kham_theo_kiotviet.sql` | 0 |
+| `luot_phi_kham` | `20260928000100_phi_kham_theo_kiotviet.sql` | 1 |
 | `luot_phu_thu` | `20260928000099_phu_thu_kem_dich_vu.sql` | 0 |
 | `luot_vat_tu` | `20261003000000_vat_tu_ban_them.sql` | 3 |
 | `mau_xet_nghiem` | `20261105220000_mau_xet_nghiem.sql` | 1 |
@@ -2284,7 +2284,7 @@ Bảng còn sống (tạo bằng `CREATE TABLE`, chưa `DROP`). Đổi lược �
 | `semen_reference_range` | `20260804000019_andrology_catalogue.sql` | 0 |
 | `service_execution_attempt` | `20260922000001_service_lifecycle_v1_schema.sql` | 6 |
 | `service_log` | `20260714000001_baseline_schema.sql` | 0 |
-| `service_order` | `20260911000001_luot_kham_lat_1.sql` | 16 |
+| `service_order` | `20260911000001_luot_kham_lat_1.sql` | 17 |
 | `service_order_draft` | `20260915000008_service_order_draft.sql` | 0 |
 | `service_price` | `20260714000001_baseline_schema.sql` | 11 |
 | `service_selection_state` | `20260922000001_service_lifecycle_v1_schema.sql` | 0 |

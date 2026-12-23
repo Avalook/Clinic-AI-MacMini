@@ -75,14 +75,14 @@ WHERE pc.clinic_id=$1::uuid
  AND (pc.paid_at IS NOT NULL OR pc.status='CANCELLED')
  AND ($4::uuid IS NULL OR coalesce(v.location_id,a.location_id)=$4::uuid)
  AND ($5::text IS NULL OR pc.kind=$5)
- AND ((pc.paid_at >= $2 AND pc.paid_at < $3)
-   OR (pc.closed_at >= $2 AND pc.closed_at < $3)
+ AND (tstzrange($2,$3) @> pc.paid_at OR tstzrange($2,$3) @> pc.closed_at
+   -- Trả trộn: tiền mặt vào két từ lúc lập, trước ngày chuyển khoản về.
+   OR (tstzrange($2,$3) @> pc.created_at AND EXISTS(SELECT 1 FROM payment_cycle_phan x
+     WHERE x.cycle_id=pc.payment_cycle_id AND x.hinh_thuc='CASH'))
    OR EXISTS(SELECT 1 FROM payment_refund r WHERE r.clinic_id=pc.clinic_id
-     AND r.payment_cycle_id=pc.payment_cycle_id
-     AND ((r.status='COMPLETED' AND r.completed_at >= $2 AND r.completed_at < $3)
-       OR (r.status='PENDING' AND r.created_at >= $2 AND r.created_at < $3)
-       OR (r.status IN ('FAILED','CANCELLED')
-         AND r.closed_at >= $2 AND r.closed_at < $3))))
+     AND r.payment_cycle_id=pc.payment_cycle_id AND tstzrange($2,$3) @> (CASE r.status
+       WHEN 'COMPLETED' THEN r.completed_at WHEN 'PENDING' THEN r.created_at
+       ELSE r.closed_at END)))
 ORDER BY coalesce(pc.paid_at,pc.closed_at) DESC,pc.payment_cycle_id
 """
 _REFUNDS = """

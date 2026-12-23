@@ -89,7 +89,9 @@ def can_ghi_phan(
 
 _LUOT_SQL = """
 SELECT v.visit_id::text AS visit_id, v.clinic_patient_id::text AS khach,
-       v.created_at < coalesce(m.bat_dau, '-infinity') AS truoc_moc
+       -- Nạp đầu kỳ xong rồi thì việc mới của lượt cũ là phát sinh (như sổ doanh thu).
+       v.created_at < coalesce(m.bat_dau, '-infinity')
+           AND (NOT m.nap_xong OR m.nap_hong ? v.visit_id::text) AS truoc_moc
   FROM public.visit v
   LEFT JOIN public.tai_chinh_moc m ON m.clinic_id = v.clinic_id
  WHERE v.clinic_id = $1::uuid AND v.visit_id::text = ANY($2::text[])
@@ -97,7 +99,12 @@ SELECT v.visit_id::text AS visit_id, v.clinic_patient_id::text AS khach,
 
 _GOI_MOC_SQL = """
 SELECT 'lieu_trinh:' || lt.id::text AS phan, lt.clinic_patient_id::text AS khach,
-       lt.tao_luc < coalesce(m.bat_dau, '-infinity') AS truoc_moc
+       lt.tao_luc < coalesce(m.bat_dau, '-infinity')
+           AND (NOT m.nap_xong OR EXISTS (
+               SELECT 1 FROM public.visit v
+                WHERE v.clinic_id = lt.clinic_id
+                  AND v.clinic_patient_id = lt.clinic_patient_id
+                  AND m.nap_hong ? v.visit_id::text)) AS truoc_moc
   FROM public.lieu_trinh lt
   LEFT JOIN public.tai_chinh_moc m ON m.clinic_id = lt.clinic_id
  WHERE lt.clinic_id = $1::uuid AND lt.clinic_patient_id::text = ANY($2::text[])

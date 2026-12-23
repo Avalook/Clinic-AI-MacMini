@@ -17,8 +17,10 @@ import { useState } from "react";
 import Button from "@/components/ui/Button";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
 
-/** Máy chủ tính: số phải trả khách = đã thu − đã hoàn, không phải nguyên tổng phiếu. */
+/** Máy chủ tính: số phải trả khách = tiền thật đang giữ − đã hoàn, không phải nguyên
+ *  tổng phiếu. Trả trộn chờ xác minh thì chỉ phần tiền mặt; trả bằng ví thì 0. */
 interface XemTruoc {
+  tra_vi: boolean;
   da_thu: number;
   da_hoan: number;
   phai_tra: number;
@@ -36,9 +38,11 @@ function cauHoi(x: XemTruoc | null): string {
       ? `Phải trả khách ${x.phai_tra.toLocaleString("vi-VN")}đ${
           x.da_hoan > 0 ? ` (đã thu ${x.da_thu.toLocaleString("vi-VN")}đ, đã hoàn ${x.da_hoan.toLocaleString("vi-VN")}đ)` : ""
         }.`
-      : x.da_thu > 0
-        ? "Đã hoàn đủ tiền, không phải trả thêm."
-        : "Chưa nhận tiền, không phải trả khách.",
+      : x.tra_vi
+        ? "Tiền tự về ví khách, không trả tiền mặt."
+        : x.da_thu > 0
+          ? "Đã hoàn đủ tiền, không phải trả thêm."
+          : "Chưa nhận tiền, không phải trả khách.",
     ve > 0 ? "Thuốc đã giao tự về đúng chỗ đã lấy (quầy hoặc kho) — khách đã mang đi thì nhận lại thuốc." : "",
     x.co_hoa_don_cong_ty ? "Phiếu này có hoá đơn công ty — báo kế toán xử lý hoá đơn." : "",
     x.da_xuat_misa ? "Phiếu này đã xuất sang MISA — báo kế toán điều chỉnh bên MISA." : "",

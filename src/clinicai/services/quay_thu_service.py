@@ -1169,16 +1169,16 @@ class QuayThuService:
                    AND pc.paid_at IS NOT NULL
                    AND ($8::uuid IS NULL OR pc.created_by=$8::uuid
                         OR pc.confirmed_by=$8::uuid)
-                   AND ($6::timestamptz[] IS NULL OR EXISTS(
-                        SELECT 1 FROM unnest($6::timestamptz[],$7::timestamptz[])
-                        AS allowed(start_at,end_at)
-                        WHERE (CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                          ELSE pc.paid_at END)>=allowed.start_at
-                          AND (CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                          ELSE pc.paid_at END)<allowed.end_at))
-                   AND ((CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                        ELSE pc.paid_at END) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-                       BETWEEN $2 AND $3
+                   -- Trả trộn: phần tiền mặt đã vào két từ lúc lập phiếu.
+                   AND EXISTS(SELECT 1 FROM (VALUES (pc.created_by=$8::uuid OR EXISTS(
+                         SELECT 1 FROM payment_cycle_phan x WHERE x.hinh_thuc='CASH'
+                            AND x.cycle_id=pc.payment_cycle_id), pc.created_at),
+                       (pc.created_by IS DISTINCT FROM $8::uuid, pc.paid_at)) m(co,luc)
+                     WHERE m.co AND ($6::timestamptz[] IS NULL OR EXISTS(
+                         SELECT 1 FROM unnest($6::timestamptz[],$7::timestamptz[])
+                         AS k(tu,den) WHERE m.luc>=k.tu AND m.luc<k.den))
+                       AND (m.luc AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                           BETWEEN $2 AND $3)
                    -- Chỉ sổ của cơ sở đang đứng ($5 NULL = không lọc).
                    AND coalesce(v.location_id, ah.location_id, $5::uuid)
                        IS NOT DISTINCT FROM

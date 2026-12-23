@@ -91,6 +91,7 @@ from clinicai.services.service_selection_service import (
     ap_lua_chon,
     validate_input,
 )
+from clinicai.services.tai_chinh.doc.xem_truoc_hoan_tac import tien_tra_khi_hoan_tac
 from clinicai.services.tai_chinh.ghi.bu_no import bu_no_cung_luot
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import CAU_QUA_CA, chan_qua_ca
 from clinicai.services.tai_chinh.ghi.hoan_tac_thu import phat_hoan_tac as _phat_hoan_tac
@@ -1651,74 +1652,9 @@ class PaymentService:
         payment_cycle_id: str,
         identity: StaffIdentity,
     ) -> dict[str, Any]:
-        """Câu xác nhận của nút Hoàn tác — MÁY CHỦ tính số phải trả khách = đã thu
-        − đã hoàn xong, không phải nguyên tổng phiếu. Chỉ đọc."""
-        lan = await self._pool.fetchrow(
-            """
-            SELECT c.status, c.kind, c.amount,
-                   coalesce((SELECT sum(r.amount) FROM payment_refund r
-                              WHERE r.clinic_id = c.clinic_id
-                                AND r.payment_cycle_id = c.payment_cycle_id
-                                AND r.status = 'COMPLETED'), 0) AS da_hoan,
-                   EXISTS (SELECT 1 FROM payment_refund r
-                            WHERE r.clinic_id = c.clinic_id
-                              AND r.payment_cycle_id = c.payment_cycle_id
-                              AND r.status = 'PENDING') AS co_hoan_cho,
-                   EXISTS (SELECT 1 FROM hoa_don_cong_ty h
-                            WHERE h.clinic_id = c.clinic_id
-                              AND h.payment_cycle_id = c.payment_cycle_id
-                              AND h.bo_luc IS NULL) AS co_hoa_don_cong_ty,
-                   EXISTS (SELECT 1 FROM hoa_don_misa_xuat_dong d
-                             JOIN hoa_don_misa_xuat x
-                               ON x.id = d.xuat_id AND x.clinic_id = d.clinic_id
-                            WHERE d.clinic_id = c.clinic_id
-                              AND d.payment_cycle_id = c.payment_cycle_id
-                              AND x.huy_luc IS NULL) AS da_xuat_misa,
-                   coalesce((SELECT sum(g.so_luong)
-                               FROM thuoc_giao_chua_gan_lo g
-                               JOIN prescription p
-                                 ON p.id = g.prescription_id
-                                AND p.clinic_id = g.clinic_id
-                               /* rx:gom-ca-lich-su: đơn đã giao, kể cả đã đính chính */
-                              WHERE g.clinic_id = c.clinic_id
-                                AND p.visit_id = c.visit_id AND c.kind = 'thuoc'
-                                AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL), 0)
-                   + coalesce((SELECT sum(-t.quantity
-                                   - public.so_da_tra(t.clinic_id, t.id))
-                                 FROM inventory_txn t
-                                 JOIN prescription p
-                                   ON p.id = t.ref_id AND p.clinic_id = t.clinic_id
-                                 /* rx:gom-ca-lich-su: đã giao, kể cả đã đính chính */
-                                WHERE t.clinic_id = c.clinic_id
-                                  AND p.visit_id = c.visit_id AND c.kind = 'thuoc'
-                                  AND t.txn_type = 'DISPENSE'
-                                  AND t.ref_type = 'prescription'
-                                  AND NOT EXISTS (
-                                      SELECT 1 FROM inventory_txn r
-                                       WHERE r.txn_type = 'DISPENSE_REVERSAL'
-                                         AND r.reverses_txn_id = t.id)), 0)
-                       AS thuoc_ve_quay
-              FROM payment_cycle c
-             WHERE c.clinic_id = $1::uuid AND c.payment_cycle_id = $2::uuid
-            """,
-            identity.clinic_id,
-            payment_cycle_id,
-        )
-        if lan is None:
-            raise NotFoundError("Không tìm thấy lần thu này.")
-        da_thu = int(lan["amount"] or 0) if lan["status"] == "PAID" else 0
-        da_hoan = int(lan["da_hoan"])
-        return {
-            "status": lan["status"],
-            "kind": lan["kind"],
-            "da_thu": da_thu,
-            "da_hoan": da_hoan,
-            "phai_tra": max(da_thu - da_hoan, 0),
-            "co_hoan_cho": bool(lan["co_hoan_cho"]),
-            "co_hoa_don_cong_ty": bool(lan["co_hoa_don_cong_ty"]),
-            "da_xuat_misa": bool(lan["da_xuat_misa"]),
-            "thuoc_ve_quay": Decimal(str(lan["thuoc_ve_quay"])),
-        }
+        """Câu xác nhận của nút Hoàn tác (``tai_chinh/doc/xem_truoc_hoan_tac``)."""
+        cid = identity.clinic_id
+        return await tien_tra_khi_hoan_tac(self._pool, cid, payment_cycle_id)
 
     async def hoan_tac(
         self,

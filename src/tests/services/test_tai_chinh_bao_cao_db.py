@@ -309,7 +309,8 @@ def test_bang_thu_ngan_dem_khach_va_don() -> None:
         _viec(visit_id="v2", payment_cycle_id="p2"),  # khách ấy, lượt khác
         _viec(kind="thuoc", payment_cycle_id="t1"),
         _viec(kind="thuoc", payment_cycle_id="t2"),
-        _viec(payment_cycle_id="p9", visit_id=None),  # dữ liệu cũ, không rõ người
+        # dữ liệu cũ, không rõ người thu
+        _viec(payment_cycle_id="p9", visit_id=None, boi=None),
     ]
     dv, thuoc = bang_thu_ngan(
         ds,

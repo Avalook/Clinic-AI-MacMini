@@ -3,6 +3,8 @@
 Một luật cho mọi màn (kế hoạch tài chính mục 6, chặng 1):
 - tiền mặt tính lúc thu; chuyển khoản tính lúc xác minh tiền về (``paid_at``) —
   lần chờ chưa về, lần chờ bị huỷ (CANCELLED) không là tiền;
+- trả trộn tiền mặt + chuyển khoản: phần tiền mặt vào két lúc LẬP phiếu, của người
+  lập, không đợi chuyển khoản; huỷ lần chờ thì phần ấy ra lúc huỷ;
 - huỷ phiếu tính lúc huỷ (``closed_at``), chỉ phần CHƯA hoàn (hoàn rồi huỷ thì két
   không giảm hai lần — ``huy_rong_theo_phan``);
 - hoàn tính lúc chi xong (``completed_at``); phiếu hoàn còn chờ không là tiền ra;
@@ -120,6 +122,21 @@ def _tien_theo_hinh_thuc(p: Phan) -> dict[str | None, int]:
     return o
 
 
+def tien_mat_truoc(lan: Mapping[str, Any], goc: Phan) -> int:
+    """Phần tiền mặt đã vào két từ lúc lập phiếu, trước khi chuyển khoản về. 0 = lần
+    thu một hình thức, hoặc tiền về ngay lúc lập. Thuần."""
+    lap, thu = lan.get("created_at"), lan["paid_at"]
+    o = _tien_theo_hinh_thuc(goc)
+    if lap is None or not o.get("TRANSFER") or (thu is not None and lap >= thu):
+        return 0
+    return o.get("CASH", 0)
+
+
+def _bot_tien_mat(phan: Phan, truoc: int) -> Phan:
+    """Các phần còn phải ghi lúc tiền về: bớt tiền mặt đã ghi từ lúc lập phiếu."""
+    return [(ht, so - truoc if ht == "CASH" else so) for ht, so in phan]
+
+
 def su_viec_cua_lan_thu(
     lan: Mapping[str, Any], tu: datetime, den: datetime
 ) -> list[SuViecTien]:
@@ -132,13 +149,13 @@ def su_viec_cua_lan_thu(
 
     def ghi(
         loai: LoaiTien,
-        luc: datetime,
+        luc: datetime | None,
         ht: str | None,
         so: int,
         boi: Any,
         tk: Any = None,
     ) -> None:
-        if so and tu <= luc < den:
+        if so and luc is not None and tu <= luc < den:
             if ht == "TRANSFER" and loai != "DOI_TAI_KHOAN":
                 tk = _tai_khoan_luc(lan, doi_tk, luc)
             tra.append(
@@ -157,8 +174,14 @@ def su_viec_cua_lan_thu(
                 )
             )
 
+    truoc = tien_mat_truoc(lan, ds[0][1])  # 0 thì ``ghi`` bỏ qua
+    ghi("THU", lan.get("created_at"), "CASH", truoc, lan.get("nguoi_lap"))
+    if lan["paid_at"] is None:
+        if lan["status"] == "CANCELLED":
+            ghi("HUY", lan["closed_at"], "CASH", -truoc, lan["nguoi_huy"])
+        return tra
     thu: datetime = lan["paid_at"]
-    for ht, so in _ban_luc(ds, thu):
+    for ht, so in _bot_tien_mat(_ban_luc(ds, thu), truoc):
         ghi("THU", thu, ht, so, lan["nguoi_thu"])
     huy: datetime | None = lan["closed_at"] if lan["status"] == "VOIDED" else None
     for i in range(1, len(ds)):
@@ -201,9 +224,15 @@ _LOC = """LEFT JOIN visit v ON v.visit_id = {b}.visit_id AND v.clinic_id = {b}.c
    AND ($4::uuid IS NULL OR v.clinic_patient_id = $4::uuid)
    AND ($5::uuid IS NULL OR coalesce(v.location_id, ah.location_id) = $5::uuid)"""
 
+_CO_TIEN_MAT = """EXISTS (
+            SELECT 1 FROM payment_cycle_phan m
+             WHERE m.clinic_id = pc.clinic_id AND m.cycle_id = pc.payment_cycle_id
+               AND m.hinh_thuc = 'CASH')"""
+
 _LAN_THU_SQL = f"""
 SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
-       pc.status, pc.amount, pc.method, pc.paid_at, pc.closed_at,
+       pc.status, pc.amount, pc.method, pc.created_at, pc.paid_at, pc.closed_at,
+       pc.created_by::text AS nguoi_lap,
        pc.tai_khoan_nhan_id::text AS tai_khoan_id,
        coalesce(pc.confirmed_by, pc.created_by)::text AS nguoi_thu,
        pc.closed_by::text AS nguoi_huy,
@@ -236,9 +265,12 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
            AND r.method = 'CASH') AS da_hoan_tm
   FROM payment_cycle pc
   {_LOC.format(b="pc")}
-   AND pc.status IN ('PAID', 'VOIDED') AND pc.paid_at IS NOT NULL
+   AND ((pc.status IN ('PAID', 'VOIDED') AND pc.paid_at IS NOT NULL)
+        OR (pc.status IN ('PENDING_VERIFICATION', 'CANCELLED') AND {_CO_TIEN_MAT}))
    AND ((pc.paid_at >= $2 AND pc.paid_at < $3)
-        OR (pc.status = 'VOIDED' AND pc.closed_at >= $2 AND pc.closed_at < $3)
+        OR (pc.status IN ('VOIDED', 'CANCELLED')
+            AND pc.closed_at >= $2 AND pc.closed_at < $3)
+        OR (pc.created_at >= $2 AND pc.created_at < $3 AND {_CO_TIEN_MAT})
         OR EXISTS (SELECT 1 FROM payment_cycle_doi_hinh_thuc d
                     WHERE d.clinic_id = pc.clinic_id
                       AND d.cycle_id = pc.payment_cycle_id
