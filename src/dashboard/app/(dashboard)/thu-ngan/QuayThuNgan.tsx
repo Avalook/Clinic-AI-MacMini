@@ -124,6 +124,8 @@ interface DaBoChiDinh {
 
 interface TienThua {
   tong: number;
+  dang_thua: number;
+  theo_hinh_thuc?: Record<string, number>;
   ly_do_khong_hoan?: string | null;
   dong: {
     order_id: string | null;
@@ -1033,10 +1035,8 @@ export default function QuayThuNgan({
   );
 }
 
-/** TIỀN THỪA (hoàn tác chỉ định đã thu, 01/10/2026): khoản đã thu cho dịch vụ
- *  nay đã bỏ / không làm. Quầy KHÔNG tự trả: hoàn cho khách (Hoàn tiền / Huỷ
- *  phiếu ở tab "Đã thanh toán hôm nay") hoặc trừ vào dịch vụ khác khi thu. Số
- *  tiền máy chủ tính, màn chỉ vẽ. */
+/** TIỀN THỪA: khoản đã thu cho dịch vụ nay đã bỏ / không làm, không quá ví còn.
+ *  Số tiền máy chủ tính, màn chỉ vẽ. */
 function TienThuaKhoi({
   tt,
   visitId,
@@ -1077,7 +1077,7 @@ function TienThuaKhoi({
       <div className="mt-2">
         {/* HOÀN TIỀN THỪA (E2b; G4d R6): máy hoàn ĐÚNG số còn thừa, mặc định
             theo hình thức khách đã trả, đổi được. Máy chủ kiểm lego lại. */}
-        <NutHoanTienThua visitId={visitId} tong={tt.tong} nhan="Hoàn tiền thừa" lyDoKhong={tt.ly_do_khong_hoan} onDoi={onDoi} />
+        <NutHoanTienThua visitId={visitId} tong={tt.tong} dangThua={tt.dang_thua} theoHinhThuc={tt.theo_hinh_thuc} nhan="Hoàn tiền thừa" lyDoKhong={tt.ly_do_khong_hoan} onDoi={onDoi} />
       </div>
       <p className="mt-1 text-meta text-ink-muted">
         Máy hoàn đúng số còn thừa của từng dòng. Khách không lấy lại: tiền nằm trong ví khách, lần sau

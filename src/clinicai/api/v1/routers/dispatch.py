@@ -472,18 +472,17 @@ async def checkout_huy_ghi_no(
     )
 
 
-class TienThuaRequest(BaseModel):
+class HoanTienThuaRequest(BaseModel):
     visit_id: UUID
     ly_do: str | None = Field(default=None, max_length=500)
-
-
-class HoanTienThuaRequest(TienThuaRequest):
     #: Bỏ trống = theo hình thức khách đã trả của từng lần thu gốc (G4d, R6).
     hinh_thuc: Literal["CASH", "TRANSFER", "QR"] | None = None
+    #: Số ghi trên nút + tổng tiền thừa màn đang thấy; đã đổi → 409. Trống = hết.
+    so_tien: int | None = Field(default=None, gt=0, lt=10**11)
+    da_thay: int | None = Field(default=None, ge=0, lt=10**11)
 
 
-#: Hoàn tiền thừa = lego Thu tiền dịch vụ (Tuyền 06/10/2026, "ai có node cũng
-#: được"); lệnh tự kiểm lại trong giao dịch.
+#: Ai có lego Thu tiền dịch vụ; lệnh tự kiểm lại trong giao dịch.
 _HOAN_TIEN_THUA_GUARD = get_current_identity
 
 
@@ -493,9 +492,8 @@ async def checkout_hoan_tien_thua(
     identity: StaffIdentity = Depends(_HOAN_TIEN_THUA_GUARD),
     pool: asyncpg.Pool = Depends(get_db_pool),
 ) -> dict[str, Any]:
-    """ "Đã hoàn cho khách": máy hoàn ĐÚNG phần tiền thừa còn lại của lượt —
-    chỉ định đã bỏ / không làm, dịch vụ khám đã bỏ (06/10/2026, E2) — theo
-    hình thức khách đã trả, hoặc ``hinh_thuc`` người bấm chọn."""
+    """Hoàn tiền thừa của lượt (chỉ định, dịch vụ khám đã bỏ), theo hình thức khách
+    đã trả hoặc ``hinh_thuc`` người bấm chọn."""
     from clinicai.services.hoan_tien_service import HoanTienService
     from clinicai.services.payment_access_service import authorize_payment
 
@@ -507,6 +505,8 @@ async def checkout_hoan_tien_thua(
         visit_id=str(body.visit_id),
         reason=body.ly_do,
         method=body.hinh_thuc,
+        so_tien=body.so_tien,
+        da_thay=body.da_thay,
     )
 
 

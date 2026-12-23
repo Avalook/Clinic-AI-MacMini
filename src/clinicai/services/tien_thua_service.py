@@ -278,8 +278,10 @@ def tom_tat_khi_ve(dong: list[dict[str, Any]]) -> dict[str, Any]:
 async def tien_thua_khi_ve(
     conn: asyncpg.Connection, clinic_id: str, visit_id: str
 ) -> dict[str, Any]:
-    dong = (await dong_tien_thua(conn, clinic_id, [visit_id])).get(visit_id, [])
-    return tom_tat_khi_ve(dong)
+    from clinicai.services.tai_chinh.doc.hoan_duoc import dong_hoan_duoc
+
+    dong, dang_thua = await dong_hoan_duoc(conn, clinic_id, visit_id)
+    return {**tom_tat_khi_ve(dong), "dang_thua": dang_thua}
 
 
 _HOAN_TIEN_THUA_SQL = """

@@ -36,7 +36,9 @@ export interface DongNo {
 /** Tiền thừa lúc về — máy chủ tính, màn chỉ vẽ. Chỉ BÁO, không chặn check-out
  *  (21/12, tài chính 3d): tiền thừa đã vào ví khách, hoàn ngay nếu khách muốn. */
 export interface TienThuaKhiVe {
+  /** Hoàn được lúc này (không quá ví còn). */
   tong: number;
+  dang_thua: number;
   /** Số thừa theo hình thức khách đã trả — mặc định hoàn theo đó (G4d, R6). */
   theo_hinh_thuc?: Record<string, number>;
   /** Vì sao người này không hoàn được — hiện thay nút. */
@@ -193,6 +195,7 @@ export default function KhoanNoKhiVe({
               <NutHoanTienThua
                 visitId={visitId}
                 tong={tt.tong}
+                dangThua={tt.dang_thua}
                 theoHinhThuc={tt.theo_hinh_thuc}
                 lyDoKhong={tt.ly_do_khong_hoan}
                 onDoi={onDoi}

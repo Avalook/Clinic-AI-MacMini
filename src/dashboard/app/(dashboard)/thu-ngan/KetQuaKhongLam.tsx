@@ -19,6 +19,7 @@ export type KetQuaBo = {
   vaoVi: number;
   /** Máy chủ: nút Hoàn sẽ hoàn bao nhiêu, theo hình thức — gồm cả tiền thừa cũ của lượt. */
   hoanDuoc: Record<string, number>;
+  dangThua: number;
   buNo: number;
   giu: number;
   soSuaId: string | null;
@@ -28,6 +29,7 @@ export type KetQuaBo = {
 export default function KetQuaKhongLam({ kq, onXong }: { kq: KetQuaBo; onXong: () => void }) {
   const [dang, setDang] = useState(false);
   const [loi, setLoi] = useState<string | null>(null);
+  const hoanDuoc = Object.values(kq.hoanDuoc).reduce((a, b) => a + b, 0);
 
   async function hoanTac() {
     if (!kq.soSuaId) return;
@@ -53,10 +55,11 @@ export default function KetQuaKhongLam({ kq, onXong }: { kq: KetQuaBo; onXong: (
         </p>
       ) : null}
       <div className="flex flex-wrap items-start gap-2">
-        {kq.vaoVi > 0 ? (
+        {hoanDuoc > 0 ? (
           <NutHoanTienThua
             visitId={kq.visitId}
-            tong={Object.values(kq.hoanDuoc).reduce((a, b) => a + b, 0)}
+            tong={hoanDuoc}
+            dangThua={kq.dangThua}
             theoHinhThuc={kq.hoanDuoc}
             nhan="Hoàn cho khách"
             lyDoKhong={kq.lyDoKhong}

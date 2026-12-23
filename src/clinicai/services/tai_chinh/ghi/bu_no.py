@@ -254,21 +254,21 @@ async def sau_khi_bo(
 ) -> dict[str, int | str | dict[str, int] | None]:
     """Phần tiền trong câu trả lời của lệnh bỏ chỉ định: ``bu_no`` đã trừ vào khoản
     thiếu của lượt, ``tien_thua`` còn vào ví, ``hoan_duoc`` {hình thức: tiền} mà nút
-    Hoàn sẽ hoàn (CẢ tiền thừa cũ của lượt, không chỉ món vừa bỏ), và vì sao người
-    này không hoàn được."""
+    Hoàn sẽ hoàn (CẢ tiền thừa cũ của lượt, không chỉ món vừa bỏ, nhưng không quá ví
+    còn), ``dang_thua`` màn gửi kèm lệnh hoàn, và vì sao người này không hoàn được."""
+    from clinicai.services.tai_chinh.doc.hoan_duoc import dong_hoan_duoc
     from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import ly_do_khong_hoan
 
     bu = await bu_no_cung_luot(conn, identity, visit_id) if thua > 0 else 0
     con = max(thua - bu, 0)
-    dong = (
-        (await dong_tien_thua(conn, identity.clinic_id, [visit_id])).get(visit_id, [])
-        if con
-        else []
+    dong, dang_thua = (
+        await dong_hoan_duoc(conn, identity.clinic_id, visit_id) if con else ([], 0)
     )
     return {
         "tien_thua": con,
         "bu_no": bu,
         "hoan_duoc": gom_theo_hinh_thuc(dong),
+        "dang_thua": dang_thua,
         "ly_do_khong_hoan": ly_do_khong_hoan(
             identity, any(d["phieu_cu"] for d in dong)
         ),

@@ -9,21 +9,31 @@ from typing import Any
 
 import asyncpg
 
+from clinicai.services.tai_chinh.doc.hoan_duoc import cat_theo_vi
 from clinicai.services.tien_thua_service import (
     da_bu_cua_cac_luot,
     dong_tien_thua,
+    gom_theo_hinh_thuc,
     tru_da_bu,
 )
 
 
 async def tien_thua_cua_luot(
-    conn: asyncpg.Connection, clinic_id: str, visit_ids: list[str]
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    visit_ids: list[str],
+    *,
+    vi: dict[str, int] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """TIỀN THỪA ở quầy thu: đã thu cho dịch vụ nay đã BỎ chỉ định / không làm.
 
     Lượt → {"tong", "phieu_cu", "dong": [{order_id, ten, so_tien, ly_do, loai}]}. Số
     đã hoàn (đang làm hoặc xong) và số đã bù nợ cùng lượt được trừ ra; về 0 thì không
     còn dòng. Không động vào phiếu thu. Chỉ đọc.
+
+    ``vi`` (lượt → ví khách còn): quầy có nút hoàn nên không ghi quá số ví còn.
+    ``theo_hinh_thuc`` là hình thức sẽ chi khi hoàn đúng ``tong``; ``dang_thua`` màn
+    gửi kèm lệnh hoàn (``hoan_vi_mot_phan``).
     """
     if not visit_ids:
         return {}
@@ -50,13 +60,20 @@ async def tien_thua_cua_luot(
         # Phần bù lấy ở tiền gửi ví trước (``tru_da_bu``) — khối này không kể dòng ấy.
         gui = sum(int(d["so_tien"]) for d in ds if d["source_type"] == "nap_vi")
         dong = tru_da_bu(out[vid]["dong"], max(da_bu.get(vid, 0) - gui, 0))
+        if vi is not None and vid in vi:
+            qua = sum(int(d["so_tien"]) for d in dong) - max(vi[vid], 0)
+            dong = tru_da_bu(dong, max(qua, 0))
         if not dong:
             del out[vid]
             continue
         con = tru_da_bu(ds, da_bu.get(vid, 0))
+        tong = sum(int(d["so_tien"]) for d in dong)
+        se_hoan = cat_theo_vi(con, tong)
         out[vid] = {
-            "tong": sum(int(d["so_tien"]) for d in dong),
-            "phieu_cu": any(d["phieu_cu"] for d in con),
+            "tong": tong,
+            "phieu_cu": any(d["phieu_cu"] for d in se_hoan),
+            "theo_hinh_thuc": gom_theo_hinh_thuc(se_hoan),
+            "dang_thua": sum(int(d["so_tien"]) for d in con),
             "dong": dong,
         }
     return out

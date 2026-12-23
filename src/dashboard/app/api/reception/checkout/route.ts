@@ -59,15 +59,13 @@ export async function POST(request: Request) {
   // TIỀN THỪA: hoàn đúng số. "Giữ lại" đã bỏ (21/12, tài chính 3d — tiền thừa
   // tự nằm trong ví khách).
   if (hanhDong === "hoan_tien_thua") {
-    const { visit_id, ly_do, hinh_thuc } = body as {
-      visit_id?: unknown;
-      ly_do?: unknown;
-      hinh_thuc?: unknown;
-    };
+    const { visit_id, ly_do, hinh_thuc, so_tien, da_thay } = body as Record<string, unknown>;
     return proxyJsonToBackend("POST", "/api/v1/reception/checkout/hoan-tien-thua", {
       visit_id,
       ly_do,
       hinh_thuc,
+      so_tien,
+      da_thay,
     });
   }
   if (hanhDong === "ghi_no" || hanhDong === "huy_ghi_no") {
