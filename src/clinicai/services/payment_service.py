@@ -1501,9 +1501,8 @@ class PaymentService:
                         "Phiếu này còn khoản hoàn chuyển khoản đang chờ — xác nhận "
                         "hoặc huỷ khoản hoàn đó trước khi hoàn tác."
                     )
-                # Phiếu DỊCH VỤ huỷ không còn giữ phủ (thu lại được), nên phiếu đã
-                # có khoản hoàn (chờ hoặc xong) không được huỷ: huỷ thêm là trả
-                # tiền khách hai lần. Thuốc giữ luật CP5 R7 (đã hoàn vẫn huỷ được).
+                # Phiếu DỊCH VỤ đã có khoản hoàn (chờ/xong) thì không huỷ: trả hai lần.
+                # Thuốc hoàn rồi vẫn huỷ được (CP5 R7), giờ huỷ không trước giờ hoàn.
                 if kind == "dich_vu" and await conn.fetchval(
                     "SELECT EXISTS (SELECT 1 FROM payment_refund"
                     " WHERE clinic_id = $1::uuid AND payment_cycle_id = $2::uuid"
@@ -1522,8 +1521,9 @@ class PaymentService:
                     await conn.execute(
                         """
                         UPDATE payment_cycle
-                           SET status = 'VOIDED', closed_at = now(),
-                               closed_by = $2::uuid, close_reason = $3
+                           SET status = 'VOIDED', closed_by = $2::uuid, close_reason=$3,
+                               closed_at = greatest(now(), (SELECT max(completed_at)
+                                 FROM payment_refund WHERE payment_cycle_id = $1::uuid))
                          WHERE payment_cycle_id = $1::uuid AND status = 'PAID'
                         """,
                         payment_cycle_id,
