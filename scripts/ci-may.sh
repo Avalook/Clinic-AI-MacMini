@@ -144,6 +144,7 @@ job_frontend() {
 job_infra() {
   set -e
   ./scripts/tests/test-infra-safety.sh
+  ./scripts/tests/test-deploy-staging-chan-de.sh
 }
 
 job_portability() {

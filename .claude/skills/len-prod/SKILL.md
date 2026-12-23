@@ -13,7 +13,10 @@ chưa có thì nói rõ và dừng. Lệnh đưa người khác chạy trên VPS
 **Nhịp lên:** theo `CLAUDE.md` QUY TRÌNH mục 5–6 — PR xanh gom đợt lên staging
 (`scripts/deploy-staging.sh <nhánh đợt>` + áp migration DB staging, `docs/STAGING.md`),
 người thật bấm theo kịch bản, ĐẠT → merge cả đợt → deploy prod **một lần** ghim đúng
-SHA đã thử trên staging. Staging chỉ chạy một bản — deploy PR lẻ sẽ đè nhau.
+SHA đã thử trên staging. Staging chỉ chạy một bản — deploy PR lẻ sẽ đè nhau;
+từ 08/12 `deploy-staging.sh` tự DỪNG nếu ref mới không chứa SHA đang chạy (dòng cuối
+`~/.local/state/clinicai-staging-deploy.log`) và in lệnh gộp — soạn đợt mới từ chính
+bản đó, đừng thêm `STAGING_CHO_DE=1` trừ khi Tuyền cố ý bỏ bản đang chạy.
 
 ## CI
 
