@@ -89,20 +89,30 @@ def test_ca_bien_ten() -> None:
 
 def test_ho_so_cu_giu_ten_bo_ly_do() -> None:
     """Hồ sơ Notion: giờ 00:00 giả nên không có "bấm dồn", tên vẫn đủ."""
-    kq = dung_hanh_trinh_khach(
-        luot={
-            "visit_id": "v",
-            "status": "COMPLETED",
-            "checked_in_at": p(0),
-            "closed_at": p(0),
-            "ho_so_cu": True,
-        },
-        su_kien=[("vitals.recorded", p(0), {})],
-        chi_dinh=[],
-        hang=[],
-        phien=[],
-    )
-    g = kq["gon"]
+
+    def gon(ho_so_cu: bool) -> dict[str, Any]:
+        kq = dung_hanh_trinh_khach(
+            luot={
+                "visit_id": "v",
+                "status": "COMPLETED",
+                "checked_in_at": p(0),
+                "closed_at": p(0),
+                "ho_so_cu": ho_so_cu,
+            },
+            su_kien=[
+                ("consultation.started", p(0), {"loai": "PRIMARY"}),
+                ("consultation.completed", p(0), {"loai": "PRIMARY"}),
+            ],
+            chi_dinh=[],
+            hang=[],
+            phien=[],
+        )
+        g: dict[str, Any] = kq["gon"]
+        return g
+
+    # Cùng dữ liệu, lượt thường CÓ lý do — nếu không, test dưới luôn xanh.
+    assert any(gon(False)["doan_ly_do"])
+    g = gon(True)
     assert g["doan_ten"][0] == TEN_NGAN["CHECK_IN"]
     assert g["doan_ten"][-1] == TEN_NGAN["CHECK_OUT"]
     assert not any(g["doan_ly_do"]) and not any(g["doan_bam_don"])

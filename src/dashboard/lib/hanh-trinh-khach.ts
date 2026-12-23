@@ -333,7 +333,7 @@ export function moTaDoan(d: TrangThaiBuoc, lyDo?: string | null): string {
   return lyDo ? `${CHU_DOAN[d]}, bấm dồn? (${lyDo})` : CHU_DOAN[d];
 }
 
-/** Ghi chú bước Khám:"Chỉ định 3 dịch vụ · thu tiền 10:56 (Vũ Thu Hà)". */
+/** Ghi chú bước Khám: "Chỉ định 3 dịch vụ · thu tiền 10:56 (Vũ Thu Hà)". */
 export function ghiChuKham(b: BuocHanhTrinh): string {
   const ra: string[] = [];
   if (b.so_chi_dinh) ra.push(`Chỉ định ${b.so_chi_dinh} dịch vụ`);
