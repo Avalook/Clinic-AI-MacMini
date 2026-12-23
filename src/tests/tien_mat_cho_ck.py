@@ -1,5 +1,5 @@
-"""Sổ gốc: tiền mặt của phiếu trả trộn mà chuyển khoản chưa về (tính riêng, không gọi
-hàm nào của phần mềm — dùng làm đáp án đối chiếu)."""
+"""Sổ gốc: tiền mặt của phiếu trả trộn vào két lúc LẬP phiếu, không phải lúc chuyển
+khoản về (tính riêng, không gọi hàm nào của phần mềm — dùng làm đáp án đối chiếu)."""
 
 from __future__ import annotations
 
@@ -22,18 +22,27 @@ def trong_khung(tu: datetime, den: datetime) -> Callable[[Any], bool]:
 async def tien_mat_cho_ck(
     pool: asyncpg.Pool, clinic: str, tu: datetime, den: datetime
 ) -> tuple[int, int]:
-    """(vào két lúc lập phiếu, ra két lúc huỷ khi còn chờ) trong ``[tu, den)``."""
-    r = await pool.fetchrow(
-        "SELECT coalesce(sum(p.so_tien) FILTER (WHERE c.created_at >= $2"
-        "                                        AND c.created_at < $3), 0) AS vao,"
-        "       coalesce(sum(p.so_tien) FILTER (WHERE c.status = 'CANCELLED'"
-        "             AND c.closed_at >= $2 AND c.closed_at < $3), 0) AS ra"
-        "  FROM payment_cycle c JOIN payment_cycle_phan p"
+    """(vào két, ra két) trong ``[tu, den)``, cộng thêm vào số tính theo giờ tiền về.
+
+    Phiếu còn chờ hoặc huỷ lúc chờ: tiền mặt vào lúc lập, ra lúc huỷ. Phiếu mà chuyển
+    khoản đã về: nơi gọi đã tính cả phiếu ở giờ tiền về, nên ở đây chuyển phần tiền mặt
+    về giờ lập — cộng ở giờ lập, bớt ở giờ tiền về (cùng khung thì bù nhau thành 0)."""
+    dong = await pool.fetch(
+        "SELECT c.status, c.created_at, c.paid_at, c.closed_at, p.so_tien"
+        "  FROM payment_cycle c"
+        "  JOIN payment_cycle_phan p"
         "    ON p.cycle_id = c.payment_cycle_id AND p.hinh_thuc = 'CASH'"
         " WHERE c.clinic_id = $1::uuid"
-        "   AND c.status IN ('PENDING_VERIFICATION', 'CANCELLED')",
+        "   AND EXISTS (SELECT 1 FROM payment_cycle_phan k"
+        "                WHERE k.cycle_id = c.payment_cycle_id"
+        "                  AND k.hinh_thuc = 'TRANSFER')",
         clinic,
-        tu,
-        den,
     )
-    return int(r["vao"]), int(r["ra"])
+    trong = trong_khung(tu, den)
+    vao = ra = 0
+    for r in dong:
+        so = int(r["so_tien"])
+        vao += so * (trong(r["created_at"]) - trong(r["paid_at"]))
+        if r["status"] == "CANCELLED":
+            ra += so * trong(r["closed_at"])
+    return vao, ra
