@@ -11,7 +11,7 @@ thu" cộng đúng ô tổng; phiếu trả trộn còn chờ chuyển khoản p
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 import asyncpg
@@ -20,8 +20,10 @@ import pytest
 from clinicai.api.identity import ClinicRole
 from clinicai.core.clock import CLINIC_TZ
 from clinicai.services.bao_cao_cuoi_ngay_service import BaoCaoCuoiNgayService
+from clinicai.services.cashier_board_service import CashierBoardService
 from clinicai.services.danh_sach_hoa_don_service import DanhSachHoaDonService
 from clinicai.services.doi_hinh_thuc_service import DoiHinhThucService
+from clinicai.services.finance_gate import DUE, can_start
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.quay_thu_service import QuayThuService
 from clinicai.services.tai_chinh.doc.dong_tien import su_viec_tien
@@ -235,9 +237,15 @@ async def test_nguoi_thu_khop_o_tong_khi_nguoi_khac_xac_minh(
     assert so == (300 * K, 0, 300 * K)
 
 
-async def test_doi_hinh_thuc_khong_tru_nham_nguoi(pool: asyncpg.Pool) -> None:
-    """Quản lý xác minh xong, phiếu đổi hết sang chuyển khoản: 300k tiền mặt rời sổ
-    của thu ngân đã cầm nó, không trừ tiền mặt của quản lý."""
+@pytest.mark.parametrize(
+    ("sang", "cua_thu_ngan", "cua_quan_ly"),
+    # Đổi hết sang chuyển khoản: 300k rời sổ của thu ngân đã cầm nó. Đổi hết sang tiền
+    # mặt: 700k khách trả thêm nằm ở tay người xác minh, không phải người lập phiếu.
+    [("TRANSFER", 0, 0), ("CASH", 300 * K, 700 * K)],
+)
+async def test_doi_hinh_thuc_khong_tru_nham_nguoi(
+    pool: asyncpg.Pool, sang: str, cua_thu_ngan: int, cua_quan_ly: int
+) -> None:
     ca, ma = await _ca(pool, a=1000)
     v, _o, so = await _luot(pool, ca, ma, "dong_tien")
     ql = await _quan_ly(pool, ca)
@@ -246,8 +254,8 @@ async def test_doi_hinh_thuc_khong_tru_nham_nguoi(pool: asyncpg.Pool) -> None:
     await DoiHinhThucService(pool).doi(
         identity=ca.thu_ngan,
         payment_cycle_id=cid,
-        hinh_thuc="TRANSFER",
-        ly_do="Bấm nhầm tiền mặt",
+        hinh_thuc=sang,
+        ly_do="Bấm nhầm hình thức",
     )
     async with pool.acquire() as c:
         ds = await su_viec_tien(
@@ -262,4 +270,72 @@ async def test_doi_hinh_thuc_khong_tru_nham_nguoi(pool: asyncpg.Pool) -> None:
     for s in ds:
         if s.hinh_thuc == "CASH":
             tien_mat[str(nguoi_cua(s, thu))] += s.so_tien
-    assert tien_mat == {ca.thu_ngan.staff_id: 0, ql.staff_id: 0}
+    assert tien_mat == {ca.thu_ngan.staff_id: cua_thu_ngan, ql.staff_id: cua_quan_ly}
+
+
+async def test_chuyen_khoan_ve_hom_sau_dong_khop_o_tong(pool: asyncpg.Pool) -> None:
+    """Tiền mặt nhận hôm qua, chuyển khoản về hôm nay: mỗi ngày một phần, dòng nào
+    cũng bằng ô tổng của ngày ấy và nói rõ phần còn lại nằm ở nơi khác."""
+    ca, ma = await _ca(pool, a=1000)
+    v, _o, _s = await _luot(pool, ca, ma, "dong_tien")
+    cid = await _tra(pool, ca, v, phan=TRON)
+    await _xac_minh(pool, ca, v, cid)
+    async with pool.acquire() as c, c.transaction():
+        await c.execute("SET LOCAL session_replication_role = replica")
+        await c.execute(
+            "UPDATE payment_cycle SET created_at = created_at - interval '1 day'"
+            " WHERE payment_cycle_id = $1::uuid",
+            cid,
+        )
+    nay = datetime.now(CLINIC_TZ).date()
+    # Người chỉ xem sổ của mình cũng phải thấy phần chuyển khoản mình xác minh hôm sau.
+    for ngay, trong, ngoai, ai in (
+        (nay - timedelta(days=1), 300 * K, 700 * K, None),
+        (nay, 700 * K, 300 * K, None),
+        (nay - timedelta(days=1), 300 * K, 700 * K, ca.thu_ngan.staff_id),
+        (nay, 700 * K, 300 * K, ca.thu_ngan.staff_id),
+    ):
+        dau = datetime.combine(ngay, time.min, CLINIC_TZ)
+        loc: dict[str, Any] = {
+            "identity": _ql(ca),
+            "tu": ngay.isoformat(),
+            "den": ngay.isoformat(),
+            "scope_starts": [dau],
+            "scope_ends": [dau + timedelta(days=1)],
+            "scope_actor": ai,
+        }
+        kq = await QuayThuService(pool).lich_su(**loc)
+        gd = await CashierBoardService(pool).giao_dich(**loc)
+        assert cid in {x["id"] for x in gd["giao_dich"]}
+        if ai:  # người thu này chỉ có đúng một phiếu
+            assert gd["thuc_thu"] == trong
+        (g,) = [k for k in kq["khach"] if k["visit_id"] == v]
+        (d,) = g["su_kien"]
+        assert (g["tong_goc"], d["so_tien"], d["phan_ngoai_khung"]) == (
+            trong,
+            trong,
+            ngoai,
+        )
+        assert datetime.fromisoformat(d["luc"]).astimezone(CLINIC_TZ).date() == ngay
+
+
+async def test_cong_tai_chinh_theo_gia_luc_xong(pool: asyncpg.Pool) -> None:
+    """Làm xong rồi tắt dòng giá: quầy vẫn đòi 500k thì cổng cũng phải nói còn nợ."""
+    ca, ma = await _ca(pool, a=500)
+    v, o, _s = await _luot(pool, ca, ma, "doanh_thu")
+    await pool.execute(
+        "UPDATE service_order SET exec_status = 'performed', performed_by = $2::uuid,"
+        " assigned_by = $2::uuid, assigned_at = now(), started_at = now(),"
+        " finished_at = now(), room_id = (SELECT id FROM clinic_room"
+        " WHERE clinic_id = $3::uuid AND is_active LIMIT 1) WHERE id = $1::uuid",
+        o["a"],
+        ca.bac_si.staff_id,
+        CLINIC,
+    )
+    await pool.execute(
+        "UPDATE service_price SET active = false WHERE service_code = $1", ma["a"]
+    )
+    assert await _con_no(pool, v) == 500 * K
+    async with pool.acquire() as c:
+        kq = await can_start(c, CLINIC, o["a"])
+    assert kq is not None and kq.finance_state == DUE

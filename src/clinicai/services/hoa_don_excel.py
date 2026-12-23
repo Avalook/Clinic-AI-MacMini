@@ -34,6 +34,7 @@ TEN_SU_KIEN = {
     "BO_DICH_VU": "Bỏ dịch vụ sau thu",
     "HOAN_TIEN": "Hoàn tiền",
     "HUY_PHIEU": "Huỷ phiếu",
+    "HUY_CHO_CK": "Huỷ khi chờ chuyển khoản",
 }
 
 

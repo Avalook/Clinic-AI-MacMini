@@ -21,6 +21,7 @@ import asyncpg
 
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import doc_moc_gio
+from clinicai.services.phan_thu import TRA_VI
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
 from clinicai.services.tai_chinh.doc.tong_dong_tien import (
     Khung,
@@ -40,6 +41,20 @@ def _theo_hinh_thuc(o: OTien | None) -> int:
 def _trong_khung(luc: object, khung: Sequence[Khung]) -> bool:
     t = doc_moc_gio(luc)
     return t is not None and any(tu <= t < den for tu, den in khung)
+
+
+def _dong_thu_trong_khung(e: dict[str, Any], thu: Sequence[SuViecTien]) -> None:
+    """Phiếu mà tiền (một phần hay tất cả) thuộc khung khác: chuyển khoản về ca sau,
+    ngày sau, hoặc do người khác xác minh. Dòng chỉ ghi phần của khung đang xem, phần
+    kia để ở ``phan_ngoai_khung``; không thì cộng dòng ra khác ô tổng. Trả bằng ví
+    không phải tiền thật nên giữ nguyên số trên phiếu."""
+    trong = sum(s.so_tien for s in thu)
+    if e.get("hinh_thuc") == TRA_VI or trong >= e["so_tien"]:
+        return
+    e["phan_ngoai_khung"] = e["so_tien"] - trong
+    e["so_tien"] = trong
+    if thu:
+        e["luc"] = min(s.luc for s in thu).isoformat()
 
 
 def ap_tien_lich_su(
@@ -66,10 +81,16 @@ def ap_tien_lich_su(
     ]
     theo_luot = gom_theo(thay, lambda s: s.visit_id)
     huy = gom_theo((s for s in thay if s.loai == "HUY"), lambda s: s.payment_cycle_id)
+    thu: dict[str, list[SuViecTien]] = {}
+    for s in thay:
+        if s.loai == "THU":
+            thu.setdefault(s.payment_cycle_id, []).append(s)
     for g in khach:
         o = theo_luot.get(g["visit_id"], OTien())
         g["tong_goc"], g["tong_hoan"], g["con_lai"] = o.thu, o.ra, o.thuc_thu
         for e in g["su_kien"]:
+            if e["loai"] == "thu":
+                _dong_thu_trong_khung(e, thu.get(e["id"], ()))
             if e["loai"] != "huy":
                 continue
             if e["id"] in huy:
@@ -160,6 +181,7 @@ async def tong_giao_dich(
     ds = await su_viec_trong_khung(
         conn, clinic_id=identity.clinic_id, khung=khung_ngay(tu, den, starts, ends)
     )
+    ds = [s for s in ds if nguoi is None or s.nguoi_giu in (None, nguoi)]
     hien = {str(r["id"]) for r in rows}
     co_so = identity.location_id or None
     truoc = await _hoan_phieu_truoc(

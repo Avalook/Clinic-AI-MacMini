@@ -14,21 +14,28 @@ from clinicai.services.tai_chinh.doc.dong_tien import CO_TIEN_MAT
 
 # Tham số: $1 phòng khám · $2, $3 từ–đến ngày · $4 loại tiền · $6, $7 các khung giờ
 # được xem (NULL = không giới hạn) · $8 người chỉ xem sổ của mình (NULL = mọi người).
-LAN_THU_TRONG_KHUNG = f"""
-                 pc.clinic_id = $1::uuid AND pc.kind = $4
-                   -- Trả trộn: tiền mặt vào két từ lúc lập phiếu, ra két lúc huỷ.
-                   AND (pc.paid_at IS NOT NULL OR {CO_TIEN_MAT})
-                   AND ($8::uuid IS NULL OR pc.created_by=$8::uuid
+#: Phiếu có một việc tiền rơi vào khung: trả trộn thì tiền mặt vào két lúc lập phiếu,
+#: ra két lúc huỷ khi còn chờ; phiếu nào cũng tính ở lúc tiền về. Phiếu chưa có tiền
+#: (tab Giao dịch có hiện) và phiếu của chính người xem hiện thêm ở lúc lập.
+PHIEU_TRONG_KHUNG = f"""
+                   ($8::uuid IS NULL OR pc.created_by=$8::uuid
                         OR pc.confirmed_by=$8::uuid)
                    AND EXISTS(SELECT 1 FROM (VALUES
-                       (pc.created_by=$8::uuid OR {CO_TIEN_MAT}, pc.created_at),
-                       (pc.status = 'CANCELLED', pc.closed_at),
-                       (pc.created_by IS DISTINCT FROM $8::uuid, pc.paid_at)) m(co,luc)
+                       (pc.created_by=$8::uuid OR pc.paid_at IS NULL
+                        OR {CO_TIEN_MAT}, pc.created_at),
+                       (pc.status = 'CANCELLED' AND {CO_TIEN_MAT}, pc.closed_at),
+                       (pc.paid_at IS NOT NULL, pc.paid_at)) m(co,luc)
                      WHERE m.co AND ($6::timestamptz[] IS NULL OR EXISTS(
                          SELECT 1 FROM unnest($6::timestamptz[],$7::timestamptz[])
                          AS k(tu,den) WHERE m.luc>=k.tu AND m.luc<k.den))
                        AND (m.luc AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
                            BETWEEN $2::date AND $3::date)"""
+
+#: Sổ "Đã thu": chỉ phiếu đã có tiền thật.
+LAN_THU_TRONG_KHUNG = f"""
+                 pc.clinic_id = $1::uuid AND pc.kind = $4
+                   AND (pc.paid_at IS NOT NULL OR {CO_TIEN_MAT})
+                   AND {PHIEU_TRONG_KHUNG}"""
 
 _DEM_SQL = f"""
 SELECT count(DISTINCT x.visit_id) FROM (
@@ -82,4 +89,4 @@ async def dem_khach_da_thu(
     )
 
 
-__all__ = ["LAN_THU_TRONG_KHUNG", "dem_khach_da_thu"]
+__all__ = ["LAN_THU_TRONG_KHUNG", "PHIEU_TRONG_KHUNG", "dem_khach_da_thu"]

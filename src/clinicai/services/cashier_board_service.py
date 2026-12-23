@@ -53,7 +53,10 @@ from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
 from clinicai.services.quay_thu_tong import tong_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
-from clinicai.services.tai_chinh.doc.lan_thu_trong_khung import dem_khach_da_thu
+from clinicai.services.tai_chinh.doc.lan_thu_trong_khung import (
+    PHIEU_TRONG_KHUNG,
+    dem_khach_da_thu,
+)
 from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import lan_thu_qua_ca
 from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import gan_co_hoan, gan_ly_do_hoan
@@ -134,7 +137,7 @@ _CU_CHI_DINH = """EXISTS(SELECT 1 FROM public.service_order so
                      -- không phải thu). Không loại thì mọi lượt có HPV/xét nghiệm
                      -- ngoài là "còn nợ" suốt 30 ngày: staging 29/10 kéo 567 lượt,
                      -- 2 MB, 5s mỗi lần tải bảng — trong khi chỉ 15 lượt chờ thu.
-                     AND NOT (
+                     AND NOT (so.gia_luc_xong IS NULL AND
                        NOT EXISTS(SELECT 1 FROM public.lieu_trinh_buoi lb
                                    WHERE lb.clinic_id=so.clinic_id
                                      AND lb.service_order_id=so.id
@@ -514,7 +517,7 @@ class CashierBoardService:
         # Một dòng mỗi lần thu (payment_cycle), kể cả huỷ và CK chờ — không đọc
         # `payment` (bị tái dùng sau khi huỷ → mất lần thu cũ).
         rows = await self._pool.fetch(
-            """
+            f"""
             SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id,
                    pc.kind, pc.status, pc.amount,
                    -- Hình thức / mã GD HIỆU LỰC (sau mọi lần đổi — V7).
@@ -546,18 +549,7 @@ class CashierBoardService:
               LEFT JOIN staff xn ON xn.id = pc.confirmed_by
               LEFT JOIN staff dg ON dg.id = pc.closed_by
              WHERE pc.clinic_id = $1::uuid AND pc.kind = ANY($4::text[])
-               AND ($8::uuid IS NULL OR pc.created_by=$8::uuid
-                    OR pc.confirmed_by=$8::uuid)
-               AND ($6::timestamptz[] IS NULL OR EXISTS(
-                    SELECT 1 FROM unnest($6::timestamptz[], $7::timestamptz[])
-                    AS allowed(start_at,end_at)
-                    WHERE (CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                      ELSE coalesce(pc.paid_at,pc.created_at) END)>=allowed.start_at
-                      AND (CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                      ELSE coalesce(pc.paid_at,pc.created_at) END)<allowed.end_at))
-               AND ((CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                    ELSE coalesce(pc.paid_at,pc.created_at) END) AT TIME ZONE
-                    'Asia/Ho_Chi_Minh')::date BETWEEN $2 AND $3
+               AND {PHIEU_TRONG_KHUNG}
                -- Chỉ giao dịch của cơ sở đang đứng ($5 NULL = không lọc).
                AND coalesce(vi.location_id, ap.location_id, $5::uuid)
                    IS NOT DISTINCT FROM

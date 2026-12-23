@@ -625,8 +625,14 @@ Soát lượt hai và bấm thật, 23/12 (test `test_tai_chinh_soat_lan_hai_db.
   (`doc/lan_thu_trong_khung.py`, `doc/tien_da_nhan.py`, `doc/theo_nguoi_thu.py`). Việc còn tồn chỉ ghi phần chuyển khoản.
 - Ô "Phiếu huỷ" đếm đúng những phiếu làm nên số tiền huỷ.
 - Gói trả trước không giảm giá và không trả thiếu được, nên không có ca hoàn sai theo giá giảm.
+- Trả trộn đổi hẳn sang tiền mặt: phần tiền mặt nhận thêm tính cho người xác nhận (`doc/giu_tien_mat.py`).
+- Lịch sử giao dịch: chuyển khoản về ca khác, ngày khác thì mỗi khung chỉ ghi phần của mình, kèm chữ "còn … tính cho ca, ngày hoặc người thu khác".
+- Bản in của phiếu đã huỷ có chữ "PHIẾU ĐÃ HUỶ".
+- `finance_gate` và bảng quầy đọc cùng giá lúc làm xong với hoá đơn.
 
 Giới hạn còn lại:
+
+- Việc làm xong trước khi áp migration `20261224100000` không có giá chụp, vẫn đọc bảng giá hiện hành.
 
 - Quản lý hoàn tiền thì khoản hoàn tính cho quản lý, không trừ vào ngăn kéo của thu ngân đã đưa tiền.
 - Phiếu trả trộn cũ được tính lại theo luật mới: tiền mặt về ngày lập phiếu, nên số của ngày cũ có thể đổi.

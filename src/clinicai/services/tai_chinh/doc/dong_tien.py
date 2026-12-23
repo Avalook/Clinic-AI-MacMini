@@ -34,6 +34,7 @@ from clinicai.services.phan_thu import (
     doc_phan_db,
     huy_rong_theo_phan,
 )
+from clinicai.services.tai_chinh.doc.giu_tien_mat import GiuTienMat
 
 #: DOI_TAI_KHOAN (1c): cùng chuyển khoản, tiền dời từ tài khoản cũ sang mới — cặp
 #: −/+ cùng giờ, tổng 0; vào ô ``doi`` như đổi hình thức.
@@ -56,8 +57,8 @@ class SuViecTien:
     boi: str | None
     #: Cơ sở của lượt (``coalesce(v.location_id, lịch hẹn)``) — báo cáo tách cơ sở.
     co_so: str | None = None
-    #: Ai cầm khoản này lúc thu (dòng hoàn: ``None``). Tiền mặt của lần trả trộn là
-    #: của người LẬP phiếu, dù người khác xác minh chuyển khoản, sửa hay huỷ sau đó.
+    #: Ai cầm khoản này lúc thu (dòng hoàn: ``None``). Lần trả trộn: tiền mặt
+    #: đưa lúc lập phiếu của người LẬP, phần về sau của người xác minh (giu_tien_mat).
     nguoi_giu: str | None = None
 
 
@@ -140,6 +141,17 @@ def _bot_tien_mat(phan: Phan, truoc: int) -> Phan:
     return [(ht, so - truoc if ht == "CASH" else so) for ht, so in phan]
 
 
+def _huy_rong(lan: Mapping[str, Any], phan: Phan) -> Phan:
+    """Tiền rời két khi huỷ phiếu, theo từng phần: chỉ phần chưa hoàn."""
+    _, ra = huy_rong_theo_phan(
+        int(lan["amount"]),
+        [{"hinh_thuc": ht, "so_tien": so} for ht, so in phan],
+        int(lan["da_hoan"]),
+        int(lan["da_hoan_tm"]),
+    )
+    return [(ht, con) for (ht, _), con in zip(phan, ra, strict=True)]
+
+
 def su_viec_cua_lan_thu(
     lan: Mapping[str, Any], tu: datetime, den: datetime
 ) -> list[SuViecTien]:
@@ -149,7 +161,7 @@ def su_viec_cua_lan_thu(
     ds = _phien_ban(lan)
     doi_tk = _doi_tai_khoan(lan.get("doi_tk"))
     truoc = tien_mat_truoc(lan, ds[0][1])  # 0 thì ``ghi`` bỏ qua
-    giu = {"CASH": lan.get("nguoi_lap")} if truoc else {}
+    giu, nguoi_lap = GiuTienMat(truoc), lan.get("nguoi_lap")
     tra: list[SuViecTien] = []
 
     def ghi(
@@ -159,6 +171,7 @@ def su_viec_cua_lan_thu(
         so: int,
         boi: Any,
         tk: Any = None,
+        cam: Any = lan.get("nguoi_thu"),
     ) -> None:
         if so and luc is not None and tu <= luc < den:
             if ht == "TRANSFER" and loai != "DOI_TAI_KHOAN":
@@ -176,18 +189,26 @@ def su_viec_cua_lan_thu(
                     str(lan["kind"]),
                     boi,
                     lan.get("co_so"),
-                    giu.get(str(ht), lan.get("nguoi_thu")),
+                    cam,
                 )
             )
 
-    ghi("THU", lan.get("created_at"), "CASH", truoc, lan.get("nguoi_lap"))
+    def ghi_tach(
+        loai: LoaiTien, luc: datetime, ht: str | None, so: int, boi: Any, sau: int
+    ) -> None:
+        """Tiền mặt tách theo người cầm; ``sau`` = phần còn lại của hình thức ấy."""
+        cua_lap = giu.tach(ht, so, sau)
+        ghi(loai, luc, ht, cua_lap, boi, cam=nguoi_lap)
+        ghi(loai, luc, ht, so - cua_lap, boi)
+
+    ghi("THU", lan.get("created_at"), "CASH", truoc, nguoi_lap, cam=nguoi_lap)
     if lan["paid_at"] is None:
-        if lan["status"] == "CANCELLED":
-            ghi("HUY", lan["closed_at"], "CASH", -truoc, lan["nguoi_huy"])
+        huy_cho = lan["closed_at"] if lan["status"] == "CANCELLED" else None
+        ghi("HUY", huy_cho, "CASH", -truoc, lan["nguoi_huy"], cam=nguoi_lap)
         return tra
     thu: datetime = lan["paid_at"]
     for ht, so in _bot_tien_mat(_ban_luc(ds, thu), truoc):
-        ghi("THU", thu, ht, so, lan["nguoi_thu"])
+        ghi_tach("THU", thu, ht, so, lan["nguoi_thu"], truoc + so)
     huy: datetime | None = lan["closed_at"] if lan["status"] == "VOIDED" else None
     for i in range(1, len(ds)):
         luc = ds[i][0]
@@ -199,7 +220,8 @@ def su_viec_cua_lan_thu(
         cu = _tien_theo_hinh_thuc(ds[i - 1][1])
         moi = _tien_theo_hinh_thuc(ds[i][1])
         for ht in {*cu, *moi}:
-            ghi("DOI_HINH_THUC", luc, ht, moi.get(ht, 0) - cu.get(ht, 0), ds[i][2])
+            sau = moi.get(ht, 0)
+            ghi_tach("DOI_HINH_THUC", luc, ht, sau - cu.get(ht, 0), ds[i][2], sau)
     for luc, tk_cu, tk_moi in doi_tk:
         if luc <= thu or (huy is not None and luc > huy):
             continue
@@ -210,15 +232,8 @@ def su_viec_cua_lan_thu(
         ghi("DOI_TAI_KHOAN", luc, "TRANSFER", -ck, None, tk_cu)
         ghi("DOI_TAI_KHOAN", luc, "TRANSFER", ck, None, tk_moi)
     if huy is not None:
-        phan = _ban_luc(ds, huy)
-        _, ra = huy_rong_theo_phan(
-            int(lan["amount"]),
-            [{"hinh_thuc": ht, "so_tien": so} for ht, so in phan],
-            int(lan["da_hoan"]),
-            int(lan["da_hoan_tm"]),
-        )
-        for (ht, _), con in zip(phan, ra, strict=True):
-            ghi("HUY", huy, ht, -con, lan["nguoi_huy"])
+        for ht, con in _huy_rong(lan, _ban_luc(ds, huy)):
+            ghi_tach("HUY", huy, ht, -con, lan["nguoi_huy"], 0)
     return tra
 
 
