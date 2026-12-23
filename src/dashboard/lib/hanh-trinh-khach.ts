@@ -40,6 +40,10 @@ export interface HanhTrinhGon extends DangO {
   /** Song song `doan`: đoạn nào là bước / thẻ "bấm dồn?" (09/10/2026). Máy chủ
    *  cũ chưa trả → không có. */
   doan_bam_don?: boolean[];
+  /** Song song `doan`: tên từng đoạn (bước = tên ngắn, dịch vụ = tên thật) và lý
+   *  do "bấm dồn?" (23/12/2026). Máy chủ cũ chưa trả → không có. */
+  doan_ten?: string[];
+  doan_ly_do?: (string | null)[];
   dv_xong: number;
   dv_tong: number;
   con_cho: string[];
@@ -314,7 +318,22 @@ export function nhanBamDon(x: CoBamDon): { nhan: string; ly_do: string } | null 
   return { nhan: "bấm dồn?", ly_do: x.bam_don_ly_do || "có thể bấm bù, không đúng lúc làm" };
 }
 
-/** Ghi chú bước Khám: "Chỉ định 3 dịch vụ · thu tiền 10:56 (Vũ Thu Hà)". */
+const CHU_DOAN: Record<TrangThaiBuoc, string> = {
+  xong: "xong",
+  dang: "đang làm",
+  cho: "đang chờ",
+  doi_tac: "chờ kết quả đối tác",
+  chua: "chưa tới",
+  khong: "không làm",
+};
+
+/** Màu của một đoạn nói thành chữ (rê chuột, trình đọc màn hình); đoạn xanh nhạt
+ *  thì kèm lý do máy chủ ghi. */
+export function moTaDoan(d: TrangThaiBuoc, lyDo?: string | null): string {
+  return lyDo ? `${CHU_DOAN[d]}, bấm dồn? (${lyDo})` : CHU_DOAN[d];
+}
+
+/** Ghi chú bước Khám:"Chỉ định 3 dịch vụ · thu tiền 10:56 (Vũ Thu Hà)". */
 export function ghiChuKham(b: BuocHanhTrinh): string {
   const ra: string[] = [];
   if (b.so_chi_dinh) ra.push(`Chỉ định ${b.so_chi_dinh} dịch vụ`);

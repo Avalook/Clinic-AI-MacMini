@@ -781,7 +781,9 @@ Test: `T/unit/test_trang_thai_hien_thi.py`, `T/services/test_thu_thuat_nhu_kham_
 (`test_check_out_moi_man_cung_noi_da_ve`), `T/services/test_dong_bo_hai_cot_trang_thai_db.py`.
 
 **Hành trình khách (đang ở / tiếp theo / dòng thời gian)** — màn `/hanh-trinh`,
-popup `D/_lam-viec/HanhTrinhKhach.tsx`; máy chủ `S/hanh_trinh_khach_service.py`,
+popup `D/_lam-viec/HanhTrinhKhach.tsx`; dòng gọn + thanh đoạn `D/_lam-viec/HanhTrinhGon.tsx`
+(`ThanhDoanCoTen` có tên: chỉ `/hanh-trinh`; `ThanhDoan` không tên: `/home`, Xem lượt), tên và
+màu từng đoạn ở `S/doan_hanh_trinh.py` (`TEN_NGAN`; test `T/unit/test_doan_hanh_trinh.py`); máy chủ `S/hanh_trinh_khach_service.py`,
 `S/bang_hanh_trinh_service.py`; luật THỨ TỰ khách đi = consumer
 `src/clinicai/events/consumers/hanh_trinh.py`. Test: `T/services/test_hanh_trinh_khach_db.py`,
 `T/services/test_hanh_trinh_db.py`, `npm run test:hanh-trinh`.

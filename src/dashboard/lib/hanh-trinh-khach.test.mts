@@ -8,6 +8,7 @@ import {
   dongPhuGon,
   ghiChuKham,
   gio,
+  moTaDoan,
   nhanBamDon,
   nhanThe,
   noiGon,
@@ -34,6 +35,15 @@ const gon = (k: Partial<HanhTrinhGon>): HanhTrinhGon => ({
   dv_tong: 3,
   con_cho: ["Lấy mẫu", "KQ đối tác"],
   ...k,
+});
+
+test("màu đoạn nói thành chữ; đoạn bấm dồn kèm lý do", () => {
+  assert.equal(moTaDoan("xong"), "xong");
+  assert.equal(moTaDoan("khong", null), "không làm");
+  assert.equal(
+    moTaDoan("xong", "không có giờ bắt đầu"),
+    "xong, bấm dồn? (không có giờ bắt đầu)",
+  );
 });
 
 test("chip dòng gọn: đang làm từ HH:MM · N′", () => {
