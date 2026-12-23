@@ -147,14 +147,14 @@ export default function BaoCaoTongHop({ onXemThe }: { onXemThe: (id: string) => 
             {dong.length === 0 ? (
               <tr>
                 <td colSpan={cot.length + 3} className="px-3 py-6 text-center text-ink-muted">
-                  {dangTai ? "Đang tính…" : "Không có lô nào tồn hoặc phát sinh trong khoảng này."}
+                  {dangTai ? "Đang tính…" : "Chưa có lô thuốc nào trong khoảng này."}
                 </td>
               </tr>
             ) : (
               dong.map((d, i) => {
                 const gop = soDongGop(dong, i);
                 return (
-                  <tr key={`${d.drug_catalog_id}|${d.so_lo ?? ""}|${d.don_vi ?? ""}`}>
+                  <tr key={`${d.drug_catalog_id}|${d.so_lo ?? ""}|${d.han_dung ?? ""}|${d.don_vi ?? ""}`}>
                     {gop > 0 ? (
                       <td rowSpan={gop} className="px-3 py-2 align-middle">
                         <button

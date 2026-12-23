@@ -106,7 +106,7 @@ async def test_nhap_chuyen_ban_trong_ngay_ra_ba_bang(co: Co) -> None:
         "Cuối",
     ]
 
-    # Hôm qua: chưa có gì → ba bảng rỗng (lô tồn 0 lúc ấy, không phát sinh).
+    # Hôm qua: chưa có gì → ba bảng rỗng (lô nhập hôm nay, hôm qua chưa có).
     hom_qua = (hom_nay_vn() - timedelta(days=1)).isoformat()
     cu = await bao_cao_tong_hop(co.q.pool, identity=co.ds, tu=hom_qua, den=hom_qua)
     assert [b["dong"] for b in cu["bang"]] == [[], [], []]
@@ -127,8 +127,20 @@ async def test_hoan_tac_chuyen_kho_tra_lai_nhu_chua_chuyen(co: Co) -> None:
     )
     kq = await _hom_nay(co, drug)
     assert _so(kq, "kho") == [(0, 10, 0, 0, 10)]  # ra 6, về 6 → xuất quầy ròng 0
-    assert _so(kq, "quay") == []  # hàng quầy: vào 6, ra 6, tồn 0 → bỏ
+    assert _so(kq, "quay") == [(0, 0, 0, 0, 0)]  # vào 6, ra 6 → còn dòng 0
     assert _so(kq, "tong") == [(0, 10, 0, 0, 10)]
+
+
+async def test_quay_ban_het_hom_sau_van_hien_dong_0(co: Co) -> None:
+    rx, drug = await _don(co, 3)
+    await _bat(co)
+    quay = _id_dich(await _chuyen(co, await _nhap_kho(co, drug, 3), 3))
+    await _thu(co.q)
+    await _giao(co, rx, quay, 3)
+    mai = (hom_nay_vn() + timedelta(days=1)).isoformat()
+    kq = await bao_cao_tong_hop(co.q.pool, identity=co.ds, tu=mai, den=mai)
+    for bang in ("kho", "quay", "tong"):
+        assert _so(kq, bang) == [(0, 0, 0, 0, 0)]
 
 
 async def test_hoan_tac_giao_thi_xuat_ban_rong_bang_0(co: Co) -> None:

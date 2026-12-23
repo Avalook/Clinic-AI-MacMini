@@ -90,13 +90,9 @@ export default function KhoThuoc({
   // tách thì mọi lô là QUAY và tab kho vẽ tất cả như cũ. Các tab khác (chuyển kho, kiểm ca,
   // kiểm kho) vẫn nhận đủ lô — chúng tự lọc theo nơi chứa.
   const loKho = tachKhoQuay ? batches.filter((b) => b.noi_chua === "KHO") : batches;
-  // Bảng quầy chỉ lô quầy CÒN thuốc (Tuyền 16/11): lô quầy tồn 0 phần lớn là lô cũ mặc
-  // định ở QUẦY lúc bật tách, chưa từng nhận thuốc (Hào Nam: 145 dòng toàn 0). Lịch sử
-  // lô đã bán hết xem ở tab "Theo dõi thuốc".
-  const loQuay = tachKhoQuay
-    ? batches.filter((b) => b.noi_chua !== "KHO" && b.quantity_on_hand > 0)
-    : [];
-  const loQuayConThuoc = loQuay.length;
+  // Lô quầy đã về 0 vẫn hiện, giống tab kho: ẩn đi thì người trực không phân biệt được
+  // thuốc hết với thuốc bị xoá (phòng khám báo 23/12, thay luật ẩn 16/11).
+  const loQuay = tachKhoQuay ? batches.filter((b) => b.noi_chua !== "KHO") : [];
   const tab: Tab =
     chonTab === "chuyen_kho" && !coChuyenKho ? "ton"
     : chonTab === "thuoc_quay" && !tachKhoQuay ? "kiem_ke"
@@ -124,7 +120,7 @@ export default function KhoThuoc({
   ];
   const mucQuay = [
     ...(tachKhoQuay
-      ? [{ ma: "thuoc_quay" as const, nhan: `Thuốc tại quầy (${loQuayConThuoc} lô còn thuốc)` }]
+      ? [{ ma: "thuoc_quay" as const, nhan: `Thuốc tại quầy (${loQuay.length} lô)` }]
       : []),
     { ma: "kiem_ke" as const, nhan: "Kiểm kê" },
     { ma: "khach_tra" as const, nhan: "Khách trả thuốc" },
