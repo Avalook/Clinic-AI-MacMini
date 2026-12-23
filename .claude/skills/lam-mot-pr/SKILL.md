@@ -15,6 +15,11 @@ Luật thiết kế: `.claude/rules/thiet-ke-code.md`. Khuôn báo cáo: SO-LUAT
    này trước khi viết hàm mới (luật 1).
 4. Viết ra (vào nháp thân PR) **danh sách ca biên và kịch bản bấm thử TRƯỚC** khi code —
    lấy từ kế hoạch nếu có. Không viết kịch bản sau khi code xong.
+5. **Đổi cách lưu dữ liệu của một màn** (thêm bảng con, đổi khoá dòng, đổi định dạng
+   gửi) → liệt kê MỌI lối tạo / chép / sửa / đọc dữ liệu đó (tạo mới, bản sửa, chép
+   từ ca trước, hoàn tác, in, báo cáo) và mỗi lối một ca trong kịch bản bấm thử.
+   03/12: đếm theo lô quên lối "Sửa số đếm" — bản sửa chép tổng theo thuốc, prod
+   không chốt được (#689).
 
 ## 2. Test trước, và test phải đo được
 - Mỗi ca biên một test. **Sửa lỗi:** viết test tái hiện, cho thấy ĐỎ, rồi mới sửa.
