@@ -5,6 +5,10 @@ xếp phòng. Chỗ chờ gắn vào lượt CŨ, mà màn phòng chỉ lấy kh
 máy ghi "đang chờ ở phòng siêu âm" còn phòng siêu âm thấy 0 khách. Nên ngoài khách
 check-in ngày ấy còn có khách được XẾP VÀO PHÒNG ngày ấy. Chỗ chờ bỏ quên từ hôm
 trước thì không: đó là khách đã về mà chưa ai check-out.
+
+"Xếp vào phòng ngày ấy" có hai dấu vết, thiếu một là sót khách: chỗ chờ MỚI
+(``q.created_at``), hoặc chỗ chờ cũ được ĐỔI sang phòng này — `_xep_hang` sửa tại
+chỗ, giữ nguyên ngày cũ, chỉ ``service_order.assigned_at`` ghi ngày đổi.
 """
 
 from __future__ import annotations
@@ -16,10 +20,36 @@ def trong_ngay_sql(ngay: str) -> str:
     """Điều kiện SQL cho dòng có lượt ``v`` và chỗ chờ ``q`` (``q`` có thể NULL).
     ``ngay`` là biểu thức SQL kiểu date do code viết, không phải chữ người dùng."""
     check_in = _NGAY_VN.format(cot="v.checked_in_at")
-    xep_phong = _NGAY_VN.format(cot="q.created_at")
-    return f"({check_in} = {ngay} OR (q.lane = 'ROOM' AND {xep_phong} = {ngay}))"
+    cho_moi = _NGAY_VN.format(cot="q.created_at")
+    cham_cuoi = _NGAY_VN.format(cot="q.updated_at")
+    doi_phong = _NGAY_VN.format(cot="xp.assigned_at")
+    # `cham_cuoi` chỉ để nhanh: chỗ không ai chạm từ trước ngày ấy thì khỏi tra
+    # chỉ định (bảng chỗ chờ giữ cả các ngày cũ).
+    return (
+        f"({check_in} = {ngay} OR (q.lane = 'ROOM' AND {cham_cuoi} >= {ngay}"
+        f" AND ({cho_moi} = {ngay} OR EXISTS (SELECT 1 FROM service_order xp"
+        " WHERE xp.id = q.ref_id AND xp.clinic_id = q.clinic_id"
+        f" AND xp.room_id = q.room_id AND {doi_phong} = {ngay}))))"
+    )
+
+
+def trong_ngay_nhanh_sql(ngay: str) -> str:
+    """Cùng kết quả với `trong_ngay_sql`, cho câu đọc CẢ bảng chỗ chờ: chặn trước
+    bằng tập chỗ chờ có thể thuộc ngày ấy, để máy không ghép mọi ngày cũ với mọi
+    bảng rồi mới lọc. ``$1`` phải là phòng khám. Viết ``= ANY (ARRAY(…))`` có chủ
+    ý: ``IN (…)`` làm Postgres đoán sai số dòng, chậm gấp bốn (đo 24/12)."""
+    check_in = _NGAY_VN.format(cot="v1.checked_in_at")
+    cham_cuoi = _NGAY_VN.format(cot="q2.updated_at")
+    return (
+        "q.id = ANY (ARRAY(SELECT q1.id FROM visit v1 JOIN queue_entry q1"
+        " ON q1.visit_id = v1.visit_id AND q1.clinic_id = v1.clinic_id"
+        f" WHERE v1.clinic_id = $1::uuid AND {check_in} = {ngay}"
+        " UNION ALL SELECT q2.id FROM queue_entry q2"
+        " WHERE q2.clinic_id = $1::uuid AND q2.lane = 'ROOM'"
+        f" AND {cham_cuoi} >= {ngay})) AND {trong_ngay_sql(ngay)}"
+    )
 
 
 HOM_NAY_SQL = trong_ngay_sql(_NGAY_VN.format(cot="now()"))
 
-__all__ = ["HOM_NAY_SQL", "trong_ngay_sql"]
+__all__ = ["HOM_NAY_SQL", "trong_ngay_nhanh_sql", "trong_ngay_sql"]

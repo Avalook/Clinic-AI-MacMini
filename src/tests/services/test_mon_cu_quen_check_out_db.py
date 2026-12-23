@@ -9,12 +9,16 @@ nhắc gì — tiền đã thu mà món bị quên.
 
 from __future__ import annotations
 
+import uuid
+from typing import Any
+
 import asyncpg
 import pytest
 
 from clinicai.services import chi_dinh_cu_service
 from clinicai.services.luot_kham_doc import BangLuotKham
 from clinicai.services.nhan_tai_phong import dem_theo_phong
+from clinicai.services.service_routing_service import ServiceRoutingService
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
@@ -27,7 +31,9 @@ from tests.services.test_thu_tien_xep_phong_mang_sang_db import (
     _don,
     _dung,
     _kham_va_chi_dinh,
+    _khoa,
     _lui_ngay,
+    _phong,
     _thu,
 )
 
@@ -53,6 +59,65 @@ async def _nhac(pool: asyncpg.Pool, visit: str) -> list[str]:  # noqa: F811
     return [d["order_id"] for d in ds]
 
 
+async def _lui_xep_phong(pool: asyncpg.Pool, order: str) -> None:  # noqa: F811
+    """Phòng được xếp từ tuần trước (chỗ chờ + mốc xếp phòng của chỉ định)."""
+    await pool.execute(
+        "UPDATE queue_entry SET created_at = created_at - interval '7 days'"
+        " WHERE ref_id = $1::uuid",
+        order,
+    )
+    await pool.execute(
+        "UPDATE service_order SET assigned_at = assigned_at - interval '7 days'"
+        " WHERE id = $1::uuid",
+        order,
+    )
+
+
+async def _phong_thay(
+    pool: asyncpg.Pool,  # noqa: F811
+    ca: Any,
+    visit: str,
+    phong: str,
+) -> tuple[bool, int]:
+    """(khách có trên màn hàng chờ của phòng?, số đang chờ trên nút phòng)."""
+    bang = await BangLuotKham(pool).hang_cho(identity=ca.dd, room_id=phong)
+    async with pool.acquire() as conn:
+        dem = await dem_theo_phong(conn, CLINIC, bat=False)
+    ds = [d["visit_id"] for k in bang.values() if isinstance(k, list) for d in k]
+    return visit in ds, dem.get(phong, {}).get("dang_cho") or 0
+
+
+async def test_doi_phong_hom_nay_cho_mon_xep_tu_hom_truoc_thi_phong_moi_thay_khach(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """Món đã trả và đã xếp phòng từ tuần trước, khách về không check-out. Hôm nay
+    quầy đổi sang phòng khác: máy sửa chỗ chờ tại chỗ, giữ nguyên ngày cũ — phòng
+    mới vẫn phải thấy khách. Chưa ai đổi phòng thì chỗ bỏ quên ấy không hiện."""
+    ca = await _dung(pool)
+    cu = await _check_in(pool, ca, await _benh_nhan(pool, ca), ca.loai_kham)
+    _con, order = await _kham_va_chi_dinh(pool, ca, cu)
+    await _chon(pool, ca, cu, [order])
+    await _thu(pool, cu, ca.thu_ngan)
+    await chay_hanh_trinh(pool)
+    await _lui_ngay(pool, cu)
+    await _lui_xep_phong(pool, order)
+    don = await _don(pool, order)
+    assert (await _phong_thay(pool, ca, cu, don["room_id"]))[0] is False
+
+    async with pool.acquire() as conn:
+        phong_moi = await _phong(conn, ca.loc, uuid.uuid4().hex[:6])
+    await ServiceRoutingService(pool).assign(
+        order_id=order,
+        room_id=phong_moi,
+        expected_routing_revision=int(don["routing_revision"]),
+        reason_code="MANUAL_CORRECTION",
+        identity=ca.le_tan,
+        idempotency_key=_khoa(),
+    )
+    assert await _phong_thay(pool, ca, cu, phong_moi) == (True, 1)
+    assert (await _phong_thay(pool, ca, cu, don["room_id"]))[0] is False
+
+
 async def test_quay_thu_mon_cu_roi_xep_phong_thi_phong_phai_thay_khach(
     pool: asyncpg.Pool,  # noqa: F811
 ) -> None:
@@ -71,23 +136,12 @@ async def test_quay_thu_mon_cu_roi_xep_phong_thi_phong_phai_thay_khach(
         "SELECT room_id::text FROM service_order WHERE id = $1::uuid", order
     )
 
-    async def phong_thay() -> tuple[bool, int]:
-        bang = await BangLuotKham(pool).hang_cho(identity=ca.dd, room_id=phong)
-        async with pool.acquire() as conn:
-            dem = await dem_theo_phong(conn, CLINIC, bat=False)
-        ds = [d["visit_id"] for k in bang.values() if isinstance(k, list) for d in k]
-        return cu in ds, dem.get(phong, {}).get("dang_cho") or 0
-
     assert await _hang_song(pool, order) == [cu]
-    thay, so_cho = await phong_thay()
+    thay, so_cho = await _phong_thay(pool, ca, cu, phong)
     assert thay and so_cho >= 1
 
-    await pool.execute(
-        "UPDATE queue_entry SET created_at = created_at - interval '7 days'"
-        " WHERE ref_id = $1::uuid",
-        order,
-    )
-    assert await phong_thay() == (False, so_cho - 1)
+    await _lui_xep_phong(pool, order)
+    assert await _phong_thay(pool, ca, cu, phong) == (False, so_cho - 1)
 
 
 async def test_quen_check_out_lan_sau_ban_kham_van_nhac_mon_da_tra(

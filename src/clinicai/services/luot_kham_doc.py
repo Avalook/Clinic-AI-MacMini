@@ -32,7 +32,7 @@ from clinicai.services.bac_si_phu_trach import (
     bac_si_trong_ca_hoac_ca_ngay,
 )
 from clinicai.services.doi_tac_service import chu_trang_thai_doi_tac, trang_thai_doi_tac
-from clinicai.services.khach_trong_phong import trong_ngay_sql
+from clinicai.services.khach_trong_phong import trong_ngay_nhanh_sql
 from clinicai.services.lan_bac_si import (
     bac_si_cua_lan,
     can_chon_bac_si,
@@ -954,7 +954,7 @@ class BangLuotKham:
                     ON ap.id = v.appointment_id AND ap.clinic_id = v.clinic_id
                  WHERE q.clinic_id = $1::uuid
                    AND """
-                + trong_ngay_sql("$6::date")
+                + trong_ngay_nhanh_sql("$6::date")
                 + """
                    -- Chỉ khách của cơ sở đang đứng; $8 NULL = không lọc.
                    AND coalesce(v.location_id, ap.location_id, $8::uuid)
