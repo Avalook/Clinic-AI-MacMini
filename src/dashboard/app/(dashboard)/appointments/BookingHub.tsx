@@ -105,6 +105,7 @@ function nhanLanKham(
   return null;
 }
 
+const KENH_MAC_DINH = "DIEN_THOAI";
 const DAY_NAMES = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 
 /** Phút trong ngày giờ VN của một mốc ms. */
@@ -511,6 +512,14 @@ export default function BookingHub({
    *
    *  MỌI chỗ đổi khách phải đi qua đây — cùng lý do với chonNgay ở trên. */
   function chonKhach(id: string | null) {
+    // Ô viết về MỘT người thì đi theo người ấy, không sang người sau: ghi chú và
+    // người giới thiệu (ghi đè vào hồ sơ) của khách trước từng gửi kèm mã khách
+    // sau. Chưa chọn ai mà gõ trước thì chữ ấy là của người sắp chọn — giữ.
+    if (selectedPatientId !== null && id !== selectedPatientId) {
+      setNote("");
+      setKenhDat(KENH_MAC_DINH);
+      setGioiThieu("");
+    }
     setSelectedPatientId(id);
     setJustBooked(null);
     setConfirmedMsg(null);
@@ -520,7 +529,7 @@ export default function BookingHub({
   const [note, setNote] = useState("");
   /** Kênh khách liên hệ đặt lịch (Tuyền chốt danh sách 16/09/2026). Trước đây
    *  mọi lịch CSKH đặt đều gán cứng "HOTLINE". */
-  const [kenhDat, setKenhDat] = useState("DIEN_THOAI");
+  const [kenhDat, setKenhDat] = useState(KENH_MAC_DINH);
   const [gioiThieu, setGioiThieu] = useState("");
   const [confirmedMsg, setConfirmedMsg] = useState<string | null>(null);
   // ĐẶT XONG THÌ PHẢI THẤY NGAY TẠI CHỖ VỪA BẤM.
@@ -600,12 +609,6 @@ export default function BookingHub({
   // Khoá idempotency của LẦN ĐẶT hiện tại. Giữ qua lần thử lại của cùng một lần
   // đặt; xoá khi server đã trả lời (dù thành công hay lỗi).
   const idemKeyRef = useRef<string | null>(null);
-
-
-
-
-
-
 
   // LỌC TẠI CHỖ trên 200 khách nạp sẵn — chỉ là thứ hiện NGAY trong lúc chờ
   // máy chủ (và khi ô tìm < 2 ký tự / máy chủ không trả lời). Kết quả thật
@@ -722,9 +725,6 @@ export default function BookingHub({
   // Ca trực đổi (quản lý thêm/xoá/đổi ca) → hỏi lại sức chứa + nhãn ca.
   // Xem dung-doi-ca.ts — cùng vai bookingSeq, khác nguồn.
   const doiCa = useDoiCa();
-
-
-
 
   // CHỖ NGƯỜI KHÁC ĐANG GIỮ — khoá "docId|ngày|giờ".
   //
