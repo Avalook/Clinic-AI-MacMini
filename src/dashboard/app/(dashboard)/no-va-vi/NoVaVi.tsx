@@ -92,7 +92,11 @@ export default function NoVaVi() {
       apDung(moi);
       if (typeof moi !== "string") {
         const dong = lenh?.loai === "hoan_vi" ? moi.vi.find(v => v.visit_id === lenh.dong.visit_id) : undefined;
-        if (dong) { setLenh({ loai: "hoan_vi", dong }); setSoHoan(dong.hoan_toi_da.toLocaleString("vi-VN")); }
+        if (dong) {
+          setLenh({ loai: "hoan_vi", dong });
+          // Chỉ HẠ số khi vượt mức mới: số nhỏ người bấm tự gõ (hoàn một phần) phải giữ nguyên.
+          if ((docSoTien(soHoan) ?? 0) > dong.hoan_toi_da) setSoHoan(dong.hoan_toi_da.toLocaleString("vi-VN"));
+        }
       }
     }
     if (!r.ok) return typeof d.error === "string" ? d.error : "Máy chủ chưa lưu được — thử lại.";
