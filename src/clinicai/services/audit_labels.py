@@ -253,7 +253,7 @@ EVENT_LABELS: dict[str, str] = {
     "payment.method_changed": "Đổi hình thức thu (Tiền mặt / Chuyển khoản)",
     "payment.receiving_account_changed": "Sửa tài khoản nhận chuyển khoản của phiếu",
     "config.receiving_account_saved": "Lưu tài khoản ngân hàng nhận chuyển khoản",
-    # Khoá sổ theo ca (G4c, 14/10/2026).
+    "cashier.shift_float_recorded": "Thu ngân ghi tiền lẻ đầu ca",
     "report.shift_closed": "Chốt sổ ca",
     "report.cash_drawer_float_saved": "Nhập / sửa quỹ tiền mặt đầu ca",
     "report.cash_drawer_counted": "Kiểm kê tiền mặt cuối ca",

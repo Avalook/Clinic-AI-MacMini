@@ -58,7 +58,8 @@ export type KhachNghiaVu = Khach & {
 };
 export type DongTien = Khach & {
   luc: string; loai: string; nhan: string; so_tien: number; hinh_thuc: string; tai_khoan: string | null;
-  phieu_id: string; visit_id: string | null;
+  /** `phieu_hoan_id` chỉ có ở khoản hoàn; `phieu_id` khi ấy là phiếu thu gốc. */
+  phieu_id: string; phieu_hoan_id: string | null; visit_id: string | null;
 };
 
 /** Thứ đang mở trong hộp truy ngược. */

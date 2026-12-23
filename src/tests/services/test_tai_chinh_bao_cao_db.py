@@ -22,6 +22,7 @@ from clinicai.core.exceptions import SafetyGateError
 from clinicai.services.doi_hinh_thuc_service import DoiHinhThucService
 from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.payment_service import PaymentService
+from clinicai.services.quay_thu_service import QuayThuService
 from clinicai.services.tai_chinh.doc.da_chot import gia_sau_giam
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
 from clinicai.services.tai_chinh.doc.theo_thu_ngan import bang_thu_ngan
@@ -273,6 +274,15 @@ async def test_giam_gia_va_hai_thu_ngan(
     # Tiền hoàn tính cho người chi, không trừ vào người đã thu.
     assert dong[hai.staff_id].ra.so_tien == 0
     assert (dong[ba.staff_id].thu.so_tien, dong[ba.staff_id].ra.so_tien) == (0, 285_000)
+
+    # Khoản nào cũng mở được phiếu: khoản hoàn có phiếu hoàn riêng + phiếu thu gốc.
+    ql, phieu = kw["identity"], QuayThuService(pool).phieu
+    for d in (await _mo_o_tien(kw, "thuc_thu")).dong:
+        assert (d.phieu_hoan_id is not None) == (d.loai == "HOAN")
+        assert (await phieu(identity=ql, id_=d.phieu_id))["id"] == d.phieu_id
+        if d.phieu_hoan_id:
+            hoan = await phieu(identity=ql, id_=d.phieu_hoan_id, loai="hoan")
+            assert hoan["tong"] == -d.so_tien
 
 
 def _viec(**k: Any) -> SuViecTien:

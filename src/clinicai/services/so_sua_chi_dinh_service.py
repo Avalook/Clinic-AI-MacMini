@@ -46,10 +46,8 @@ from clinicai.services.lenh_kham_core import (
 )
 from clinicai.services.lenh_kham_core import ma_uuid as _uuid
 from clinicai.services.nhan_vai import nhan_vai
-from clinicai.services.tai_chinh.ghi.khach_khong_lam import (
-    chan_vi_am_cua_luot,
-    doi_quyen_bo_chi_dinh,
-)
+from clinicai.services.tai_chinh.ghi.bu_no import nha_bu_no
+from clinicai.services.tai_chinh.ghi.khach_khong_lam import doi_quyen_bo_chi_dinh
 from clinicai.services.thong_bao_service import ghi_thong_bao_nguoi
 from clinicai.services.xem_luot_service import goi_duoc
 from clinicai.services.xet_nghiem.chup import chep_viec
@@ -858,7 +856,7 @@ class SoSuaChiDinhService:
                     " Khách làm thêm thì kê chỉ định mới."
                 ),
             ) from None
-        await chan_vi_am_cua_luot(conn, cid, o["visit_id"])  # ví đã tiêu → 409
+        await nha_bu_no(conn, identity, o["visit_id"])  # ví đã tiêu → 409
         await emit_event(
             conn,
             ten="service_order.restored",

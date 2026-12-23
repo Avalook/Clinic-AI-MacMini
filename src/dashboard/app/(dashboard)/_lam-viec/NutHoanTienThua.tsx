@@ -30,6 +30,7 @@ export default function NutHoanTienThua({
   tong,
   theoHinhThuc,
   nhan = "Đã hoàn cho khách — hoàn",
+  lyDoKhong,
   onDoi,
 }: {
   visitId: string;
@@ -37,6 +38,8 @@ export default function NutHoanTienThua({
   /** Số thừa theo hình thức khách đã trả (máy chủ tính); thiếu = chưa biết. */
   theoHinhThuc?: Record<string, number> | null;
   nhan?: string;
+  /** Máy chủ: vì sao người này không hoàn được (phiếu ngày cũ) — hiện thay nút. */
+  lyDoKhong?: string | null;
   onDoi: () => void;
 }) {
   const [hinhThuc, setHinhThuc] = useState<HinhThuc | "">("");
@@ -48,7 +51,7 @@ export default function NutHoanTienThua({
     ? `${tien(tong)} ${NHAN[hinhThuc]}`
     : theoGoc.length > 0
       ? theoGoc.map(([k, v]) => `${tien(v)} ${NHAN[k] ?? k}`).join(" · ")
-      : `${tien(tong)} theo hình thức khách đã trả`;
+      : `${tien(tong)} như khách đã trả`;
   const coChuyenKhoan = hinhThuc
     ? hinhThuc !== "CASH"
     : theoGoc.length === 0 || theoGoc.some(([k]) => k !== "CASH");
@@ -76,6 +79,7 @@ export default function NutHoanTienThua({
     }
   }
 
+  if (lyDoKhong) return <p className="text-meta text-ink-muted">{lyDoKhong}</p>;
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">

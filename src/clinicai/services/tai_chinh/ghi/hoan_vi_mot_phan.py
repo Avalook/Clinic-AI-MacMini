@@ -30,13 +30,20 @@ def doc_so_tien_hoan(raw: object) -> int | None:
 
 
 def cat_theo_so_tien(
-    dong: Sequence[dict[str, Any]], so_tien: int | None
+    dong: Sequence[dict[str, Any]], so_tien: int | None, da_thay: int | None = None
 ) -> list[dict[str, Any]]:
-    """Các dòng tiền thừa còn hoàn được, cắt cho tổng đúng ``so_tien`` (None = hết)."""
+    """Các dòng tiền thừa còn hoàn được, cắt cho tổng đúng ``so_tien`` (None = hết).
+
+    ``da_thay``: tiền thừa của lượt người bấm đang nhìn thấy. Khác số lúc này (người
+    khác vừa hoàn, bấm hai lần) → 409, không hoàn thêm lần nữa."""
     con = [dict(d) for d in dong if d["con_sl"] > 0 and d["so_tien"] > 0]
+    tong = sum(int(d["so_tien"]) for d in con)
+    if da_thay is not None and da_thay != tong:
+        raise ConflictError(
+            "Số tiền thừa của lượt vừa thay đổi — tải lại rồi hoàn theo số mới."
+        )
     if so_tien is None or not con:
         return con
-    tong = sum(int(d["so_tien"]) for d in con)
     if so_tien > tong:
         cau = f"{tong:,}".replace(",", ".")
         raise ConflictError(f"Lượt này chỉ còn {cau}đ để hoàn.")

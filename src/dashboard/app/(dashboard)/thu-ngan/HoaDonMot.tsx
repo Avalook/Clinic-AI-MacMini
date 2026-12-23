@@ -400,7 +400,7 @@ export default function HoaDonMot({
 
       {!chiChot && !mienPhi ? (
         <div className="border-t border-line pt-3">
-          <ChiaHinhThuc tong={tongSauGiam} visitId={visitId} vi={vi} choTraKhac onDoi={setChia} />
+          <ChiaHinhThuc key={qt.revision} tong={tongSauGiam} visitId={visitId} vi={vi} choTraKhac onDoi={setChia} />
         </div>
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-3">

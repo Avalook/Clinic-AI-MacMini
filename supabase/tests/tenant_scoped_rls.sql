@@ -238,8 +238,12 @@ BEGIN
     -- từng lô — CHỈ SELECT cho authenticated theo phòng khám).
     -- 138 → 139 (03/12/2026): tien_hoan_thuoc (20261203200000, sổ tiền trả lại khách
     -- khi khách trả thuốc — CHỈ SELECT cho authenticated theo phòng khám).
-    IF scoped_count <> 139 THEN
-        RAISE EXCEPTION 'expected 139 tenant-scoped read policies, found %', scoped_count;
+    -- 139 → 149 (21–22/12/2026, khối tài chính): payment_cycle_doi_tai_khoan,
+    -- gio_ca_hieu_luc, quay_lap_phieu, so_doanh_thu, tai_chinh_moc, so_nghia_vu,
+    -- xoa_no, nhac_no_cai_dat, hen_lam_dot_sau, tien_le_dau_ca — CHỈ SELECT theo
+    -- phòng khám, ghi qua FastAPI.
+    IF scoped_count <> 149 THEN
+        RAISE EXCEPTION 'expected 149 tenant-scoped read policies, found %', scoped_count;
     END IF;
 END
 $every_tenant_table_is_scoped$;

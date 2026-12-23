@@ -27,7 +27,9 @@ from uuid import UUID
 
 import asyncpg
 
+from clinicai.services.phan_thu import chuan_hinh_thuc
 from clinicai.services.tai_chinh.doc.nghia_vu import vi_theo_luot
+from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import la_phieu_cu
 
 #: Dòng hoá đơn ĐÃ THU còn tiền thừa — theo lượt của CHỈ ĐỊNH (mang sang vẫn
 #: là của lượt đang giữ chỉ định) hoặc theo lượt của dòng tiền khám.
@@ -135,10 +137,70 @@ def _uuid_chuan(visit_ids: list[str]) -> list[str]:
     return out
 
 
-async def dong_tien_thua(
+#: ``payment_cycle.bill_revision`` của lần thu máy tự lập để bù nợ cùng lượt
+#: (``tai_chinh/ghi/bu_no.py``).
+DAU_BU_NO = "bu-no-cung-luot"
+
+
+async def da_bu_cua_cac_luot(
     conn: asyncpg.Connection, clinic_id: str, visit_ids: list[str]
+) -> dict[str, int]:
+    """Lượt → tiền thừa của nó đã dùng để bù nợ cùng lượt (còn hiệu lực)."""
+    rows = await conn.fetch(
+        "SELECT visit_id::text AS v, sum(amount) AS so FROM public.payment_cycle"
+        " WHERE clinic_id = $1::uuid AND visit_id = ANY($2::uuid[])"
+        "   AND status = 'PAID' AND method = 'VI' AND bill_revision = $3"
+        " GROUP BY visit_id",
+        clinic_id,
+        _uuid_chuan(visit_ids),
+        DAU_BU_NO,
+    )
+    return {r["v"]: int(r["so"]) for r in rows}
+
+
+def tru_da_bu(dong: list[dict[str, Any]], da_bu: int) -> list[dict[str, Any]]:
+    """Bớt phần đã bù nợ khỏi các dòng tiền thừa. Thuần. Lấy ở tiền khách gửi ví
+    trước, rồi dòng trả bằng ví, rồi mới tới dòng tiền thật — để phần còn hoàn được
+    vẫn theo đúng hình thức khách đã đưa."""
+    ra = [dict(d) for d in dong]
+    con = da_bu
+    for d in sorted(
+        ra, key=lambda d: (d["loai"] != "GUI_VI", d.get("hinh_thuc") != "VI")
+    ):
+        cat = min(con, int(d["so_tien"]))
+        if cat <= 0:
+            continue
+        con -= cat
+        d["so_tien"] = int(d["so_tien"]) - cat
+        if "sl_moi_dong" in d:
+            d["con_sl"] = (d["so_tien"] * d["sl_moi_dong"]).quantize(Decimal("1e-12"))
+    return [d for d in ra if d["so_tien"] > 0]
+
+
+async def _gan_phieu_cu(
+    conn: asyncpg.Connection, clinic_id: str, dong: list[dict[str, Any]]
+) -> None:
+    """Mỗi dòng thêm ``phieu_cu``: phiếu thu gốc của ngày trước hôm nay."""
+    rows = await conn.fetch(
+        "SELECT payment_cycle_id::text AS id, paid_at FROM public.payment_cycle"
+        " WHERE clinic_id = $1::uuid AND payment_cycle_id = ANY($2::uuid[])",
+        clinic_id,
+        list({d["payment_cycle_id"] for d in dong}),
+    )
+    cu = {r["id"] for r in rows if la_phieu_cu(r["paid_at"])}
+    for d in dong:
+        d["phieu_cu"] = d["payment_cycle_id"] in cu
+
+
+async def dong_tien_thua(
+    conn: asyncpg.Connection,
+    clinic_id: str,
+    visit_ids: list[str],
+    *,
+    tru_bu: bool = True,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Lượt → các DÒNG HOÁ ĐƠN còn tiền thừa (đủ để hoàn đúng từng dòng)."""
+    """Lượt → các DÒNG HOÁ ĐƠN còn tiền thừa (đủ để hoàn đúng từng dòng), đã trừ
+    phần bù nợ cùng lượt (``tru_bu=False``: chưa trừ)."""
     ids = _uuid_chuan(visit_ids)
     if not ids:
         return {}
@@ -174,21 +236,33 @@ async def dong_tien_thua(
                 ),
             }
         )
-    return dict(out)
+    if not out:
+        return {}
+    await _gan_phieu_cu(conn, clinic_id, [d for ds in out.values() for d in ds])
+    if not tru_bu:
+        return dict(out)
+    da_bu = await da_bu_cua_cac_luot(conn, clinic_id, list(out))
+    con = {v: tru_da_bu(ds, da_bu.get(v, 0)) for v, ds in out.items()}
+    return {v: ds for v, ds in con.items() if ds}
+
+
+def gom_theo_hinh_thuc(dong: list[dict[str, Any]]) -> dict[str, int]:
+    """Hoàn mặc định theo hình thức khách đã trả (G4d, R6): nút ghi rõ "hoàn X tiền
+    mặt · Y chuyển khoản" trước khi bấm. Món trả bằng ví thì hoàn tiền mặt, đúng như
+    ``hoan_tien_thua``. Hàm thuần."""
+    out: dict[str, int] = {}
+    for d in dong:
+        ht = chuan_hinh_thuc(d.get("hinh_thuc")) or "CASH"
+        out[ht] = out.get(ht, 0) + int(d["so_tien"])
+    return out
 
 
 def tom_tat_khi_ve(dong: list[dict[str, Any]]) -> dict[str, Any]:
     """Hộp tiền thừa lúc check-out (chỉ báo, không chặn). Hàm thuần."""
-    tong = sum(int(d["so_tien"]) for d in dong)
-    # Hoàn mặc định theo hình thức khách đã trả (G4d, R6): hộp check-out ghi
-    # rõ "hoàn X tiền mặt · Y chuyển khoản" trước khi bấm.
-    theo_hinh_thuc: dict[str, int] = {}
-    for d in dong:
-        ht = str(d.get("hinh_thuc") or "CASH")
-        theo_hinh_thuc[ht] = theo_hinh_thuc.get(ht, 0) + int(d["so_tien"])
     return {
-        "tong": tong,
-        "theo_hinh_thuc": theo_hinh_thuc,
+        "tong": sum(int(d["so_tien"]) for d in dong),
+        "phieu_cu": any(d.get("phieu_cu") for d in dong),
+        "theo_hinh_thuc": gom_theo_hinh_thuc(dong),
         "dong": [
             {
                 "ten": d["ten"],

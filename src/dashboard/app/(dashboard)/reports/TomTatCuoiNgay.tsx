@@ -228,7 +228,7 @@ export default function TomTatCuoiNgay({ data, dangTai, dayDu = false, loc }: {
         <MucDongTien nhan="Thực thu" tong={dt?.thuc_thu.tong} tmCk={dt?.thuc_thu} href={linkHoaDon(loc)} tien={tien} noiBat
           onBam={bam({ loai: "tien", tieuDe: "Thực thu", o: "thuc_thu" })} />
         <MucDongTien nhan="Doanh thu thuần" tong={dt?.doanh_thu_thuan} tien={tien}
-          href={loc ? `/reports?${new URLSearchParams({ tab: "hang-hoa", ngay: loc.tu })}` : undefined} nhanLink="Xem từng dịch vụ, thuốc"
+          href={loc && loc.tu === loc.den ? `/reports?${new URLSearchParams({ tab: "hang-hoa", ngay: loc.tu })}` : undefined} nhanLink="Xem từng dịch vụ, thuốc"
           giaiThich="Dịch vụ tính lúc làm xong, thuốc tính lúc thu; đã trừ giảm giá và trả lại, kể cả phần khách còn nợ" />
         {data?.tai_chinh?.khach_no_ky ? (
           <MucDongTien nhan="Khách còn nợ cuối ngày" tong={data.tai_chinh.khach_no_ky.cuoi} href={linkViecTon(loc, "no_khach")} nhanLink="Xem khách nợ" tien={tien}

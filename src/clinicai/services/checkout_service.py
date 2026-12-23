@@ -361,7 +361,7 @@ class CheckoutService:
             identity.clinic_id,
             visit_id,
         )
-        [row] = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, [raw])
+        [row] = await _gan_doi_tac_tu_thu(conn, identity, [raw])
         return {
             "already_closed": False,
             "blockers": build_blockers(row),
@@ -378,7 +378,7 @@ class CheckoutService:
             )
             if raw is None:
                 raise ValidationError("Không tìm thấy lượt khám ở phòng khám này.")
-            [row] = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, [raw])
+            [row] = await _gan_doi_tac_tu_thu(conn, identity, [raw])
 
         blockers = build_blockers(row)
         return {
@@ -427,7 +427,7 @@ class CheckoutService:
                 _vn_day_start(),
                 identity.location_id or None,
             )
-            rows = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, rows)
+            rows = await _gan_doi_tac_tu_thu(conn, identity, rows)
 
         canh_bao_neu_day("thu_ngan.cho_dong_luot", len(rows), 300)
         out: list[dict[str, Any]] = []
@@ -478,7 +478,7 @@ class CheckoutService:
             )
             if chung_raw is None:
                 return {"ok": False, "visit_id": visit_id}
-            [chung] = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, [chung_raw])
+            [chung] = await _gan_doi_tac_tu_thu(conn, identity, [chung_raw])
 
             # LUỒNG MỚI (lượt có phiên khám) đọc bước từ chính dữ liệu luồng mới:
             # check-in → đo sinh hiệu → các phiên khám → từng chỉ định. Bản cũ
@@ -709,7 +709,7 @@ class CheckoutService:
                 CLOSE_NODE,
                 identity.location_id or None,
             )
-            rows = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, rows)
+            rows = await _gan_doi_tac_tu_thu(conn, identity, rows)
 
         return [
             {
@@ -1056,17 +1056,16 @@ def _vn_day_start() -> datetime:
 
 
 async def _gan_doi_tac_tu_thu(
-    conn: asyncpg.Connection, clinic_id: str, rows: Sequence[Any]
+    conn: asyncpg.Connection, identity: StaffIdentity, rows: Sequence[Any]
 ) -> list[dict[str, Any]]:
-    """Gắn trạng thái còn nợ từ hoá đơn máy chủ cho từng lượt.
-
-    Không suy từ việc đã từng có phiếu thu: một lượt 0đ có thể không có phiếu,
-    còn lượt đã thu có thể vừa phát sinh dịch vụ mới.
-    """
+    """Gắn trạng thái còn nợ từ hoá đơn máy chủ cho từng lượt — không suy từ việc đã
+    từng có phiếu thu (lượt 0đ không có phiếu; lượt đã thu có thể vừa thêm dịch vụ)."""
     from clinicai.services.bill_service import hoa_don_con_no, tinh_hoa_don
     from clinicai.services.cong_no_service import no_khi_ve
+    from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import gan_ly_do_hoan
     from clinicai.services.tien_thua_service import tien_thua_khi_ve
 
+    clinic_id = identity.clinic_id
     out: list[dict[str, Any]] = []
     for r in rows:
         d = dict(r)
@@ -1089,7 +1088,8 @@ async def _gan_doi_tac_tu_thu(
             # check-out (Tuyền chốt 21/12, tài chính 3d; thay luật chặn 06/10).
             nkv = d["no_khi_ve"]
             nkv["chan_no"] = bool(nkv.get("chan"))
-            nkv["tien_thua"] = await tien_thua_khi_ve(conn, clinic_id, visit_id)
+            thua = await tien_thua_khi_ve(conn, clinic_id, visit_id)
+            nkv["tien_thua"] = gan_ly_do_hoan(identity, thua)
             if d.get("has_drug") and not d.get("paid_drug"):
                 thuoc = await tinh_hoa_don(
                     conn, clinic_id=clinic_id, visit_id=visit_id, kind="thuoc"

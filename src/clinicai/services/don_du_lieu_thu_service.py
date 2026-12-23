@@ -434,7 +434,7 @@ SELECT d.loai, d.id, d.khach_id, d.luc AT TIME ZONE 'Asia/Ho_Chi_Minh' AS gio,
          WHERE o.clinic_id = $1::uuid AND o.visit_id = ANY (d.luot)) AS so_chi_dinh,
        (SELECT coalesce(sum(pc.amount), 0) FROM payment_cycle pc
          WHERE pc.clinic_id = $1::uuid AND pc.visit_id = ANY (d.luot)
-           AND pc.status = 'PAID') AS da_thu,
+           AND pc.status = 'PAID' AND pc.method IS DISTINCT FROM 'VI') AS da_thu,
        (SELECT count(*) FROM tep_ket_qua t
          WHERE t.clinic_id = $1::uuid
            AND (t.appointment_id = d.id

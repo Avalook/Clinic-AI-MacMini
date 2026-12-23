@@ -51,6 +51,7 @@ from clinicai.services.hang_cho import (
     mo_cho_bi_chan,
     ve_lai_hang_phong,
 )
+from clinicai.services.khach_trong_phong import HOM_NAY_SQL
 from clinicai.services.lenh_kham_core import (
     LuotKhamConflictError,
     bien_nhan_doc,
@@ -702,10 +703,6 @@ async def dem_theo_phong(
             theo_phong.setdefault(r["room_id"], []).append((r, c))
         for rid, dong in theo_phong.items():
             o(rid)["sap_den"] = dem_sap_den(dong, rid)
-    hom_nay = (
-        "(v.checked_in_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
-        " = (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
-    )
     # Đang làm theo LẦN LÀM đang mở của phòng — kể cả khi khách đã được phòng
     # khác nhận (nhận chéo), vì phòng này vẫn còn một việc phải bấm Xong. Lần
     # làm do BÀN KHÁM mở thì không phải việc của phòng (không đếm ở đây, cũng
@@ -715,11 +712,13 @@ async def dem_theo_phong(
         "SELECT o.room_id::text AS room_id, o.visit_id::text AS visit_id"
         "  FROM service_order o JOIN visit v"
         "    ON v.visit_id = o.visit_id AND v.clinic_id = o.clinic_id"
+        "  LEFT JOIN queue_entry q ON q.clinic_id = o.clinic_id"
+        "   AND q.reason = 'SERVICE' AND q.ref_id = o.id"
         " WHERE o.clinic_id = $1::uuid AND o.execution_status = 'IN_PROGRESS'"
         "   AND o.room_id IS NOT NULL AND "
         + KHONG_LAM_BAN_KHAM_SQL.format(ref="o.id")
         + " AND "
-        + hom_nay,
+        + HOM_NAY_SQL,
         cid,
     ):
         lam.setdefault(r["room_id"], set()).add(r["visit_id"])
@@ -733,7 +732,7 @@ async def dem_theo_phong(
         "   AND q.status IN ('waiting', 'called', 'blocked') AND "
         + KHONG_LAM_BAN_KHAM_SQL.format(ref="q.ref_id")
         + " AND "
-        + hom_nay,
+        + HOM_NAY_SQL,
         cid,
     ):
         cho.setdefault(r["room_id"], set()).add(r["visit_id"])

@@ -97,7 +97,48 @@ def thuc_thu_cua_phieu(
     ).thuc_thu
 
 
-async def thuc_thu_giao_dich(
+#: Phiếu gốc của các khoản hoàn, chỉ phiếu thu TRƯỚC ngày đang xem ($3).
+_PHIEU_TRUOC_SQL = """
+SELECT pc.payment_cycle_id::text AS id, pc.paid_at, p.full_name, p.patient_code
+  FROM public.payment_cycle pc
+  JOIN public.visit v ON v.visit_id = pc.visit_id AND v.clinic_id = pc.clinic_id
+  LEFT JOIN public.patient p
+    ON p.clinic_patient_id = v.clinic_patient_id AND p.clinic_id = v.clinic_id
+ WHERE pc.clinic_id = $1::uuid AND pc.payment_cycle_id = ANY($2::uuid[])
+   AND (pc.paid_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < $3::date
+"""
+
+
+async def _hoan_phieu_truoc(
+    conn: asyncpg.Connection,
+    identity: StaffIdentity,
+    tu: date,
+    hoan: Collection[SuViecTien],
+) -> list[dict[str, Any]]:
+    """Từng khoản trong ``hoan`` mà phiếu gốc thu trước ngày ``tu``."""
+    if not hoan:
+        return []
+    ma = sorted({s.payment_cycle_id for s in hoan})
+    phieu = {
+        r["id"]: r
+        for r in await conn.fetch(_PHIEU_TRUOC_SQL, identity.clinic_id, ma, tu)
+    }
+    return [
+        {
+            "refund_id": s.refund_id,
+            "ten": phieu[s.payment_cycle_id]["full_name"],
+            "ma_bn": phieu[s.payment_cycle_id]["patient_code"],
+            "so_tien": -s.so_tien,
+            "hinh_thuc": s.hinh_thuc,
+            "luc": s.luc.isoformat(),
+            "thu_luc": phieu[s.payment_cycle_id]["paid_at"].isoformat(),
+        }
+        for s in hoan
+        if s.payment_cycle_id in phieu
+    ]
+
+
+async def tong_giao_dich(
     conn: asyncpg.Connection,
     identity: StaffIdentity,
     tu: date,
@@ -106,14 +147,38 @@ async def thuc_thu_giao_dich(
     ends: list[datetime] | None,
     rows: Iterable[Mapping[str, Any]],
     kinds: Collection[str],
-) -> int:
-    """Ô tổng tab Giao dịch (chặng 1b-C, Tuyền đồng ý 21/12): trước đây màn tự cộng
-    mọi lần thu ``PAID``, không trừ hoàn. Chỉ phiếu đang hiện trên tab mới cộng —
-    tab lọc phiếu theo ngày thu, nên hoàn/huỷ hôm nay của phiếu ngày khác nằm ở
-    ngày của phiếu đó, không ở đây."""
+    nguoi: str | None,
+) -> dict[str, Any]:
+    """Ô tổng tab Giao dịch: phiếu đang hiện, TRỪ khoản hoàn chi trong khung cho
+    phiếu của ngày trước (Tuyền 22/12 — trước đó tiền rời két hôm nay mà không tab
+    nào trừ). ``nguoi``: người chỉ xem sổ của mình → chỉ khoản chính họ chi.
+
+    Trả ``thuc_thu`` (đã trừ) và ``hoan_phieu_truoc`` (từng khoản, để giải thích số)."""
     # Không lọc cơ sở ở bước đọc dòng tiền: ``rows`` (phiếu đang hiện) đã lọc cơ
-    # sở / quầy / người, và chỉ việc tiền của các phiếu ấy được cộng.
+    # sở / quầy / người; khoản hoàn phiếu cũ thì lọc ngay dưới, cùng luật của tab
+    # (lượt chưa gắn cơ sở vẫn hiện).
     ds = await su_viec_trong_khung(
         conn, clinic_id=identity.clinic_id, khung=khung_ngay(tu, den, starts, ends)
     )
-    return thuc_thu_cua_phieu(ds, {str(r["id"]) for r in rows}, kinds)
+    hien = {str(r["id"]) for r in rows}
+    co_so = identity.location_id or None
+    truoc = await _hoan_phieu_truoc(
+        conn,
+        identity,
+        tu,
+        [
+            s
+            for s in ds
+            if s.loai == "HOAN"
+            and s.kind in kinds
+            and s.payment_cycle_id not in hien
+            and (co_so is None or s.co_so in (None, co_so))
+            and (nguoi is None or s.boi == nguoi)
+        ],
+    )
+    tong_truoc = sum(k["so_tien"] for k in truoc)
+    return {
+        "thuc_thu": thuc_thu_cua_phieu(ds, hien, kinds) - tong_truoc,
+        "hoan_phieu_truoc": truoc,
+        "tong_hoan_phieu_truoc": tong_truoc,
+    }

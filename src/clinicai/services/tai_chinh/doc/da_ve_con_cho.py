@@ -21,7 +21,7 @@ from typing import Any
 import asyncpg
 
 from clinicai.api.exceptions import ValidationError
-from clinicai.api.identity import StaffIdentity
+from clinicai.api.identity import ClinicRole, StaffIdentity
 from clinicai.core.clock import iso
 from clinicai.permissions.can import can
 from clinicai.services.co_so_bao_cao import sql_loc_ton
@@ -36,6 +36,7 @@ from clinicai.services.tai_chinh.ghi.khach_khong_lam import (
 #: Như bảng hoá đơn cũ: chỉ xét chỉ định 90 ngày gần nhất (dữ liệu trước khi quầy
 #: có nút xử lý không kéo dài danh sách mãi).
 SO_NGAY_XET = 90
+QUYEN_XEM_TAI_CHINH = "accounting.finance.full"
 
 _CO_SO = "coalesce(v.location_id, a.location_id)"
 _SQL = f"""
@@ -43,6 +44,8 @@ SELECT o.id::text AS order_id, o.visit_id::text AS visit_id, o.service_name AS t
        o.exec_status, o.room_id::text AS room_id, r.name AS phong,
        coalesce(v.closed_at, o.updated_at) AS luc, v.closed_at AS luot_dong_luc,
        p.clinic_patient_id::text AS patient_id, p.full_name AS ten,
+       (coalesce(v.checked_in_at, v.created_at)
+        AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS ngay_luot,
        p.patient_code AS ma_bn, h.id::text AS hen_id, h.luc AS hen_luc,
        h.ghi_chu AS hen_ghi_chu
   FROM public.service_order o
@@ -117,8 +120,14 @@ def _dong_cho_man(r: dict[str, Any], co_quyen: bool) -> dict[str, Any]:
         "phong": r["phong"],
         "dang_lam": dang_lam,
         "luot_da_dong": r["luot_dong_luc"] is not None,
-        # Phòng tự bấm Bắt đầu → Xong; chưa xếp phòng thì mở danh sách phòng.
-        "phong_href": f"/phong/{r['room_id']}" if r["room_id"] else "/phong",
+        # Phòng tự bấm Bắt đầu → Xong, mở đúng ngày của lượt và đúng dịch vụ; chưa
+        # xếp phòng thì mở danh sách phòng.
+        "phong_href": (
+            f"/phong/{r['room_id']}?ngay={r['ngay_luot'].isoformat()}"
+            f"&chi_dinh={r['order_id']}"
+            if r["room_id"]
+            else "/phong"
+        ),
         "hen_id": r["hen_id"],
         "hen_luc": iso(r["hen_luc"]) if r["hen_luc"] else None,
         "hen_ghi_chu": r["hen_ghi_chu"],
@@ -140,9 +149,21 @@ async def da_ve_con_cho(
         cs = None
     async with pool.acquire() as conn:
         co_quyen = await co_quyen_xu_ly(conn, identity)
-        rows = await dich_vu_da_ve_con_cho(conn, identity.clinic_id, co_so=cs)
+        # Tên khách + tiền của mọi ngày: chỉ người xử lý được, hoặc người xem tài
+        # chính đầy đủ (Quản lý, kế toán). Người khác: danh sách rỗng.
+        xem = (
+            co_quyen
+            or identity.co_vai([ClinicRole.MANAGEMENT])
+            or await can(conn, identity, QUYEN_XEM_TAI_CHINH)
+        )
+        rows = (
+            await dich_vu_da_ve_con_cho(conn, identity.clinic_id, co_so=cs)
+            if xem
+            else []
+        )
     cho = [_dong_cho_man(r, co_quyen) for r in rows if r["hen_id"] is None]
     return {
+        "duoc_xem": bool(xem),
         "co_quyen": co_quyen,
         "tong": sum(r["so_tien"] for r in cho),
         "dong": cho,

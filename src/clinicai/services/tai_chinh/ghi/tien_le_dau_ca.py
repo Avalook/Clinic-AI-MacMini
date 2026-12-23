@@ -91,7 +91,7 @@ async def ghi_tien_le(
             aggregate_type="staff",
             aggregate_id=identity.staff_id,
             identity=identity,
-            origin="api:cashier.tien-le",
+            origin="api:payment",
             payload={"id": rid, "quay": quay, "ca": ca, "so_tien": so_tien},
         )
     return {"ca": ca, "so_tien": so_tien}

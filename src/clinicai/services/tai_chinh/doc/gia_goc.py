@@ -8,6 +8,10 @@ không đổi sổ; nó tách từng dòng sổ thành ba phần, luôn cộng l
   (``payment_bill_line.discount_allocated`` của lần thu còn hiệu lực);
 - dòng giảm do THU TIỀN (làm trước, lúc thu mới giảm giá): là giảm giá;
 - dòng giảm khác (hoàn tác làm xong, khách trả lại, huỷ phiếu thuốc): là trả lại.
+
+Bấm nhầm rồi làm lại không phải bán hai lần. Hai loại dòng là dòng ĐẢO, trừ lại đúng ô
+đã cộng: tăng do HOÀN TÁC LẦN THU (giá về như trước giảm) trừ ô giảm giá; hoàn tác làm
+xong mà trong kỳ lại ghi nhận tiếp thì trừ ô giá gốc và giảm giá, không là trả lại.
 """
 
 from __future__ import annotations
@@ -35,23 +39,38 @@ O_DOANH_THU = {
     "thuan": "so_tien",
 }
 
-_LA_GIAM_GIA = f"x.su_kien_ten IN ({', '.join(repr(s) for s in SU_KIEN_THU)})"
+#: Dòng chỉ đổi phần giảm giá: giảm lúc khách trả, hoặc tăng lại lúc hoàn tác lần thu.
+_LA_GIAM_GIA = (
+    f"(CASE WHEN x.so_tien < 0"
+    f" THEN x.su_kien_ten IN ({', '.join(repr(s) for s in SU_KIEN_THU)})"
+    " ELSE x.su_kien_ten = 'payment.collection_undone' END)"
+)
+#: Dòng cộng (hoặc trừ lại) cả giá gốc lẫn giảm giá.
+_LA_GIA_GOC = "(x.so_tien > 0 OR d.lam_lai)"
 
 #: Dòng sổ của kỳ kèm ba phần. $1 phòng khám · $2, $3 kỳ.
 DONG_GIA_GOC_SQL = f"""
 SELECT x.*,
-       CASE WHEN x.so_tien > 0 THEN x.so_tien + g.giam ELSE 0 END AS gia_goc,
-       CASE WHEN x.so_tien > 0 THEN g.giam
-            WHEN {_LA_GIAM_GIA} THEN -x.so_tien ELSE 0 END AS giam_gia,
-       CASE WHEN x.so_tien > 0 OR {_LA_GIAM_GIA} THEN 0
+       CASE WHEN {_LA_GIAM_GIA} THEN 0
+            WHEN {_LA_GIA_GOC} THEN x.so_tien + g.giam * sign(x.so_tien)
+            ELSE 0 END AS gia_goc,
+       CASE WHEN {_LA_GIAM_GIA} THEN -x.so_tien
+            WHEN {_LA_GIA_GOC} THEN g.giam * sign(x.so_tien) ELSE 0 END AS giam_gia,
+       CASE WHEN {_LA_GIAM_GIA} OR {_LA_GIA_GOC} THEN 0
             ELSE -x.so_tien END AS tra_lai
   FROM ({DONG_SO_SQL}) x
+ CROSS JOIN LATERAL (
+       SELECT x.loai = 'DAO' AND EXISTS (
+              SELECT 1 FROM public.so_doanh_thu s
+               WHERE s.clinic_id = $1::uuid AND s.nguon_loai = x.nguon_loai
+                 AND s.nguon_id = x.nguon_id AND s.seq > x.seq AND s.luc < $3
+                 AND s.loai = 'GHI_NHAN') AS lam_lai) d
  CROSS JOIN LATERAL (
        SELECT coalesce(sum(bl.discount_allocated), 0) AS giam
          FROM public.payment_bill_line bl
          JOIN public.payment_cycle pc
            ON pc.clinic_id = bl.clinic_id AND pc.payment_cycle_id = bl.payment_cycle_id
-        WHERE x.loai = 'GHI_NHAN' AND bl.clinic_id = $1::uuid
+        WHERE x.loai IN ('GHI_NHAN', 'DAO') AND bl.clinic_id = $1::uuid
           AND bl.source_type = x.nguon_loai AND bl.source_id = x.nguon_id
           AND bl.billing_owner = 'CLINIC' AND pc.created_at <= x.luc
           -- lần thu đã huỷ / CK chờ đã bỏ TRƯỚC lúc ghi nhận: phần giảm ấy không còn

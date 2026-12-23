@@ -91,6 +91,7 @@ from clinicai.services.service_selection_service import (
     ap_lua_chon,
     validate_input,
 )
+from clinicai.services.tai_chinh.ghi.bu_no import bu_no_cung_luot
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import CAU_QUA_CA, chan_qua_ca
 from clinicai.services.tai_chinh.ghi.hoan_tac_thu import phat_hoan_tac as _phat_hoan_tac
 from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
@@ -100,6 +101,7 @@ from clinicai.services.tai_chinh.thu_mot_phan import (
     chia_con_no,
     doc_thuc_thu,
     ghi_dong_nap_vi,
+    gui_lai_dung_so,
     so_thu,
 )
 from clinicai.services.tai_chinh.vi import tra_bang_vi
@@ -876,7 +878,7 @@ class PaymentService:
     ) -> dict[str, Any]:
         cho = await conn.fetchrow(
             """
-            SELECT payment_cycle_id, bill_revision, method
+            SELECT payment_cycle_id, bill_revision, method, amount, con_no, gui_vi
               FROM payment_cycle
              WHERE clinic_id = $1::uuid AND visit_id = $2::uuid
                AND kind = 'dich_vu' AND status = 'PENDING_VERIFICATION'
@@ -886,12 +888,12 @@ class PaymentService:
             visit_id,
         )
         if cho is not None:
-            # Một lần chờ xác minh tại một thời điểm. Gửi lại ĐÚNG lần chờ ấy
-            # (cùng hoá đơn, cùng phương thức) → trả lần chờ, không tạo lần hai.
+            # Gửi lại ĐÚNG lần chờ ấy (cùng hoá đơn, phương thức, số tiền) → trả nó.
             if (
                 bill_revision is not None
                 and bill_revision == cho["bill_revision"]
                 and method == cho["method"]
+                and gui_lai_dung_so(cho, thuc_thu)
             ):
                 return {
                     "payment_cycle_id": str(cho["payment_cycle_id"]),
@@ -2226,12 +2228,9 @@ async def _phat_da_thu_dich_vu(
     method: str,
     identity: StaffIdentity,
 ) -> None:
-    """`payment.service_collected` vào sổ sự kiện — CÙNG giao dịch với lần thu.
-
-    Gọi SAU khi ảnh chụp hoá đơn đã ghi (các dòng `payment_bill_line`), để sự
-    kiện kể đúng lần thu này phủ những chỉ định nào. Khối Hành trình nghe nó để
-    xếp phòng (dây H4); dòng thời gian ghi "đã thu".
-    """
+    """`payment.service_collected` CÙNG giao dịch với lần thu, SAU khi ghi ảnh chụp
+    hoá đơn (kể đúng chỉ định được phủ; Hành trình nghe để xếp phòng). Tiền vừa về
+    mà lượt có cả tiền thừa lẫn phần thiếu thì bù nợ luôn."""
     order_ids = [
         str(r["source_id"])
         for r in await conn.fetch(
@@ -2258,6 +2257,7 @@ async def _phat_da_thu_dich_vu(
         boi=nguoi(identity),
         correlation_id=visit_id,
     )
+    await bu_no_cung_luot(conn, identity, visit_id)
 
 
 async def _log_payment_event(

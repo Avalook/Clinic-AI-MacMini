@@ -39,6 +39,8 @@ export interface TienThuaKhiVe {
   tong: number;
   /** Số thừa theo hình thức khách đã trả — mặc định hoàn theo đó (G4d, R6). */
   theo_hinh_thuc?: Record<string, number>;
+  /** Vì sao người này không hoàn được — hiện thay nút. */
+  ly_do_khong_hoan?: string | null;
   dong: { ten: string | null; so_tien: number; loai: string; ly_do: string | null }[];
 }
 
@@ -192,6 +194,7 @@ export default function KhoanNoKhiVe({
                 visitId={visitId}
                 tong={tt.tong}
                 theoHinhThuc={tt.theo_hinh_thuc}
+                lyDoKhong={tt.ly_do_khong_hoan}
                 onDoi={onDoi}
               />
             </div>

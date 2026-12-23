@@ -520,6 +520,14 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   khôi phục nợ rồi mới huỷ phiếu — nếu không, thu lại bị trừ hai lần và doanh thu hụt.
 - **Trả dư (AC04):** thu ngân bấm "Giữ … vào ví khách"; không bấm thì thối lại như cũ.
 - **Hoàn một phần ví:** quản lý nhập số tiền; phần còn lại ở trong ví.
+- **Bù nợ cùng lượt trước, còn dư mới vào ví (Tuyền chốt 22/12: "Sửa cả hai"),
+  `tai_chinh/ghi/bu_no.py`.** Khách trả thiếu rồi bỏ một món: tiền thừa trả phần còn thiếu của
+  CHÍNH lượt đó, bằng một lần thu hình thức Ví máy tự ghi (`bill_revision = bu-no-cung-luot`).
+  Làm lại món đã bỏ thì máy tự huỷ lần bù. Khách đã trả nốt sau đó thì phải huỷ lần trả nốt trước.
+  Không bù cho lượt khác, không bù nợ quản lý đã xoá.
+- **Phiếu ngày cũ chỉ Quản lý hoàn, mọi cửa (Tuyền chốt 22/12: "Sửa cả hai").** Nút "Hoàn tiền
+  thừa" ở quầy, ở check-out và hoàn ví cũng theo luật này (`tai_chinh/ghi/hoan_phieu_cu.py`);
+  người khác thấy một câu thay cho nút.
 - **Xem riêng bốn số và truy nguồn (AC07, AC08):** màn `/bao-cao-tai-chinh`, bấm vào số ra từng
   dòng: khách, giờ, loại dòng, sự kiện nguồn, lượt khám hoặc phiếu.
 - **"Giá trị dịch vụ chốt mới"** = Σ giá sau giảm của dịch vụ khách chốt trong kỳ. **"Đã chốt,
@@ -551,6 +559,41 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   `test_tham_so_cua_khong_trung_ten.py`) · kỳ vắt qua ngày bật sổ báo "Lệch" giả (nay cân từ mốc
   và nói rõ sổ bắt đầu từ lúc nào, M4) · màn ví hiện số lúc đầu, cả khách đã tiêu hết (nay hiện
   số còn dùng được) · màn check-out ghi "hoàn tất" khi khách còn nợ (nay có dòng "Khách còn nợ").
+
+### Soát trước PR chung, 22–23/12 — đã sửa và việc mang sang
+
+- **Đã sửa, mỗi lỗi một bài test đỏ trên bản cũ** (`test_tai_chinh_ghi_dung_db.py`,
+  `test_tai_chinh_man_hien_dung_db.py`, `test_tai_chinh_luat_nho.py`): trả bằng ví bị đếm là tiền
+  mới · khách đang ngồi bị tính là nợ · hai lượt cùng hiện một số ví · hoàn ví bấm hai lần ra hai
+  phiếu · hoàn tác rồi làm lại thành bán hai lần · phòng bật "Nhận tại phòng" thì quầy mất nút
+  "Khách không làm" · bù nợ vào phiếu chuyển khoản chưa về · đặt lại món mà số đã bù không nhả ·
+  tiền theo dịch vụ mang sang hôm sau không vào ví · phiếu trừ tiền khám luôn báo "hoá đơn đã đổi".
+- **Đã sửa ở lượt soát hai, 23/12** (`test_tai_chinh_soat_lan_hai_db.py`): quầy và bên ghi sổ khoá chéo
+  nhau (bên ghi sổ nay có khoá riêng `khoa_so_nghia_vu`, `khoa_khach` chỉ còn cho lệnh tiêu ví) · nút
+  "Hoàn cho khách" ghi 300k mà hoàn 500k khi lượt còn tiền thừa cũ · hoàn một phần làm số ví nhảy
+  giữa các lượt · bảng nợ toàn phòng khám lộ cho người chỉ xem theo ca · ngày 9999-12-31 ra lỗi 500.
+- **Lên prod (M11):** migration `20261221170000` khoá "Giữ lại" kiểu cũ trong khi code cũ còn chặn
+  check-out vì tiền thừa → áp migration xong phải deploy NGAY (cả worker), ngoài giờ khám. Có phiếu
+  kiểu mới rồi thì không lùi code về bản cũ được nữa.
+- **Mang sang, không sai số tiền trong sổ:**
+  - R3: người B hoàn phiếu người A thu thì ô tổng ở quầy và bảng "Theo thu ngân" quy cho hai người
+    khác nhau.
+  - R5: dịch vụ miễn phí 100% trước khi làm chưa vào cột Giảm giá của báo cáo.
+  - Tiền khám trả dư (đã thu phí khám rồi bác sĩ đổi sang dịch vụ khám rẻ hơn) nằm đúng ở ví, nhưng
+    hoàn tiền mặt phải vào phiếu thu và gõ số lượng lẻ (200k của 300k = 0,666667).
+  - Mở lại lần khám khi phần dư ấy đã trả cho lượt khác: chưa có câu báo riêng.
+  - Hoàn tay trên phiếu phần đã bù nợ, trong khi ví còn dương nhờ lượt khác: phần bù nhả ra, nợ hiện
+    lại ở quầy (không mất tiền).
+  - Ô "Tiền thừa" ở quầy tính theo từng dòng hoá đơn, chưa trừ phần ví đã tiêu: có thể hiện 300k khi
+    Nợ và ví ghi 50k; bấm hoàn thì máy chủ chặn 409. Nút "Hoàn cho khách" sau khi bỏ món cũng vậy.
+  - Số trên nút "Hoàn cho khách" là số lúc vừa bỏ món; người khác bỏ hoặc hoàn tiếp trong lúc hộp còn mở
+    thì nút chưa đổi theo (đường này chưa gửi `da_thay` như hoàn ví; không bao giờ quá số đã thu).
+  - Bỏ liền hai món: hộp kết quả chỉ giữ món sau, món trước mất nút Hoàn tác tại chỗ.
+  - Hoàn tiền thừa cho dịch vụ mang sang qua nhiều lượt khoá lượt thứ hai sau khoá ví: hai nhân viên bấm
+    đúng lúc thì một người phải bấm lại (giao dịch huỷ trọn, không sai tiền).
+- **Chờ Tuyền:** 6 khách prod có ví từ trước khi bật sổ (tổng 2.760.000đ) nạp vào ví hay rà tay (M2) ·
+  tên món trên hoá đơn xuất sau khi bù nợ (R6) · phiếu Ví trong tệp MISA · hoàn chuyển khoản tính ngày
+  lập hay ngày chi (T3) · "chốt mới" có trừ món huỷ (T4) · trả lại cả phiếu thuốc mới trả một phần.
 
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.

@@ -84,21 +84,38 @@ async def vi_cac_khach(
     return {str(r["khach"]): int(r["vi"]) for r in rows if int(r["vi"]) > 0}
 
 
-#: Lượt còn TIỀN THỪA TRONG VÍ (3d — thay sổ nợ chiều PHAI_TRA): phần lượt có ví
-#: > 0, tính tới phần khách đã tiêu (không quá ví cả khách). Một câu hỏi — một
-#: truy vấn, dùng chung cho quầy thu (kéo lượt cũ về) và việc tồn ở /hoa-don.
-#: Tham số $1 = phòng khám; ghép vào truy vấn khác thì giữ $1 là phòng khám.
-VI_LUOT_MO_SQL = """
-SELECT w.visit_id, w.clinic_patient_id, w.loai, w.luc,
-       least(w.so_du_vi, w.vi_khach) AS so_tien
+#: Ví chia về từng PHẦN (lượt / liệu trình) còn tiền: ``goc`` = tiền dư sinh ra ở
+#: phần ấy, ``so_tien`` = còn lại sau khi trừ số khách đã tiêu bằng ví (tiêu tiền cũ
+#: trước). Cộng ``so_tien`` mọi phần của một khách đúng bằng ví của khách — cắt từng
+#: phần theo ví cả khách thì hai lượt cùng hiện một số tiền. $1 = phòng khám.
+VI_PHAN_SQL = """
+SELECT w.phan, w.visit_id, w.clinic_patient_id, w.loai, w.luc, w.vi_khach,
+       w.so_du_vi AS goc, least(w.so_du_vi, w.vi_khach - w.moi_hon) AS so_tien
   FROM (SELECT c.*,
-               sum(c.so_du_vi) OVER (PARTITION BY c.clinic_patient_id) AS vi_khach
+               sum(c.so_du_vi) OVER (PARTITION BY c.clinic_patient_id) AS vi_khach,
+               coalesce(sum(greatest(c.so_du_vi, 0)) OVER (
+                   PARTITION BY c.clinic_patient_id
+                   -- cũ / mới theo lúc tiền VÀO, không theo dòng cuối: hoàn bớt một
+                   -- phần không được làm phần ấy thành "mới nhất"
+                   ORDER BY c.vao_luc DESC NULLS LAST, c.phan
+                   ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS moi_hon
           FROM (SELECT DISTINCT ON (clinic_patient_id, phan)
-                       clinic_patient_id, phan, visit_id, so_du_vi, loai, luc
+                       clinic_patient_id, phan, visit_id, so_du_vi, loai, luc,
+                       max(luc) FILTER (WHERE chenh_vi > 0) OVER (
+                           PARTITION BY clinic_patient_id, phan) AS vao_luc
                   FROM public.so_nghia_vu
                  WHERE clinic_id = $1::uuid
                  ORDER BY clinic_patient_id, phan, seq DESC) c) w
- WHERE w.phan LIKE 'luot:%' AND least(w.so_du_vi, w.vi_khach) > 0
+ WHERE w.phan <> 'vi' AND least(w.so_du_vi, w.vi_khach - w.moi_hon) > 0
+"""
+
+#: Lượt còn TIỀN THỪA TRONG VÍ (3d — thay sổ nợ chiều PHAI_TRA). Một câu hỏi — một
+#: truy vấn, dùng chung cho quầy thu (kéo lượt cũ về) và việc tồn ở /hoa-don.
+#: Tham số $1 = phòng khám; ghép vào truy vấn khác thì giữ $1 là phòng khám.
+VI_LUOT_MO_SQL = f"""
+SELECT z.visit_id, z.clinic_patient_id, z.loai, z.luc, z.so_tien
+  FROM ({VI_PHAN_SQL}) z
+ WHERE z.phan LIKE 'luot:%'
 """
 
 _VI_LUOT_MO_DOC_SQL = (
@@ -223,7 +240,9 @@ SELECT c.visit_id::text AS visit_id, c.so_du_khach_no AS so_tien
   JOIN public.visit v ON v.clinic_id = $1::uuid AND v.visit_id = c.visit_id
  WHERE c.so_du_khach_no > 0
    AND """
-    + sql_luot_da_ve("v", "$2::timestamptz")
+    # Mốc cuối kỳ của HÔM NAY là nửa đêm sắp tới: chưa tới thì tính tại bây giờ,
+    # không thì khách đang ngồi ở phòng khám cũng thành "đã về còn nợ".
+    + sql_luot_da_ve("v", "least($2::timestamptz, now())")
     + """
    AND ($3::uuid IS NULL
         OR public.co_so_cua_luot($1::uuid, c.visit_id) = $3::uuid)

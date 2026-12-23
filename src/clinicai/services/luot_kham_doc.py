@@ -32,6 +32,7 @@ from clinicai.services.bac_si_phu_trach import (
     bac_si_trong_ca_hoac_ca_ngay,
 )
 from clinicai.services.doi_tac_service import chu_trang_thai_doi_tac, trang_thai_doi_tac
+from clinicai.services.khach_trong_phong import trong_ngay_sql
 from clinicai.services.lan_bac_si import (
     bac_si_cua_lan,
     can_chon_bac_si,
@@ -833,11 +834,7 @@ class BangLuotKham:
             else:
                 ds_bac_si = []
             so_bac_si_trong_phong = len(ds_bac_si)
-            # "Khách của tôi" (không chọn phòng) cho người ĐIỀU PHỐI hoặc thư ký
-            # chưa bị giới hạn theo bác sĩ: thấy lượt khám chính của MỌI bác sĩ.
-            # Bản trước trả rỗng cho thư ký ở chế độ mở quyền — thư ký mở Bàn khám
-            # mà không thấy ai (tự kiểm 16/09/2026).
-            # THEO LEGO, không theo vai (27/09 đợt 3 — "chỉ dùng lego"):
+            # "Khách của tôi" (không chọn phòng) THEO LEGO, không theo vai:
             #   * đã được phân đi cùng bác sĩ (thư ký) → khách của bác sĩ ấy;
             #   * có quyền Hoàn tất khám ("bác sĩ") → khách của chính mình;
             #   * có Khám mà không Hoàn tất (thư ký chưa phân) → mọi bác sĩ;
@@ -933,7 +930,7 @@ class BangLuotKham:
                        blm.full_name AS bac_si_lam
                   FROM queue_entry q
                   JOIN visit v ON v.visit_id = q.visit_id AND v.clinic_id = q.clinic_id
-                  JOIN stt ON stt.visit_id = q.visit_id
+                  LEFT JOIN stt ON stt.visit_id = q.visit_id
                   JOIN patient p
                     ON p.clinic_patient_id = v.clinic_patient_id
                    AND p.clinic_id = v.clinic_id
@@ -956,6 +953,9 @@ class BangLuotKham:
                   LEFT JOIN appointment ap
                     ON ap.id = v.appointment_id AND ap.clinic_id = v.clinic_id
                  WHERE q.clinic_id = $1::uuid
+                   AND """
+                + trong_ngay_sql("$6::date")
+                + """
                    -- Chỉ khách của cơ sở đang đứng; $8 NULL = không lọc.
                    AND coalesce(v.location_id, ap.location_id, $8::uuid)
                        IS NOT DISTINCT FROM
@@ -1235,7 +1235,7 @@ class BangLuotKham:
                 "ke_don_tu_van_xong": ke_don_xong.get(r["visit_id"], False),
                 "clinic_patient_id": r["clinic_patient_id"],
                 "appointment_id": r["appointment_id"],
-                "so_thu_tu": int(r["so_thu_tu"]),
+                "so_thu_tu": int(r["so_thu_tu"] or r["so_tiep_don"] or 0),
                 # Số booking (cấp lúc đặt) + số check-in (quầy cấp) — hiện cạnh
                 # tên ở MỌI khâu (Tuyền 27/09). `so_thu_tu` giữ để xếp hàng.
                 "so_booking": r["so_booking"],

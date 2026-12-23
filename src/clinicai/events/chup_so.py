@@ -29,12 +29,15 @@ from clinicai.events.catalogue import SO_DOANH_THU, SO_NGHIA_VU
 from clinicai.events.worker import SuKienDaNhan
 from clinicai.services.tai_chinh.doc.nghia_vu import SoDu
 from clinicai.services.tai_chinh.gia_tri import DongNguon, Nguon, gia_tri_cac_luot
-from clinicai.services.tai_chinh.nghia_vu import khoa_khach
 from clinicai.services.tai_chinh.so_doanh_thu import (
     ghi_chenh_doanh_thu,
     khoa_khach_doanh_thu,
 )
-from clinicai.services.tai_chinh.so_nghia_vu import doc_so_du, ghi_chenh_nghia_vu
+from clinicai.services.tai_chinh.so_nghia_vu import (
+    doc_so_du,
+    ghi_chenh_nghia_vu,
+    khoa_so_nghia_vu,
+)
 
 logger = structlog.get_logger()
 
@@ -191,7 +194,7 @@ async def ghi_dung_luc(
     luot, khach = await _pham_vi(conn, cid, su_kien.payload)
     if not khach:
         return
-    khoa = khoa_khach_doanh_thu if so == SO_DOANH_THU else khoa_khach
+    khoa = khoa_khach_doanh_thu if so == SO_DOANH_THU else khoa_so_nghia_vu
     for kh in khach:
         await khoa(conn, cid, kh)
     if await conn.fetchval(

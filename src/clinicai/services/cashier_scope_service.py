@@ -47,8 +47,8 @@ def visible_refunds(
         "khoan_hoan": [
             r
             for r in value.get("khoan_hoan", [])
-            if isinstance(r.get("created_at"), datetime)
-            and any(
+            if r["status"] == "PENDING"  # còn treo: luôn thấy để có người xử lý
+            or any(
                 lo <= r["created_at"] < hi for lo, hi in zip(starts, ends, strict=True)
             )
         ],

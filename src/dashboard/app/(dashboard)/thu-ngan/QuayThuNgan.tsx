@@ -15,7 +15,9 @@ import NutXemLuot from "../_lam-viec/NutXemLuot";
 import NutCheckOut from "../_lam-viec/NutCheckOut";
 import ChinhDonQuay from "./ChinhDonQuay";
 import ChonDichVu, { type ChoKhachQuyet } from "./ChonDichVu";
-import XepPhongDaThu, { type DaTraChoPhong } from "./XepPhongDaThu";
+import DaThuChoPhong, { ViecChuaLam } from "./DaThuChoPhong";
+import KetQuaKhongLam, { type KetQuaBo } from "./KetQuaKhongLam";
+import type { DaTraChoPhong } from "./XepPhongDaThu";
 import NutInPhieu from "@/components/ui/NutInPhieu";
 import ChonDichVuKham from "../_lam-viec/ChonDichVuKham";
 import VatTuQuay from "./VatTuQuay";
@@ -86,6 +88,7 @@ interface Luot {
   chon_dich_vu?: ChoKhachQuyet | null;
   /** Đã trả, chưa bắt đầu — xếp / đổi phòng sau khi thu (máy chủ tính). */
   xep_phong?: DaTraChoPhong[];
+  con_dv_da_tra?: boolean; // máy chủ: còn dịch vụ đã trả tiền mà chưa làm
   /** Quầy một hoá đơn (27/09): hoá đơn dịch vụ dựng sẵn ở máy chủ. */
   quay_thu?: QuayThu | null;
   loai_kham?: string | null;
@@ -121,6 +124,7 @@ interface DaBoChiDinh {
 
 interface TienThua {
   tong: number;
+  ly_do_khong_hoan?: string | null;
   dong: {
     order_id: string | null;
     line_id?: string;
@@ -260,6 +264,8 @@ export default function QuayThuNgan({
   // Lần thu vừa ghi (đã thu HOẶC chờ xác minh) — nút "Hoàn tác lần thu" ngay dưới
   // câu báo (Tuyền 01/10/2026: làm lại thao tác sai ngay tại chỗ).
   const [lanVuaGhi, setLanVuaGhi] = useState<{ cycleId: string } | null>(null);
+  /** Vừa ghi "khách không làm" — giữ ở đây vì lượt có thể rời mọi danh sách ngay. */
+  const [vuaBo, setVuaBo] = useState<KetQuaBo | null>(null);
 
   const doc = useCallback(async () => {
     try {
@@ -637,7 +643,7 @@ export default function QuayThuNgan({
   const daThuChoPhong =
     quay === "thuoc"
       ? []
-      : ds.filter((l) => !conCho.includes(l) && (l.xep_phong?.length ?? 0) > 0);
+      : ds.filter((l) => !conCho.includes(l) && ((l.xep_phong?.length ?? 0) > 0 || l.con_dv_da_tra));
   // Khách bỏ hết dịch vụ (không còn gì để thu) nhưng chưa về — máy chủ quyết
   // (`tick_lai`); tick lại ở đây là lượt về hàng chờ thu.
   const daBoTickLai =
@@ -729,6 +735,10 @@ export default function QuayThuNgan({
             />
           ) : null}
         </div>
+      ) : null}
+
+      {vuaBo ? (
+        <KetQuaKhongLam key={vuaBo.soSuaId ?? vuaBo.visitId} kq={vuaBo} onXong={() => (setVuaBo(null), void tai())} />
       ) : null}
 
       {conCho.length === 0 ? (
@@ -913,11 +923,7 @@ export default function QuayThuNgan({
             {quay !== "thuoc" && l.da_bo_chi_dinh?.length ? <DaBoChiDinhKhoi ds={l.da_bo_chi_dinh} /> : null}
 
             {quay !== "thuoc" ? (
-              <XepPhongDaThu
-                ds={l.xep_phong ?? []}
-                onDoi={() => void tai()}
-                visitId={l.visit_id}
-              />
+              <ViecChuaLam l={l} onDoi={() => void tai()} onBo={(kq) => (setVuaBo(kq), void tai())} />
             ) : null}
 
             {/* CHỈNH ĐƠN BÁN trước khi thu (Tuyền 24/09/2026): tích / bỏ tick, số lượng, lấy
@@ -971,36 +977,7 @@ export default function QuayThuNgan({
 
       {/* Thu đủ rồi thì lượt rời danh sách chờ thu — nhưng khách chưa vào phòng
           vẫn cần chỗ để xếp / đổi phòng (Tuyền 24/09/2026). */}
-      {daThuChoPhong.length > 0 ? (
-        <div className="space-y-3">
-          <p className="text-body font-semibold text-ink">
-            Đã thu — chờ vào phòng ({daThuChoPhong.length})
-          </p>
-          {daThuChoPhong.map((l) => (
-            <article
-              key={l.visit_id}
-              className="rounded-card border border-line bg-surface shadow-card"
-            >
-              <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3">
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-1.5 text-body font-semibold text-ink">
-                    {l.full_name ?? "—"}
-                    {sdtDoc(l.phone) ? <span className="font-normal tabular-nums text-ink-muted">{sdtDoc(l.phone)}</span> : null}
-                    <SoLuot booking={l.so_booking} checkin={l.so_tiep_don} />
-                  </p>
-                  <p className="text-meta text-ink-muted">{l.patient_code ?? ""}</p>
-                </div>
-                <NutXemLuot visitId={l.visit_id} nhan="Xem hành trình" />
-              </header>
-              <XepPhongDaThu
-                ds={l.xep_phong ?? []}
-                onDoi={() => void tai()}
-                visitId={l.visit_id}
-              />
-            </article>
-          ))}
-        </div>
-      ) : null}
+      <DaThuChoPhong ds={daThuChoPhong} onDoi={() => void tai()} onBo={(kq) => (setVuaBo(kq), void tai())} />
 
       {/* Bỏ tick ở quầy phải hoàn tác được (08/10/2026): lượt Điều trị không có
           phí khám, bỏ dịch vụ duy nhất thì lượt rời hàng chờ — khách đổi ý vẫn
@@ -1094,7 +1071,7 @@ function TienThuaKhoi({
       <div className="mt-2">
         {/* HOÀN TIỀN THỪA (E2b; G4d R6): máy hoàn ĐÚNG số còn thừa, mặc định
             theo hình thức khách đã trả, đổi được. Máy chủ kiểm lego lại. */}
-        <NutHoanTienThua visitId={visitId} tong={tt.tong} nhan="Hoàn tiền thừa" onDoi={onDoi} />
+        <NutHoanTienThua visitId={visitId} tong={tt.tong} nhan="Hoàn tiền thừa" lyDoKhong={tt.ly_do_khong_hoan} onDoi={onDoi} />
       </div>
       <p className="mt-1 text-meta text-ink-muted">
         Máy hoàn đúng số còn thừa của từng dòng. Khách không lấy lại: tiền nằm trong ví khách, lần sau

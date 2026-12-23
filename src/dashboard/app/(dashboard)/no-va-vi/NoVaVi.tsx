@@ -27,6 +27,7 @@ type DongVi = {
   khach_id: string; ten_khach: string | null; ma_khach: string | null; so_dien_thoai: string | null;
   visit_id: string | null; ngay_kham: string | null; nguon: string; so_tien: number; vi_khach: number;
   con_lai: number; co_the_hoan: boolean; hoan_toi_da: number; ly_do_khong: string | null;
+  dang_thua: number | null; // gửi lại khi hoàn: máy chủ chặn nếu số đã đổi
 };
 type Data = {
   so_ngay_nhac: number; co_the_xu_ly: boolean; nhom_tuoi: string[]; no: DongNo[]; da_xoa: DongXoa[]; vi: DongVi[];
@@ -78,8 +79,26 @@ export default function NoVaVi() {
   }, [apDung]);
 
   const gui = async (method: string, url: string, body: unknown): Promise<string | null> => {
-    const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    let r: Response;
+    try {
+      r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } catch {
+      return "Mất kết nối — chưa biết đã lưu chưa. Tải lại trang xem số trước khi bấm lại.";
+    }
     const d = await r.json().catch(() => ({}));
+    if (r.status === 409) {
+      // Số đã đổi từ lúc mở hộp: đọc lại, hộp hoàn ví đổi sang số mới — không thì bấm lại vẫn 409.
+      const moi = await docNoVaVi();
+      apDung(moi);
+      if (typeof moi !== "string") {
+        const dong = lenh?.loai === "hoan_vi" ? moi.vi.find(v => v.visit_id === lenh.dong.visit_id) : undefined;
+        if (dong) {
+          setLenh({ loai: "hoan_vi", dong });
+          // Chỉ HẠ số khi vượt mức mới: số nhỏ người bấm tự gõ (hoàn một phần) phải giữ nguyên.
+          if ((docSoTien(soHoan) ?? 0) > dong.hoan_toi_da) setSoHoan(dong.hoan_toi_da.toLocaleString("vi-VN"));
+        }
+      }
+    }
     if (!r.ok) return typeof d.error === "string" ? d.error : "Máy chủ chưa lưu được — thử lại.";
     await tai();
     // Sổ do worker ghi vài giây sau lệnh: đọc lại để số trên màn không đứng ở số cũ.
@@ -97,7 +116,7 @@ export default function NoVaVi() {
     const loiGui = lenh.loai === "xoa"
       ? await gui("POST", "/api/tai-chinh/xoa-no", { visit_id: lenh.dong.visit_id, ly_do: lyDo })
       : lenh.loai === "hoan_vi"
-        ? await gui("POST", "/api/tai-chinh/hoan-vi", { visit_id: lenh.dong.visit_id, ly_do: lyDo, so_tien: docSoTien(soHoan) })
+        ? await gui("POST", "/api/tai-chinh/hoan-vi", { visit_id: lenh.dong.visit_id, ly_do: lyDo, so_tien: docSoTien(soHoan), da_thay: lenh.dong.dang_thua })
         : await gui("POST", `/api/tai-chinh/xoa-no/${lenh.dong.id}/khoi-phuc`, { ly_do: lyDo });
     setDangChay(false);
     if (loiGui) { setLoiHop(loiGui); return; }

@@ -190,9 +190,11 @@ async def hoan_vi(
     ly_do: object,
     method: str | None = None,
     so_tien: object = None,
+    da_thay: int | None = None,
 ) -> dict[str, Any]:
     """Hoàn tiền ví của MỘT lượt cho khách (M14); ``so_tien`` bỏ trống = hoàn hết
-    phần của lượt. Không có đường riêng: chính là
+    phần của lượt, ``da_thay`` = tiền thừa của lượt màn đang hiện (khác lúc này →
+    409). Không có đường riêng: chính là
     phiếu hoàn tiền thừa của lượt (``hoan_tien_thua``) — két, dòng tiền, quầy, sổ
     nghĩa vụ đi đúng đường cũ; ví âm thì ``phat_hoan`` chặn (409). ``method`` bỏ
     trống = theo hình thức lần thu gốc."""
@@ -206,12 +208,17 @@ async def hoan_vi(
     async with pool.acquire() as conn:
         await doi_quyen(conn, identity, QUYEN_XU_LY)
     kq = await HoanTienService(pool).hoan_tien_thua(
-        identity=identity, visit_id=vid, reason=s, method=method, so_tien=n
+        identity=identity,
+        visit_id=vid,
+        reason=s,
+        method=method,
+        so_tien=n,
+        da_thay=da_thay,
     )
     if kq.get("already"):
         raise ConflictError(
-            "Lượt này không còn tiền để hoàn ở đây. Tiền thuốc khách trả thì hoàn ở"
-            " Thu ngân (phiếu thu thuốc → Hoàn tiền)."
+            "Lượt này không còn tiền để hoàn ở đây. Tiền khám hoặc tiền thuốc trả dư"
+            " thì hoàn ở Thu ngân, trên phiếu thu của lượt."
         )
     return {"so_tien": int(kq["amount"]), "refund_ids": list(kq["refund_ids"])}
 

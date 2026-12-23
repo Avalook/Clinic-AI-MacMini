@@ -50,6 +50,7 @@ SELECT b.id::text AS id, b.name_snapshot AS ten, t.da_tra,
        SELECT sum(x.so_luong_ban) AS da_tra FROM public.tien_hoan_thuoc x
         WHERE x.clinic_id = b.clinic_id AND x.payment_bill_line_id = b.id) t
     ON t.da_tra > 0
+  -- rx:gom-ca-lich-su: hoàn tiền theo dòng ĐÃ THU, kể cả dòng bác sĩ đã đính chính
   LEFT JOIN public.prescription p
     ON p.clinic_id = b.clinic_id AND p.id::text = b.source_id
  WHERE b.clinic_id = $1::uuid AND b.payment_cycle_id = $2::uuid

@@ -70,6 +70,7 @@ from clinicai.services.co_so_bao_cao import (
 from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.phan_thu import (
     HINH_THUC_THU,
+    TRA_VI,
     chuan_hinh_thuc,
     doc_phan_db,
     nhan_phan,
@@ -91,6 +92,7 @@ from clinicai.services.tai_chinh.doc.tong_dong_tien import (
     su_viec_trong_khung,
 )
 from clinicai.services.tai_khoan_nhan_service import ten_cac_tai_khoan
+from clinicai.services.tien_thua_service import DAU_BU_NO, bao_cao_tien_thua
 from clinicai.services.xet_nghiem.thu_ho import doc_so_theo_ngay
 
 logger = structlog.get_logger(__name__)
@@ -203,11 +205,10 @@ def gom_bao_cao(
         if chi_huy:
             dieu_chinh["so_phieu"] += 1
             dieu_chinh["tong"] += so_huy
-        # Theo NGƯỜI THU của phiếu (thu − huỷ; hoàn không chia người) — bảng chia
-        # người, không phải dòng tiền; số huỷ lấy từ dòng tiền ở trên.
+        # Theo NGƯỜI THU (thu − huỷ; hoàn không chia người); số huỷ lấy từ dòng tiền.
         ten = str(c.get("nguoi_thu") or "Không rõ")
         n = theo_nguoi.setdefault(ten, {"ten": ten, "so_phieu": 0, "thu": 0, "huy": 0})
-        if not chi_huy:
+        if not chi_huy and c.get("method") != TRA_VI:  # ví: không có tiền vào két
             n["thu"] += _tien(c.get("amount"))
             n["so_phieu"] += 1
         n["huy"] += so_huy
@@ -879,6 +880,7 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
    AND ($5::timestamptz IS NULL OR pc.paid_at >= $5)
    AND ($6::timestamptz IS NULL OR pc.paid_at < $6)
    AND ($4::uuid IS NULL OR coalesce(v.location_id, ah.location_id) = $4::uuid)
+   AND pc.bill_revision IS DISTINCT FROM '{DAU_BU_NO}' -- tiền đã ở phiếu gốc
  ORDER BY pc.paid_at
  LIMIT 5000
 """
@@ -1188,8 +1190,6 @@ class BaoCaoCuoiNgayService:
             # Doanh thu thuần theo mặt hàng: sổ doanh thu (tài chính chặng 4).
             dt_hh = await doanh_thu_hang_hoa(conn, cid, **luc, co_so=cs)
             # Tiền thừa: đã hoàn / giữ lại / còn treo — chỉ có ở tiền DỊCH VỤ.
-            from clinicai.services.tien_thua_service import bao_cao_tien_thua
-
             tien_thua = (
                 await bao_cao_tien_thua(conn, cid, a, b, co_so=cs)
                 if loai_loc != "thuoc"
