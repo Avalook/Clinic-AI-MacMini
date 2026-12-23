@@ -13,6 +13,8 @@ chỗ, giữ nguyên ngày cũ, chỉ ``service_order.assigned_at`` ghi ngày đ
 
 from __future__ import annotations
 
+import asyncpg
+
 _NGAY_VN = "({cot} AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
 
 
@@ -52,4 +54,38 @@ def trong_ngay_nhanh_sql(ngay: str) -> str:
 
 HOM_NAY_SQL = trong_ngay_sql(_NGAY_VN.format(cot="now()"))
 
-__all__ = ["HOM_NAY_SQL", "trong_ngay_nhanh_sql", "trong_ngay_sql"]
+
+async def ghi_chon_lai_hom_nay(
+    conn: asyncpg.Connection, clinic_id: str, order_id: str, staff_id: str | None
+) -> None:
+    """Quầy chọn lại ĐÚNG phòng đã xếp từ hôm trước: ghi mốc xếp phòng hôm nay để
+    phòng thấy khách. Không phải đổi phòng nên không đụng số phiên bản xếp phòng,
+    không phát sự kiện. Phòng xếp trong hôm nay rồi thì không ghi gì."""
+    await conn.execute(
+        f"""
+        WITH lai AS (
+            UPDATE service_order
+               SET assigned_at = now(), assigned_by = $3::uuid,
+                   version = version + 1, updated_at = now()
+             WHERE clinic_id = $1::uuid AND id = $2::uuid
+               AND {_NGAY_VN.format(cot="assigned_at")}
+                   < {_NGAY_VN.format(cot="now()")}
+            RETURNING id)
+        UPDATE queue_entry q SET version = q.version + 1, updated_at = now()
+          FROM lai
+         WHERE q.clinic_id = $1::uuid AND q.ref_id = lai.id
+           AND q.reason = 'SERVICE'
+           AND q.status NOT IN ('done', 'left', 'cancelled')
+        """,
+        clinic_id,
+        order_id,
+        staff_id,
+    )
+
+
+__all__ = [
+    "HOM_NAY_SQL",
+    "ghi_chon_lai_hom_nay",
+    "trong_ngay_nhanh_sql",
+    "trong_ngay_sql",
+]

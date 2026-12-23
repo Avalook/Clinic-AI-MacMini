@@ -48,6 +48,7 @@ from clinicai.services.hang_cho import (
     khach_dang_duoc_phuc_vu,
     mo_cho_bi_chan,
 )
+from clinicai.services.khach_trong_phong import ghi_chon_lai_hom_nay
 from clinicai.services.lan_bac_si import (
     bac_si_cua_lan,
     bac_si_tu_gan,
@@ -533,9 +534,8 @@ async def doi_tac_lam_tron(
 
 # ── Chờ xếp phòng (dây H4 không xếp được) ──────────────────────────────────
 #
-# Trước 27/09/2026 H4 bỏ qua IM LẶNG khi không có phòng: khách đã chốt / đã trả
-# mà không ai biết phải xếp tay. Nay mỗi lần như vậy réo chuông quầy (cùng cơ chế
-# chuông vai của H8 "nhắc check-out") — mỗi chỉ định một chuông đang mở.
+# H4 không có phòng thì réo chuông quầy để có người xếp tay (cùng cơ chế chuông
+# vai của H8 "nhắc check-out") — mỗi chỉ định một chuông đang mở.
 
 CHO_XEP_KHONG_CO_PHONG = "KHONG_CO_PHONG"
 CHO_XEP_CHUA_CHON_PHONG = "CHUA_CHON_PHONG"
@@ -1219,8 +1219,7 @@ class ServiceRoutingService:
     ) -> dict[str, Any]:
         """AssignServiceRoom — lệnh DUY NHẤT xếp / đổi phòng chính thức.
 
-        `nguon` = màn gọi lệnh (quầy thu / trưởng ca / khác): mỗi nguồn hỏi thêm
-        quyền của lego ấy; trưởng ca đã xếp thì nguồn khác không đổi được (P3).
+        `nguon` = màn gọi lệnh (quầy thu / trưởng ca): hỏi thêm quyền của lego ấy.
 
         `bac_si_lam_id` (30/09/2026) = bác sĩ trong phòng nhiều bác sĩ: không
         gửi → giữ (một bác sĩ trực thì tự gán); ``None`` / rỗng → bỏ chọn; mã →
@@ -1403,8 +1402,9 @@ class ServiceRoutingService:
             oid,
         )
         if hien == ASSIGNED and o["room_id"] == rid:
-            # Cùng phòng: không đổi phòng, không tăng revision, không sự kiện
-            # xếp phòng. Chỉ đổi BÁC SĨ (nếu lệnh nói) — sự kiện riêng.
+            # Cùng phòng: không tăng revision, không sự kiện xếp phòng. Đổi BÁC SĨ
+            # (nếu lệnh nói) — sự kiện riêng. Xếp từ hôm trước → ghi mốc hôm nay.
+            await ghi_chon_lai_hom_nay(conn, cid, oid, identity.staff_id)
             doi_bs = await self._ghi_bac_si(
                 conn,
                 identity,

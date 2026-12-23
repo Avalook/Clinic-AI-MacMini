@@ -36,6 +36,7 @@ from tests.services.test_thu_tien_xep_phong_mang_sang_db import (
     _khoa,
     _lui_ngay,
     _phong,
+    _su_kien,
     _thu,
 )
 
@@ -118,6 +119,47 @@ async def test_doi_phong_hom_nay_cho_mon_xep_tu_hom_truoc_thi_phong_moi_thay_kha
     )
     assert await _phong_thay(pool, ca, cu, phong_moi) == (True, 1)
     assert (await _phong_thay(pool, ca, cu, don["room_id"]))[0] is False
+
+
+async def test_quay_chon_lai_dung_phong_cu_thi_phong_thay_khach(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """Món xếp phòng từ tuần trước, hôm nay quầy chọn lại ĐÚNG phòng ấy: phòng phải
+    thấy khách như khi đổi phòng. Chọn lại không phải đổi phòng: số phiên bản xếp
+    phòng và sổ sự kiện giữ nguyên; hôm nay chọn thêm lần nữa không đổi gì."""
+    ca = await _dung(pool)
+    cu = await _check_in(pool, ca, await _benh_nhan(pool, ca), ca.loai_kham)
+    _con, order = await _kham_va_chi_dinh(pool, ca, cu)
+    await _chon(pool, ca, cu, [order])
+    await _thu(pool, cu, ca.thu_ngan)
+    await chay_hanh_trinh(pool)
+    await _lui_ngay(pool, cu)
+    await _lui_xep_phong(pool, order)
+    don = await _don(pool, order)
+    assert (await _phong_thay(pool, ca, cu, don["room_id"]))[0] is False
+
+    async def chon_lai() -> asyncpg.Record:
+        await ServiceRoutingService(pool).assign(
+            order_id=order,
+            room_id=don["room_id"],
+            expected_routing_revision=int(don["routing_revision"]),
+            reason_code="MANUAL_CORRECTION",
+            identity=ca.le_tan,
+            idempotency_key=_khoa(),
+        )
+        assert (await _phong_thay(pool, ca, cu, don["room_id"]))[0] is True
+        return await pool.fetchrow(
+            "SELECT o.assigned_at, o.version, q.version AS cho"
+            "  FROM service_order o JOIN queue_entry q ON q.ref_id = o.id"
+            f" WHERE o.id = $1::uuid AND q.status IN {_SONG}",
+            order,
+        )
+
+    lan_dau = await chon_lai()
+    assert await chon_lai() == lan_dau
+    sau = await _don(pool, order)
+    assert sau["routing_revision"] == don["routing_revision"]
+    assert len(await _su_kien(pool, "service.routed", order)) == 1
 
 
 async def test_quay_thu_mon_cu_roi_xep_phong_thi_phong_phai_thay_khach(
