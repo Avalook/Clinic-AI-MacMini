@@ -564,7 +564,8 @@ def gom_theo_khach(
         ma = ma_phieu(c["id"])
         phan = phan_da_nhan(c, _phan_cua(c))
         nhan, luc = tien_da_nhan(c, phan), iso(c.get("paid_at") or c.get("created_at"))
-        ht = chuan_hinh_thuc(c.get("method"))
+        ht, bang_vi = chuan_hinh_thuc(c.get("method")), c.get("method") == TRA_VI
+        nhan_ht = TEN_HINH_THUC[TRA_VI] if bang_vi else nhan_phan(phan)
         gia_tri = c.get("discount_value")
         giam = {
             "original_amount": _so(c.get("original_amount")),
@@ -608,11 +609,11 @@ def gom_theo_khach(
                 "ma": ma,
                 "so_tien": nhan,
                 "cho_ck": tien_cho_ve(c, phan),
-                "bang_vi": c.get("method") == TRA_VI,
+                "bang_vi": bang_vi,
                 **giam,
                 "hinh_thuc": ht,
                 "phan": phan,
-                "nhan_hinh_thuc": nhan_phan(phan),
+                "nhan_hinh_thuc": nhan_ht,
                 "tai_khoan_id": c.get("tai_khoan_id"),
                 "ten_tai_khoan": c.get("ten_tai_khoan"),
                 "nguoi": c.get("nguoi_thu"),
@@ -631,7 +632,7 @@ def gom_theo_khach(
                     "so_tien": -nhan,
                     "hinh_thuc": ht,
                     "phan": phan,
-                    "nhan_hinh_thuc": nhan_phan(phan),
+                    "nhan_hinh_thuc": nhan_ht,
                     "nguoi": c.get("nguoi_huy"),
                     "dich_vu": dv,
                     "ly_do": c.get("close_reason"),
@@ -671,6 +672,7 @@ def gom_theo_khach(
         g["ma_phieu_dau"] = thu[0]["ma"] if thu else None
         g["phieu_cuoi_id"] = thu[-1]["id"] if thu else None
         g["hinh_thuc"] = cac_hinh_thuc(p for s in thu for p in s.get("phan") or [])
+        g["hinh_thuc"] += [TRA_VI] if any(s["bang_vi"] for s in thu) else []
         g["nguoi_thu"] = sorted({s["nguoi"] for s in thu if s["nguoi"]})
         g["co_hoan"] = any(s["loai"] in ("hoan", "huy") for s in g["su_kien"])
         g["so_lan_hoan"] = sum(1 for s in g["su_kien"] if s["loai"] in ("hoan", "huy"))

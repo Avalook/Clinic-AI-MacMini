@@ -335,6 +335,7 @@ async def test_phieu_tra_bang_vi_giu_so_tren_dong(pool: asyncpg.Pool) -> None:
     (g,) = [k for k in kq["khach"] if k["visit_id"] == v]
     (d,) = g["su_kien"]
     assert (g["tong_goc"], d["so_tien"]) == (0, 600 * K)
+    assert (g["hinh_thuc"], d["nhan_hinh_thuc"]) == (["VI"], "Ví")
     assert "phan_ngoai_khung" not in d
     gd = await CashierBoardService(pool).giao_dich(identity=_ql(ca), tu=None, den=None)
     (x,) = [x for x in gd["giao_dich"] if x["id"] == cid]
