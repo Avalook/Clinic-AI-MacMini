@@ -238,28 +238,25 @@ export default function QuayThuNgan({
   const [tinhLai, setTinhLai] = useState<string | null>(null);
   const chinh = useDemDangChay(); // lần chỉnh CUỐI xong mới hiện lại Tổng
   const [vatTuDangLuu, setVatTuDangLuu] = useState<Set<string>>(() => new Set());
-  // `?luot=` — mở quầy từ nút "Thu ngay" của check-out (khách còn nợ,
-  // 01/10/2026): chọn sẵn đúng lượt ấy.
+  // `?luot=` — mở quầy từ nút "Thu ngay" của check-out: chọn sẵn đúng lượt ấy.
   const thamSo = useSearchParams();
   const luotTuUrl = thamSo?.get("luot") ?? null;
   const [chonVisit, setChonVisit] = useState<string | null>(() => luotTuUrl);
-  // Lượt vừa thu xong — để mời Check-out ngay dưới câu "Đã thu…" (27/09/2026,
-  // đợt 3). Nút tự ẩn nếu tài khoản không có quyền đóng lượt.
-  // Gắn với ĐÚNG câu báo của lần thu ấy (`cau`): câu báo đổi sang việc khác
-  // (chốt dịch vụ, chỉnh đơn…) thì nút tự ẩn, không treo dưới câu của người khác.
-  const [vuaThu, setVuaThu] = useState<{
-    visitId: string;
-    ten: string | null;
-    cau: string;
-  } | null>(null);
-  // Mã lần thu vừa ghi — nút "In phiếu thu" (có phòng làm dịch vụ) ngay dưới
-  // câu "Đã thu…" (Tuyền 30/09/2026: in bill cho khách cầm đi theo).
+  // Khách máy TỰ mở sau khi thu người trước: khoá khung 1 giây, kẻo cú bấm "Tạo bill"
+  // thứ hai (cùng chỗ) thu luôn người này.
+  const [vuaSang, setVuaSang] = useState<string | null>(null);
+  useEffect(() => {
+    const hen = vuaSang ? setTimeout(() => setVuaSang(null), 1000) : undefined;
+    return () => clearTimeout(hen);
+  }, [vuaSang]);
+  // Lượt vừa thu xong — để mời Check-out ngay dưới câu "Đã thu…". Gắn với ĐÚNG câu báo
+  // ấy (`cau`): câu đổi sang việc khác thì nút tự ẩn, không treo dưới tên người khác.
+  const [vuaThu, setVuaThu] = useState<{ visitId: string; ten: string | null; cau: string } | null>(null);
+  // Mã lần thu vừa ghi — nút "In phiếu thu" (có phòng làm dịch vụ) dưới câu "Đã thu…".
   const [phieuVuaThu, setPhieuVuaThu] = useState<string | null>(null);
-  // Lượt vừa CHỐT, THU SAU — nút "In phiếu hướng dẫn phòng" dưới câu báo (chưa
-  // có tiền nên không có phiếu thu, nhưng khách vẫn cần giấy đi phòng).
+  // Lượt vừa CHỐT, THU SAU — nút "In phiếu hướng dẫn phòng" (chưa thu nên chưa có phiếu thu).
   const [vuaChot, setVuaChot] = useState<{ visitId: string; cau: string } | null>(null);
-  // Lần thu vừa ghi (đã thu HOẶC chờ xác minh) — nút "Hoàn tác lần thu" ngay dưới
-  // câu báo (Tuyền 01/10/2026: làm lại thao tác sai ngay tại chỗ).
+  // Lần thu vừa ghi (đã thu HOẶC chờ xác minh) — nút "Hoàn tác lần thu" dưới câu báo.
   const [lanVuaGhi, setLanVuaGhi] = useState<{ cycleId: string } | null>(null);
   // Lượt đang chọn trả bằng Ví. Giữ ở đây vì HoaDonMot dựng lại mỗi khi hoá đơn đổi
   // hay máy khác chen vào — mất lựa chọn là ô thu tự về Tiền mặt (23/12/2026).
@@ -329,9 +326,8 @@ export default function QuayThuNgan({
     [motLuot, doc, nhan],
   );
 
-  // NGHE SỰ KIỆN (28/09/2026): trước đây quầy nạp MỘT lần khi mở. Hệ thống tự
-  // xếp phòng (dây H4) ngay sau khi thu — màn vẫn hiện "chưa xếp phòng" với số
-  // phiên bản cũ, bấm "Xếp phòng" thì bị báo "vừa được điều phối bởi người khác".
+  // NGHE SỰ KIỆN: thu xong là dây H4 đổi chỗ xếp phòng của lượt — không nạp lại thì
+  // bấm "Xếp phòng" với số phiên bản cũ bị báo "vừa được điều phối bởi người khác".
   useNgheBang(
     [
       "service_order",
@@ -609,6 +605,10 @@ export default function QuayThuNgan({
   const choCua = (visitId: string, kind: string) =>
     cho.find((p) => p.visit_id === visitId && p.kind === kind);
 
+  const daHoanTienThua = (l: Luot) => {
+    setXong(`Đã ghi hoàn tiền thừa ${tien(l.tien_thua?.tong ?? 0)} của ${l.full_name ?? "khách"}.`);
+    void tai();
+  };
   const choQuyet = (l: Luot) =>
     Boolean(l.chon_dich_vu?.chi_dinh.some((c) => c.selection_status === "PENDING"));
   const conCho = ds.filter(
@@ -616,10 +616,9 @@ export default function QuayThuNgan({
       (quay !== "thuoc" &&
         ((l.services.length > 0 && !daThuCua(l.visit_id, "dich_vu")) ||
           choQuyet(l) ||
-          // Đã thu đủ nhưng còn TIỀN THỪA (bỏ chỉ định sau khi thu): thiếu vế
-          // này thì khối "Tiền thừa" không bao giờ hiện ở quầy.
+          // Thu đủ mà còn TIỀN THỪA: thiếu vế này thì khối "Tiền thừa" không hiện ở quầy.
           (l.tien_thua?.tong ?? 0) > 0 ||
-          // Máy chủ nói lượt còn khoản chờ thu (vd CHỈ có trả trước liệu trình).
+          // Máy chủ nói còn khoản chờ thu (vd CHỈ có dòng trả trước liệu trình).
           Boolean(l.cho_thu))) ||
       (quay !== "dich_vu" && l.drugs.length > 0 && !daThuCua(l.visit_id, "thuoc")),
   );
@@ -639,7 +638,10 @@ export default function QuayThuNgan({
   const dangXem =
     conCho.find((l) => l.visit_id === chonVisit) ??
     (!chonVisit || tuThuXong ? (conCho[0] ?? null) : null);
-  if (dangXem && dangXem.visit_id !== chonVisit) setChonVisit(dangXem.visit_id);
+  if (dangXem && dangXem.visit_id !== chonVisit) {
+    setChonVisit(dangXem.visit_id);
+    if (tuThuXong) setVuaSang(dangXem.visit_id);
+  }
   const khachRoiQuay = !!chonVisit && !dangXem && !tuThuXong;
 
   const daThuChoPhong =
@@ -692,15 +694,16 @@ export default function QuayThuNgan({
       ) : null}
       {khachRoiQuay ? (
         <p role="status" className="text-meta text-ink-muted">
-          Khách này không có trong danh sách chờ thu — chọn khách ở dưới, hoặc đổi sang cơ sở của khách nếu khách thuộc cơ sở khác.
+          {chonVisit === luotTuUrl && !ds.some((l) => l.visit_id === chonVisit)
+            ? "Khách này không có trong danh sách chờ thu — chọn khách ở dưới, hoặc đổi sang cơ sở của khách nếu khách thuộc cơ sở khác."
+            : "Khách vừa mở không còn khoản nào chờ thu ở quầy này — chọn khách khác ở dưới."}
         </p>
       ) : null}
       {xong ? (
         <div className="space-y-2 rounded-control border border-success bg-success-bg px-3 py-2">
           <p className="text-meta text-success">{xong}</p>
-          {/* SAU "ĐÃ NHẬN ĐỦ" (27/09/2026, đợt 3): khách thường về ngay sau
-              quầy thu — mời check-out tại chỗ thay vì phải nhớ mở màn Check-out.
-              CHỈ tài khoản có quyền đóng lượt thấy nút (NutCheckOut tự ẩn). */}
+          {/* Khách thường về ngay sau quầy thu — mời check-out tại chỗ (NutCheckOut
+              tự ẩn nếu tài khoản không có quyền đóng lượt). */}
           {vuaThu && vuaThu.cau === xong && phieuVuaThu ? (
             <NutInPhieu href={`/print/phieu-thu/${phieuVuaThu}?loai=thu`} size="md">
               In phiếu thu (có phòng làm dịch vụ)
@@ -813,6 +816,7 @@ export default function QuayThuNgan({
         {(dangXem ? [dangXem] : []).map((l) => (
           <article
             key={l.visit_id}
+            inert={vuaSang === l.visit_id} style={{ opacity: vuaSang === l.visit_id ? 0.6 : undefined }}
             className="min-w-0 rounded-card border border-line bg-surface shadow-card"
           >
             <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3">
@@ -921,7 +925,7 @@ export default function QuayThuNgan({
             {quay !== "thuoc" && l.lam_truoc?.dich_vu?.length ? <DichVuLamTruocKhoi ds={l.lam_truoc.dich_vu} /> : null}
 
             {l.tien_thua && l.tien_thua.tong > 0 ? (
-              <TienThuaKhoi tt={l.tien_thua} visitId={l.visit_id} onDoi={() => void tai()} />
+              <TienThuaKhoi tt={l.tien_thua} visitId={l.visit_id} onDoi={() => daHoanTienThua(l)} />
             ) : null}
 
             {quay !== "thuoc" && l.da_bo_chi_dinh?.length ? <DaBoChiDinhKhoi ds={l.da_bo_chi_dinh} /> : null}

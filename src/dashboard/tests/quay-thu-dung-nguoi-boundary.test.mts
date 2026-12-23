@@ -17,15 +17,25 @@ const AN = { visit_id: "an" };
 const BINH = { visit_id: "binh" };
 const CHI = { visit_id: "chi" };
 
+/** Khách mà lượt vẽ gần nhất đòi khoá khung (máy vừa tự mở). */
+let khoa: string | null = null;
+
 /** Một lượt vẽ: khách trên khung, có câu "không có trong danh sách" không, ghim ai. */
 function ve(chonVisit: string | null, conCho: { visit_id: string }[], vuaThuAi?: string) {
   const doan = man.match(/const tuThuXong =[\s\S]*?(?=\n\n {2}const daThuChoPhong)/)?.[0];
   assert.ok(doan, "không thấy đoạn chọn khách");
   let ghim = chonVisit;
+  khoa = null;
   const kq = new Function(
-    "chonVisit", "conCho", "vuaThu", "setChonVisit",
+    "chonVisit", "conCho", "vuaThu", "setChonVisit", "setVuaSang",
     `${doan}\nreturn { dangXem, khachRoiQuay };`,
-  )(chonVisit, conCho, vuaThuAi ? { visitId: vuaThuAi } : null, (v: string) => (ghim = v)) as {
+  )(
+    chonVisit,
+    conCho,
+    vuaThuAi ? { visitId: vuaThuAi } : null,
+    (v: string) => (ghim = v),
+    (v: string) => (khoa = v),
+  ) as {
     dangXem: { visit_id: string } | null;
     khachRoiQuay: boolean;
   };
@@ -53,4 +63,22 @@ test("tự thu xong: sang khách kế và ghim khách kế; hết hàng chờ th
 
 test("vừa thu mà lượt còn khoản khác thì ở lại đúng khách ấy", () => {
   assert.equal(ve("binh", [AN, BINH], "binh").khach, "binh");
+});
+
+test("bấm \"Tạo bill\" hai nhịp: khung của khách máy TỰ mở bị khoá khoảng 1 giây", () => {
+  ve("binh", [AN, CHI], "binh");
+  assert.equal(khoa, "an");
+  // Người bấm tự chọn, hay mở quầy lần đầu: không khoá.
+  ve("chi", [AN, CHI], "binh");
+  assert.equal(khoa, null);
+  ve(null, [AN, CHI]);
+  assert.equal(khoa, null);
+  assert.match(man, /inert=\{vuaSang === l\.visit_id\}/);
+  assert.match(man, /setTimeout\(\(\) => setVuaSang\(null\), 1000\)/);
+});
+
+test("khung trống: chỉ nhắc đổi cơ sở khi mở từ liên kết mà quầy không có khách ấy", () => {
+  assert.match(man, /chonVisit === luotTuUrl && !ds\.some\(\(l\) => l\.visit_id === chonVisit\)/);
+  assert.match(man, /Khách vừa mở không còn khoản nào chờ thu ở quầy này — chọn khách khác ở dưới/);
+  assert.match(man, /Đã ghi hoàn tiền thừa/);
 });
