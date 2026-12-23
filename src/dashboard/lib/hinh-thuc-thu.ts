@@ -82,7 +82,7 @@ export function xemTraVi(
   return { hopLe: true, nhac: null };
 }
 
-/** Đọc số tiền gõ tay("500.000", "500000", "500k") → số đồng; rác → null. */
+/** Đọc số tiền gõ tay ("500.000", "500000", "500k") → số đồng; rác → null. */
 export function docSoTien(chu: string): number | null {
   const s = chu.trim().toLowerCase().replace(/\s/g, "");
   if (!s) return null;

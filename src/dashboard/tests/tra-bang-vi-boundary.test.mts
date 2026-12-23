@@ -32,7 +32,15 @@ test("ví thiếu, trả dư, vừa đủ", () => {
 });
 
 test("số ví đổi không tự bỏ chọn Ví", () => {
-  assert.doesNotMatch(o, /dungVi\s*&&\s*vi\b/);
+  assert.doesNotMatch(o, /dungVi\s*&&\s*vi\b|vi > 0 && dungVi/);
+  // Hoá đơn đổi thì khối dựng lại theo `key`: cả hai chỗ gọi phải đưa lựa chọn vào lại.
+  assert.match(o, /useState\(dangVi\)/);
+  const doc = (ten: string) =>
+    readFileSync(new URL(`../app/(dashboard)/thu-ngan/${ten}.tsx`, import.meta.url), "utf8");
+  assert.match(doc("HoaDonMot"), /<ChiaHinhThuc key=[^\n]*dangVi=\{dangVi\}/);
+  assert.match(doc("QuayThuNgan"), /<ChiaHinhThuc key=[^\n]*dangVi=\{chia\?\.vi\}/);
+  // HoaDonMot cũng dựng lại (máy khác xác nhận dịch vụ) → quầy giữ lựa chọn.
+  assert.match(doc("QuayThuNgan"), /dangVi=\{viDangChon === l\.visit_id\}/);
   // Chip Ví còn trên màn khi đang chọn, dù ví về 0 — người thu thấy mình đang ở đâu.
   assert.match(o, /vi > 0 \|\| dungVi/);
 });

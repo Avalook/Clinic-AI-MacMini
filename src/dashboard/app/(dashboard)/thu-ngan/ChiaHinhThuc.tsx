@@ -95,6 +95,7 @@ export default function ChiaHinhThuc({
   tong: tongHoaDon,
   visitId,
   vi = 0,
+  dangVi = false,
   choTraKhac = false,
   onDoi,
 }: {
@@ -103,14 +104,17 @@ export default function ChiaHinhThuc({
   choTraKhac?: boolean;
   /** Lượt đang thu — để máy chủ trả tài khoản nhận của đúng cơ sở. */
   visitId?: string | null;
-  /** Ví khách còn (máy chủ tính); > 0 mới hiện chip Ví. Máy chủ chặn ví âm (409). */
+  /** Ví khách còn (máy chủ tính); chip hiện khi > 0 hoặc đang chọn Ví. Máy chủ chặn ví âm (409). */
   vi?: number;
+  /** Đang chọn Ví TRƯỚC khi hoá đơn đổi (khối này dựng lại theo `key`): giữ lựa
+   *  chọn, đừng tự về Tiền mặt. Cha đưa vào từ kết quả `onDoi` gần nhất. */
+  dangVi?: boolean;
   onDoi: (kq: KetQuaChia) => void;
 }) {
   const id = useId();
   const [tm, setTm] = useState(true);
   const [ck, setCk] = useState(false);
-  const [dungVi, setDungVi] = useState(false);
+  const [dungVi, setDungVi] = useState(dangVi);
   const [soCkChu, setSoCkChu] = useState("");
   const [khachDuaChu, setKhachDuaChu] = useState("");
   const [anh, setAnh] = useState<File | null>(null);
@@ -139,7 +143,7 @@ export default function ChiaHinhThuc({
         phan: kq0.phan.map((p) => (p.hinh_thuc === "TRANSFER" && tk ? { ...p, tai_khoan_id: tk } : p)),
       };
   const phanTm = kq.phan.find((p) => p.hinh_thuc === "CASH")?.so_tien ?? (tm && !ck ? tong : null);
-  const traLai = tm && !dungVi &&khachDua != null && phanTm != null && khachDua > phanTm ? khachDua - phanTm : null;
+  const traLai = tm && !dungVi && khachDua != null && phanTm != null && khachDua > phanTm ? khachDua - phanTm : null;
 
   const thucThu = lech !== 0 ? tong : undefined;
   const dauVet = JSON.stringify([kq, thucThu]) + (anh ? `${anh.name}:${anh.size}` : "");
@@ -162,7 +166,7 @@ export default function ChiaHinhThuc({
           Chuyển khoản
         </ChipChon>
         {vi > 0 || dungVi ? (
-          <ChipChon chon={dungVi}onDoi={() => setDungVi((v) => !v)}>
+          <ChipChon chon={dungVi} onDoi={() => setDungVi((v) => !v)}>
             Ví (còn {tien(vi)})
           </ChipChon>
         ) : null}

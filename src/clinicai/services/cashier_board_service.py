@@ -905,7 +905,7 @@ class CashierBoardService:
             for item in out["items"]:
                 item["tien_thua"] = gan_ly_do_hoan(identity, thua.get(item["visit_id"]))
                 item["cong_ty"] = cong_ty.get(str(item.get("clinic_patient_id")), [])
-                item["vi"] = vi.get(str(item.get("clinic_patient_id")), 0)
+                item["vi"] = max(0, vi.get(str(item.get("clinic_patient_id")), 0))
                 if want_svc:
                     item["da_bo_chi_dinh"] = da_bo.get(item["visit_id"], [])
                     item["con_dv_da_tra"] = item["visit_id"] in da_tra

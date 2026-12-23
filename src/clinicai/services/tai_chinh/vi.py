@@ -47,9 +47,9 @@ SELECT v.visit_id::text AS visit_id, v.clinic_patient_id::text AS khach
 async def vi_cac_khach(
     conn: asyncpg.Connection, clinic_id: str, khach_ids: Sequence[str | None]
 ) -> dict[str, int]:
-    """Ví khả dụng hiện tại của nhiều khách — hàm DUY NHẤT trả lời "ví còn bao
-    nhiêu": quầy hiện số này, lệnh thu kiểm cũng bằng số này. Đọc sổ để hiện thì
-    chip Ví còn tiền vừa tiêu tới khi sổ ghi xong (bấm thật 23/12)."""
+    """Ví khả dụng hiện tại của nhiều khách: quầy hiện số này, lệnh thu kiểm cũng
+    bằng số này. Quầy mà đọc sổ thì chip Ví còn tiền vừa tiêu tới khi sổ ghi xong
+    (bấm thật 23/12). Âm được, nếu một lệnh vừa tiêu quá."""
     from clinicai.services.tai_chinh.nghia_vu import (
         so_du_cac_goi,
         so_du_cac_luot,
