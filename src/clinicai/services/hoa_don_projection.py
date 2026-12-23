@@ -9,6 +9,7 @@ from clinicai.services.phan_thu import (
     CHUYEN_KHOAN,
     TEN_HINH_THUC,
     TIEN_MAT,
+    TRA_VI,
     chuan_hinh_thuc,
     doc_phan_db,
     huy_rong_theo_phan,
@@ -217,9 +218,11 @@ def _bill(
     phan = doc_phan_db(row.get("phan"))
     completed = sum(r["so_tien"] for r in rs if r["trang_thai"] == "COMPLETED")
     pending = sum(r["so_tien"] for r in rs if r["trang_thai"] == "PENDING")
-    # Lần chờ CK đã huỷ (G4d, R1): hiện để đối chiếu sao kê, KHÔNG phải tiền
-    # đã thu — mọi cột tiền = 0, số tiền lần chờ chỉ để đọc ("so_tien").
+    # Lần chờ CK đã huỷ: hiện để đối chiếu sao kê, KHÔNG phải tiền đã thu, cột tiền
+    # = 0. Phiếu trả bằng ví cũng vậy: tiền đã vào két ở lần thu trước.
     chua_thu = row["status"] == "CANCELLED"
+    bang_vi = row.get("method") == TRA_VI
+    thu = 0 if chua_thu or bang_vi else amount
     return {
         "id": row["id"],
         "ma": ma_phieu(row["id"]),
@@ -230,19 +233,15 @@ def _bill(
         "so_tien": amount,
         **_discount(row),
         **({"tong_truoc_giam": 0, "giam_gia": 0} if chua_thu else {}),
-        "da_thu": 0 if chua_thu else amount,
+        "da_thu": thu,
         "da_hoan": completed,
         "cho_hoan": pending,
-        # Phiếu đã huỷ không còn tiền của phòng khám: thu ròng 0 — cùng định
-        # nghĩa với báo cáo cuối ngày (thực thu = thu − huỷ − hoàn). Để nguyên
-        # số tiền thì tổng thu ròng bị thổi lên đúng bằng tiền phiếu huỷ (staging
-        # 12/10: 77.505.000 so với 74.250.000 của báo cáo).
-        "thu_rong": 0
-        if row["status"] in ("VOIDED", "CANCELLED")
-        else amount - completed,
+        # Phiếu đã huỷ: thu ròng 0, cùng định nghĩa với báo cáo cuối ngày (thực
+        # thu = thu − huỷ − hoàn), không thì tổng bị thổi lên bằng tiền phiếu huỷ.
+        "thu_rong": 0 if row["status"] in ("VOIDED", "CANCELLED") else thu - completed,
         "hinh_thuc": row.get("method"),
         "phan": phan,
-        "nhan_hinh_thuc": nhan_phan(phan),
+        "nhan_hinh_thuc": TEN_HINH_THUC[TRA_VI] if bang_vi else nhan_phan(phan),
         # Phần chuyển khoản + tài khoản nhận (31/10/2026); null = chưa phân loại.
         "chuyen_khoan": so_tien_chuyen_khoan(phan, row.get("method"), amount),
         "tai_khoan_id": row.get("tai_khoan_id"),
@@ -444,8 +443,9 @@ def hop_nhom(bill: Mapping[str, Any], nhom: str | None) -> bool:
 
 
 def _ten_ht(v: object) -> str:
-    """Hai nhóm của bộ lọc; không rõ hình thức xếp Tiền mặt như lâu nay."""
-    return CHUYEN_KHOAN if chuan_hinh_thuc(v) == CHUYEN_KHOAN else TIEN_MAT
+    """Hai nhóm của bộ lọc (trả bằng ví: không nhóm nào); không rõ → Tiền mặt."""
+    ck = chuan_hinh_thuc(v) == CHUYEN_KHOAN
+    return TRA_VI if v == TRA_VI else CHUYEN_KHOAN if ck else TIEN_MAT
 
 
 def _phan_theo_ht(bill: Mapping[str, Any]) -> dict[str, int]:

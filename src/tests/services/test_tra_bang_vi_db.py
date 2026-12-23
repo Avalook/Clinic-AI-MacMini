@@ -12,6 +12,7 @@ doanh thu ghi khi làm xong, ví giảm đúng số đã dùng.
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import asyncpg
 import pytest
@@ -144,7 +145,7 @@ async def test_khong_hoan_duoc_tien_da_dung_tra_luot_khac(pool: asyncpg.Pool) ->
     assert dong[0]["con_lai"] == 480 * K  # số màn hiện, không phải 1.080k lúc đầu
     assert "ví còn 480.000đ" in str(dong[0]["ly_do_khong"])
     # Khách xin nốt phần còn lại: hoàn đúng 480k, quá một đồng thì chặn.
-    kw = {"visit_id": v1, "ly_do": "Khách xin nốt", "method": "CASH"}
+    kw: dict[str, Any] = {"visit_id": v1, "ly_do": "Khách xin nốt", "method": "CASH"}
     with pytest.raises(ConflictError, match="ví của khách sẽ âm"):
         await hoan_vi(pool, ql, so_tien=480 * K + 1, **kw)
     assert (await hoan_vi(pool, ql, so_tien=480 * K, **kw))["so_tien"] == 480 * K

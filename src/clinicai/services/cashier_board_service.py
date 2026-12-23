@@ -56,6 +56,7 @@ from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
 from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL, vi_cac_khach
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import lan_thu_qua_ca
 from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import gan_co_hoan, gan_ly_do_hoan
+from clinicai.services.tai_chinh.ghi.khach_khong_lam import luot_con_dv_da_tra
 
 if TYPE_CHECKING:
     from clinicai.services.bill_service import HoaDon
@@ -561,7 +562,7 @@ class CashierBoardService:
                    IS NOT DISTINCT FROM
                    coalesce($5::uuid, vi.location_id, ap.location_id)
              ORDER BY coalesce(pc.paid_at, pc.created_at) DESC
-             LIMIT 1000
+             LIMIT 1001 -- dòng thứ 1001 chỉ để biết là còn nữa
             """,
             identity.clinic_id,
             a,
@@ -572,6 +573,7 @@ class CashierBoardService:
             scope_ends,
             scope_actor,
         )
+        bi_cat, rows = len(rows) > 1000, rows[:1000]
         # CP5: khoản hoàn của từng lần thu (kể cả đã huỷ phiếu) + dòng còn hoàn được.
         ids, cid = [r["id"] for r in rows], identity.clinic_id
         async with self._pool.acquire() as conn:
@@ -588,6 +590,7 @@ class CashierBoardService:
         return {
             "tu": a.isoformat(),
             "den": b.isoformat(),
+            "bi_cat": bi_cat,
             **tong,
             "giao_dich": [
                 {
@@ -699,10 +702,8 @@ class CashierBoardService:
         out["paid"] = [p for p in out["paid"] if p["kind"] in loai]
         if not want_svc:
             out["items"] = [i for i in out["items"] if i["drugs"]]
-        # HOÁ ĐƠN MÁY CHỦ (contract tiền–thuốc C3, 19/09/2026): tổng tiền và
-        # dấu hoá đơn mà thu ngân thấy phải là đúng thứ `PaymentService` sẽ tính
-        # lại lúc thu — màn không tự cộng nữa (trước: thuốc cộng đơn giá, quên
-        # nhân số lượng). Chỉ tính cho khoản CHƯA thu.
+        # HOÁ ĐƠN MÁY CHỦ: tổng tiền và dấu hoá đơn thu ngân thấy phải là đúng thứ
+        # `PaymentService` tính lại lúc thu — màn không tự cộng. Chỉ khoản CHƯA thu.
         from clinicai.services.bill_service import hoa_don_con_no_lo
         from clinicai.services.quay_thu_service import PhongQuay
         from clinicai.services.service_routing_service import (
@@ -900,12 +901,14 @@ class CashierBoardService:
             khach = [i.get("clinic_patient_id") for i in out["items"]]
             cong_ty = await cong_ty_cua_khach(conn, identity.clinic_id, khach)
             vi = await vi_cac_khach(conn, identity.clinic_id, khach)
+            da_tra = await luot_con_dv_da_tra(conn, identity.clinic_id, vids)
             for item in out["items"]:
                 item["tien_thua"] = gan_ly_do_hoan(identity, thua.get(item["visit_id"]))
                 item["cong_ty"] = cong_ty.get(str(item.get("clinic_patient_id")), [])
                 item["vi"] = vi.get(str(item.get("clinic_patient_id")), 0)
                 if want_svc:
                     item["da_bo_chi_dinh"] = da_bo.get(item["visit_id"], [])
+                    item["con_dv_da_tra"] = item["visit_id"] in da_tra
         if want_svc:
             _xep_hang_cho_thu(out, cho={v for v, k in cho if k == "dich_vu"})
             out["dem"] = {

@@ -393,9 +393,8 @@ class PhiKhamService:
                     i,
                     identity.staff_id,
                 )
-            if them:  # tick lại dịch vụ đã thu mà ví đã tiêu tiền ấy → 409
+            if bo or them:  # đổi tick kéo tiền thừa đi mà ví đã tiêu tiền ấy → 409
                 await nha_bu_no(conn, identity, vid)
-            if bo or them:
                 await bu_no_cung_luot(conn, identity, vid)
                 # Sổ sự kiện (C18, 02/10/2026): dịch vụ khám con lên Hành trình
                 # khách — ai tick / bỏ tick, tên + giá lúc ấy.

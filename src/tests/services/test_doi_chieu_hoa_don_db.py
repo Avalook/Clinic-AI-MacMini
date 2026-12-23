@@ -71,18 +71,22 @@ class So:
 
 
 async def doc_so(pool: asyncpg.Pool, clinic: str, tu: datetime, den: datetime) -> So:
+    """Đáp án tính thẳng từ bảng gốc. Trả bằng ví không phải tiền mới nên không tính;
+    tiền gửi vào ví có vào két nhưng không phải tiền hàng nên không lên hoá đơn."""
     bills = await pool.fetch(
         "SELECT payment_cycle_id::text id, amount, status, paid_at, closed_at"
-        " FROM payment_cycle WHERE clinic_id = $1::uuid",
+        " FROM payment_cycle WHERE clinic_id = $1::uuid"
+        " AND method IS DISTINCT FROM 'VI'",
         clinic,
     )
     refunds = await pool.fetch(
         "SELECT refund_id::text id, payment_cycle_id::text cycle_id, amount, status,"
-        " completed_at FROM payment_refund WHERE clinic_id = $1::uuid",
+        " completed_at FROM payment_refund WHERE clinic_id = $1::uuid"
+        " AND method IS DISTINCT FROM 'VI'",
         clinic,
     )
     lines = await pool.fetch(
-        "SELECT id::text, payment_cycle_id::text cycle_id, line_total"
+        "SELECT id::text, payment_cycle_id::text cycle_id, line_total, source_type"
         " FROM payment_bill_line WHERE clinic_id = $1::uuid"
         " AND billing_owner = 'CLINIC'",  # chỉ dòng phòng khám thu mới lên hoá đơn
         clinic,
@@ -119,28 +123,24 @@ async def doc_so(pool: asyncpg.Pool, clinic: str, tu: datetime, den: datetime) -
     xuat: dict[str, int] = {}
     for b in bills:
         mine = [x for x in lines if x["cycle_id"] == b["id"]]
-        r_co = sum(
-            int(r["amount"])
-            for r in hoan_xong
-            if r["cycle_id"] == b["id"] and r["id"] in co_dong
-        )
-        r_khong = sum(
-            int(r["amount"])
-            for r in hoan_xong
-            if r["cycle_id"] == b["id"] and r["id"] not in co_dong
-        )
-        tong_dong = sum(int(x["line_total"]) for x in mine)
+        hoan_b = [r for r in hoan_xong if r["cycle_id"] == b["id"]]
+        r_co = sum(int(r["amount"]) for r in hoan_b if r["id"] in co_dong)
+        r_khong = sum(int(r["amount"]) for r in hoan_b) - r_co
         phieu[b["id"]] = (
             int(b["amount"]),
             b["status"],
-            tong_dong,
+            sum(int(x["line_total"]) for x in mine),
             r_co,
             r_khong,
             trong(b["paid_at"]),
         )
         xuat[b["id"]] = sum(
             t
-            for t in (int(x["line_total"]) - hoan_dong.get(x["id"], 0) for x in mine)
+            for t in (
+                int(x["line_total"]) - hoan_dong.get(x["id"], 0)
+                for x in mine
+                if x["source_type"] != "nap_vi"
+            )
             if t > 0
         )
     return So(thu, huy, hoan, phieu, xuat)

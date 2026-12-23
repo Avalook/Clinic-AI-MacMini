@@ -1,6 +1,6 @@
 # BẢN ĐỒ CODE — màn → API → router → service → test
 
-> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-23 13:54. **Đừng sửa tay** —
+> Sinh bởi `scripts/ban-do-code.py` lúc 2026-12-23 14:31. **Đừng sửa tay** —
 > chạy `python3 scripts/ban-do-code.py` để sinh lại; CI (`--kiem`, job backend
 > của `scripts/ci-may.sh`) đỏ khi tệp này lệch code.
 
@@ -192,7 +192,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - gọi thẳng backend (server): `/api/v1/catalog/locations`, `/api/v1/catalog/service-types`
 - ? không khớp route.ts nào: `/api/tai-chinh/hen-lam-dot-sau/${encodeURIComponent(d.hen_id`
 - service: HoaDonCongTyService.{doc_hoa_don, ghi_hoa_don, bo_hoa_don} · da_ve_con_cho · hen_lam_dot_sau · DanhSachHoaDonService.xem · danh_sach_hoa_don_service · ReportAccessService.access (+14 service)
-- test: test_bio_chi_dinh_db.py, test_so_sua_chi_dinh_db.py, test_hoa_don_cong_ty_db.py, test_loc_co_so_nhom_c_db.py, test_da_ve_con_cho_db.py (+35)
+- test: test_bio_chi_dinh_db.py, test_so_sua_chi_dinh_db.py, test_hoa_don_cong_ty_db.py, test_loc_co_so_nhom_c_db.py, test_da_ve_con_cho_db.py (+36)
 
 ### `/home` — Trang chủ
 - page: `src/dashboard/app/(dashboard)/home/page.tsx` · quyền: ?
@@ -264,7 +264,7 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - thành phần: NoVaVi.tsx, SoKhach.tsx
 - gọi API Next: `/api/tai-chinh/no-va-vi`, `/api/tai-chinh/xoa-no`, `/api/tai-chinh/hoan-vi`, `/api/tai-chinh/xoa-no/[id]/khoi-phuc`, `/api/tai-chinh/so-ngay-nhac-no`, `/api/tai-chinh/so-khach/[id]`
 - service: no_va_vi · xu_ly_no · so_khach
-- test: test_xu_ly_no_db.py, test_mo_phong_ba_so_db.py, test_tra_bang_vi_db.py, test_bu_no_cung_luot_db.py, test_cong_no_check_out_db.py (+2)
+- test: test_xu_ly_no_db.py, test_mo_phong_ba_so_db.py, test_tai_chinh_man_hien_dung_db.py, test_bu_no_cung_luot_db.py, test_cong_no_check_out_db.py (+2)
 
 ### `/ops` — Vận hành hệ thống
 - page: `src/dashboard/app/(dashboard)/ops/page.tsx` · quyền: lego `van_hanh` (Vận hành hệ thống · mặc định: Quản lý)
@@ -572,28 +572,28 @@ Mục lục: 1. Màn · 2. API Next → backend · 3. Service → màn · 4. S�
 - thành phần: app/(dashboard)/thu-ngan/TabThuNgan.tsx, app/(dashboard)/_lam-viec/dung-ngay-xem.ts, app/(dashboard)/thu-ngan/GiaoDich.tsx, app/(dashboard)/thu-ngan/LichSuThu.tsx, app/(dashboard)/thu-ngan/NgayTruc.tsx, app/(dashboard)/thu-ngan/QuayThuNgan.tsx
 - gọi API Next: `/api/cashier/bang-thu`, `/api/cashier/bang-thu/dong`, `/api/payment/anh-ck`, `/api/quay-thuoc`, `/api/tai-khoan-nhan`, `/api/payment`, `/api/reception/checkout`, `/api/pharmacy/[action]`, `/api/phieu-kham`, `/api/luot-kham` (+1)
 - service: bang_thu_quay.{bang_thu_quay, dong_cua_bang_thu_quay} · payment_access_service · AnhChuyenKhoanService.{doc, tai_len, go} · CashierScopeService.{authorize_any_active, authorize_active, days, receipt, +1} · nhan_tep_luong · QuayThuocService.{doc, chon, doi_so_luong, doi_don_vi, +1} (+36 service)
-- test: test_ban_le_thuoc_db.py, test_payment_access.py, test_thuoc_cach_dung_db.py, test_bio_chi_dinh_db.py, test_cashier_scope_db.py (+94)
+- test: test_ban_le_thuoc_db.py, test_bio_chi_dinh_db.py, test_payment_access.py, test_thuoc_cach_dung_db.py, test_cashier_scope_db.py (+94)
 
 ### `/thu-ngan/dich-vu/lich-su` — Lịch sử thu dịch vụ
 - page: `src/dashboard/app/(dashboard)/thu-ngan/dich-vu/lich-su/page.tsx` · quyền: lego `thu_tien_dv` (Thanh toán dịch vụ · mặc định: Lễ tân, thu ngân)
 - thành phần: app/(dashboard)/thu-ngan/TabThuNgan.tsx, app/(dashboard)/_lam-viec/dung-ngay-xem.ts, app/(dashboard)/thu-ngan/GiaoDich.tsx, app/(dashboard)/thu-ngan/LichSuThu.tsx, app/(dashboard)/thu-ngan/NgayTruc.tsx, app/(dashboard)/thu-ngan/QuayThuNgan.tsx
 - gọi API Next: `/api/cashier/bang-thu`, `/api/cashier/bang-thu/dong`, `/api/payment/anh-ck`, `/api/quay-thuoc`, `/api/tai-khoan-nhan`, `/api/payment`, `/api/reception/checkout`, `/api/pharmacy/[action]`, `/api/phieu-kham`, `/api/luot-kham` (+1)
 - service: bang_thu_quay.{bang_thu_quay, dong_cua_bang_thu_quay} · payment_access_service · AnhChuyenKhoanService.{doc, tai_len, go} · CashierScopeService.{authorize_any_active, authorize_active, days, receipt, +1} · nhan_tep_luong · QuayThuocService.{doc, chon, doi_so_luong, doi_don_vi, +1} (+36 service)
-- test: test_ban_le_thuoc_db.py, test_payment_access.py, test_thuoc_cach_dung_db.py, test_bio_chi_dinh_db.py, test_cashier_scope_db.py (+94)
+- test: test_ban_le_thuoc_db.py, test_bio_chi_dinh_db.py, test_payment_access.py, test_thuoc_cach_dung_db.py, test_cashier_scope_db.py (+94)
 
 ### `/thu-ngan/thuoc` — Thu ngân thuốc
 - page: `src/dashboard/app/(dashboard)/thu-ngan/thuoc/page.tsx` · quyền: lego `thu_tien_thuoc` (Thu tiền thuốc · mặc định: Lễ tân, thu ngân, dược sĩ)
 - thành phần: app/(dashboard)/thu-ngan/TabThuNgan.tsx, app/(dashboard)/_lam-viec/dung-ngay-xem.ts, app/(dashboard)/thu-ngan/GiaoDich.tsx, app/(dashboard)/thu-ngan/LichSuThu.tsx, app/(dashboard)/thu-ngan/NgayTruc.tsx, app/(dashboard)/thu-ngan/QuayThuNgan.tsx
 - gọi API Next: `/api/cashier/bang-thu`, `/api/cashier/bang-thu/dong`, `/api/payment/anh-ck`, `/api/quay-thuoc`, `/api/tai-khoan-nhan`, `/api/payment`, `/api/reception/checkout`, `/api/pharmacy/[action]`, `/api/phieu-kham`, `/api/luot-kham` (+1)
 - service: bang_thu_quay.{bang_thu_quay, dong_cua_bang_thu_quay} · payment_access_service · AnhChuyenKhoanService.{doc, tai_len, go} · CashierScopeService.{authorize_any_active, authorize_active, days, receipt, +1} · nhan_tep_luong · QuayThuocService.{doc, chon, doi_so_luong, doi_don_vi, +1} (+36 service)
-- test: test_ban_le_thuoc_db.py, test_payment_access.py, test_thuoc_cach_dung_db.py, test_bio_chi_dinh_db.py, test_cashier_scope_db.py (+94)
+- test: test_ban_le_thuoc_db.py, test_bio_chi_dinh_db.py, test_payment_access.py, test_thuoc_cach_dung_db.py, test_cashier_scope_db.py (+94)
 
 ### `/thu-ngan/thuoc/lich-su` — Lịch sử thu thuốc
 - page: `src/dashboard/app/(dashboard)/thu-ngan/thuoc/lich-su/page.tsx` · quyền: lego `thu_tien_thuoc` (Thu tiền thuốc · mặc định: Lễ tân, thu ngân, dược sĩ)
 - thành phần: app/(dashboard)/thu-ngan/TabThuNgan.tsx, app/(dashboard)/_lam-viec/dung-ngay-xem.ts, app/(dashboard)/thu-ngan/GiaoDich.tsx, app/(dashboard)/thu-ngan/LichSuThu.tsx, app/(dashboard)/thu-ngan/NgayTruc.tsx, app/(dashboard)/thu-ngan/QuayThuNgan.tsx
 - gọi API Next: `/api/cashier/bang-thu`, `/api/cashier/bang-thu/dong`, `/api/payment/anh-ck`, `/api/quay-thuoc`, `/api/tai-khoan-nhan`, `/api/payment`, `/api/reception/checkout`, `/api/pharmacy/[action]`, `/api/phieu-kham`, `/api/luot-kham` (+1)
 - service: bang_thu_quay.{bang_thu_quay, dong_cua_bang_thu_quay} · payment_access_service · AnhChuyenKhoanService.{doc, tai_len, go} · CashierScopeService.{authorize_any_active, authorize_active, days, receipt, +1} · nhan_tep_luong · QuayThuocService.{doc, chon, doi_so_luong, doi_don_vi, +1} (+36 service)
-- test: test_ban_le_thuoc_db.py, test_payment_access.py, test_thuoc_cach_dung_db.py, test_bio_chi_dinh_db.py, test_cashier_scope_db.py (+94)
+- test: test_ban_le_thuoc_db.py, test_bio_chi_dinh_db.py, test_payment_access.py, test_thuoc_cach_dung_db.py, test_cashier_scope_db.py (+94)
 
 ### `/traffic`
 - page: `src/dashboard/app/traffic/page.tsx` · quyền: ?
@@ -1658,7 +1658,7 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 
 #### `/api/tai-chinh/da-ve-con-cho` · `src/dashboard/app/api/tai-chinh/da-ve-con-cho/route.ts`
 - GET `/api/v1/tai-chinh/da-ve-con-cho` → `src/clinicai/api/v1/routers/khach_khong_lam.py:xem_da_ve_con_cho` → da_ve_con_cho
-- test: src/tests/services/test_da_ve_con_cho_db.py
+- test: src/tests/services/test_da_ve_con_cho_db.py, src/tests/services/test_tai_chinh_ghi_dung_db.py
 - màn dùng: /hoa-don
 
 #### `/api/tai-chinh/dong-da-thu` · `src/dashboard/app/api/tai-chinh/dong-da-thu/route.ts`
@@ -1678,12 +1678,12 @@ Mỗi `app/api/**/route.ts`: đường `/api/v1` nó proxy → hàm router FastA
 
 #### `/api/tai-chinh/hoan-vi` · `src/dashboard/app/api/tai-chinh/hoan-vi/route.ts`
 - POST `/api/v1/tai-chinh/hoan-vi` → `src/clinicai/api/v1/routers/no_va_vi.py:hoan_vi_cua_luot` → hoan_vi
-- test: src/tests/services/test_thu_mot_phan_db.py, src/tests/services/test_tra_bang_vi_db.py
+- test: src/tests/services/test_tai_chinh_man_hien_dung_db.py, src/tests/services/test_tra_bang_vi_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/no-va-vi` · `src/dashboard/app/api/tai-chinh/no-va-vi/route.ts`
 - GET `/api/v1/tai-chinh/no-va-vi` → `src/clinicai/api/v1/routers/no_va_vi.py:xem_no_va_vi` → no_va_vi
-- test: src/tests/services/test_tra_bang_vi_db.py, src/tests/services/test_xu_ly_no_db.py
+- test: src/tests/services/test_tai_chinh_man_hien_dung_db.py, src/tests/services/test_xu_ly_no_db.py
 - màn dùng: /no-va-vi
 
 #### `/api/tai-chinh/so-khach/[id]` · `src/dashboard/app/api/tai-chinh/so-khach/[id]/route.ts`

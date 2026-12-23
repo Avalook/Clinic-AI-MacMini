@@ -70,6 +70,7 @@ from clinicai.services.co_so_bao_cao import (
 from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.phan_thu import (
     HINH_THUC_THU,
+    TRA_VI,
     chuan_hinh_thuc,
     doc_phan_db,
     nhan_phan,
@@ -204,11 +205,10 @@ def gom_bao_cao(
         if chi_huy:
             dieu_chinh["so_phieu"] += 1
             dieu_chinh["tong"] += so_huy
-        # Theo NGƯỜI THU của phiếu (thu − huỷ; hoàn không chia người) — bảng chia
-        # người, không phải dòng tiền; số huỷ lấy từ dòng tiền ở trên.
+        # Theo NGƯỜI THU (thu − huỷ; hoàn không chia người); số huỷ lấy từ dòng tiền.
         ten = str(c.get("nguoi_thu") or "Không rõ")
         n = theo_nguoi.setdefault(ten, {"ten": ten, "so_phieu": 0, "thu": 0, "huy": 0})
-        if not chi_huy:
+        if not chi_huy and c.get("method") != TRA_VI:  # ví: không có tiền vào két
             n["thu"] += _tien(c.get("amount"))
             n["so_phieu"] += 1
         n["huy"] += so_huy

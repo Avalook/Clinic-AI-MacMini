@@ -101,6 +101,7 @@ from clinicai.services.tai_chinh.thu_mot_phan import (
     chia_con_no,
     doc_thuc_thu,
     ghi_dong_nap_vi,
+    gui_lai_dung_so,
     so_thu,
 )
 from clinicai.services.tai_chinh.vi import tra_bang_vi
@@ -877,7 +878,7 @@ class PaymentService:
     ) -> dict[str, Any]:
         cho = await conn.fetchrow(
             """
-            SELECT payment_cycle_id, bill_revision, method
+            SELECT payment_cycle_id, bill_revision, method, amount, con_no, gui_vi
               FROM payment_cycle
              WHERE clinic_id = $1::uuid AND visit_id = $2::uuid
                AND kind = 'dich_vu' AND status = 'PENDING_VERIFICATION'
@@ -887,12 +888,12 @@ class PaymentService:
             visit_id,
         )
         if cho is not None:
-            # Một lần chờ xác minh tại một thời điểm. Gửi lại ĐÚNG lần chờ ấy
-            # (cùng hoá đơn, cùng phương thức) → trả lần chờ, không tạo lần hai.
+            # Gửi lại ĐÚNG lần chờ ấy (cùng hoá đơn, phương thức, số tiền) → trả nó.
             if (
                 bill_revision is not None
                 and bill_revision == cho["bill_revision"]
                 and method == cho["method"]
+                and gui_lai_dung_so(cho, thuc_thu)
             ):
                 return {
                     "payment_cycle_id": str(cho["payment_cycle_id"]),

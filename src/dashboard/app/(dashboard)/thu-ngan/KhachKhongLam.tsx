@@ -3,8 +3,8 @@
 // "KHÁCH KHÔNG LÀM DỊCH VỤ NÀY" ở quầy thu (tài chính chặng 5, Q1 — Tuyền chốt
 // 22/12/2026). Khách báo ở quầy là không làm một dịch vụ đã trả tiền → bỏ chỉ
 // định ngay tại đây (đúng lệnh bỏ chỉ định có sẵn), tiền đã thu TỰ VÀO VÍ khách;
-// buổi lẻ của liệu trình thì tiền giữ trong gói. Sau đó hiện [Hoàn cho khách]
-// và [Hoàn tác].
+// buổi lẻ của liệu trình thì tiền giữ trong gói. [Hoàn cho khách] và [Hoàn tác]
+// hiện ở đầu màn (`KetQuaKhongLam`).
 //
 // Ai bấm được, dòng nào bấm được, bao nhiêu tiền: máy chủ tính
 // (`/api/tai-chinh/dong-da-thu`). Màn chỉ vẽ cờ và gửi lệnh. Danh sách chỉ tải
@@ -18,8 +18,8 @@ import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
 import { tien } from "@/lib/hinh-thuc-thu";
 import { loiDocDuoc } from "@/lib/loi-doc-duoc";
 
-import NutHoanTienThua from "../_lam-viec/NutHoanTienThua";
 import { guiThaoTac } from "../_lam-viec/api";
+import type { KetQuaBo } from "./KetQuaKhongLam";
 
 type Dong = {
   order_id: string;
@@ -30,14 +30,16 @@ type Dong = {
   ly_do_khong: string | null;
 };
 type DanhSach = { co_quyen: boolean; dong: Dong[] };
-type KetQua = { ten: string; vaoVi: number; buNo: number; giu: number; soSuaId: string | null; lyDoKhong: string | null };
 
 export default function KhachKhongLam({
   visitId,
-  onDoi,
+  khach,
+  onBo,
 }: {
   visitId: string;
-  onDoi: () => void;
+  khach: string | null;
+  /** Bỏ xong: màn quầy giữ kết quả và vẽ `KetQuaKhongLam`. */
+  onBo: (kq: KetQuaBo) => void;
 }) {
   const [ds, setDs] = useState<DanhSach | null>(null);
   const [mo, setMo] = useState(false);
@@ -45,7 +47,6 @@ export default function KhachKhongLam({
   const [lyDo, setLyDo] = useState("");
   const [dang, setDang] = useState(false);
   const [loi, setLoi] = useState<string | null>(null);
-  const [kq, setKq] = useState<KetQua | null>(null);
 
   async function tai() {
     setLoi(null);
@@ -65,7 +66,13 @@ export default function KhachKhongLam({
     const r = await guiThaoTac("huy-chi-dinh", d.order_id, { ly_do: lyDo.trim(), xac_nhan: true });
     setDang(false);
     if (!r.ok) return setLoi(r.loi);
-    setKq({
+    setChon(null);
+    setLyDo("");
+    setDs(null);
+    setMo(false);
+    onBo({
+      visitId,
+      khach,
       ten: d.ten ?? "dịch vụ",
       vaoVi: Number(r.data.tien_thua ?? 0),
       buNo: Number(r.data.bu_no ?? 0),
@@ -73,52 +80,6 @@ export default function KhachKhongLam({
       soSuaId: typeof r.data.so_sua_id === "string" ? r.data.so_sua_id : null,
       lyDoKhong: typeof r.data.ly_do_khong_hoan === "string" ? r.data.ly_do_khong_hoan : null,
     });
-    setChon(null);
-    setLyDo("");
-  }
-
-  async function hoanTac() {
-    if (!kq?.soSuaId) return;
-    setDang(true);
-    setLoi(null);
-    const r = await guiThaoTac("hoan-tac-bo-chi-dinh", kq.soSuaId, { ly_do: "Bấm nhầm ở quầy" });
-    setDang(false);
-    if (!r.ok) return setLoi(r.loi);
-    xong();
-  }
-
-  function xong() {
-    setKq(null);
-    setDs(null);
-    setMo(false);
-    onDoi();
-  }
-
-  if (kq) {
-    return (
-      <div className="space-y-2 rounded-card bg-success-bg p-3">
-        <p className="text-body text-ink">
-          Đã ghi khách không làm “{kq.ten}”.{" "}
-          {kq.buNo > 0 ? `${tien(kq.buNo)} đã trừ vào khoản khách còn thiếu của lượt này. ` : ""}
-          {kq.vaoVi > 0 ? `${tien(kq.vaoVi)} đã vào ví khách. ` : ""}
-          {kq.giu > 0 ? `${tien(kq.giu)} giữ lại trong liệu trình. ` : ""}
-        </p>
-        {loi ? <p className="text-meta text-danger">{loi}</p> : null}
-        <div className="flex flex-wrap items-start gap-2">
-          {kq.vaoVi > 0 ? (
-            <NutHoanTienThua visitId={visitId} tong={kq.vaoVi} nhan="Hoàn cho khách" lyDoKhong={kq.lyDoKhong} onDoi={xong} />
-          ) : null}
-          {kq.soSuaId ? (
-            <Button type="button" size="sm" variant="secondary" disabled={dang} onClick={() => void hoanTac()}>
-              Hoàn tác
-            </Button>
-          ) : null}
-          <Button type="button" size="sm" variant="ghost" onClick={xong}>
-            {kq.vaoVi > 0 ? "Để trong ví" : "Đóng"}
-          </Button>
-        </div>
-      </div>
-    );
   }
 
   if (!mo) {

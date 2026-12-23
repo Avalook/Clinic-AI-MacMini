@@ -163,11 +163,11 @@ class HoanTienService:
         reason: object = None,
         method: object = None,
         so_tien: int | None = None,
+        da_thay: int | None = None,
     ) -> dict[str, Any]:
-        """HOÀN TIỀN THỪA của lượt (Tuyền 06/10/2026, E2): máy hoàn ĐÚNG phần
-        còn thừa của từng dòng hoá đơn (chỉ định đã bỏ / không làm, dịch vụ khám
-        đã bỏ tick). Ở quầy không gõ số; ``so_tien`` chỉ quản lý dùng (hoàn một
-        phần ví). Không còn gì để hoàn → trả `already`.
+        """HOÀN TIỀN THỪA của lượt (E2): máy hoàn ĐÚNG phần còn thừa của từng dòng
+        hoá đơn (chỉ định đã bỏ / không làm, dịch vụ khám đã bỏ tick). ``so_tien``,
+        ``da_thay``: quản lý hoàn một phần ví. Không còn gì để hoàn → `already`.
 
         HÌNH THỨC (G4d, R6): mặc định theo hình thức khách đã trả của TỪNG lần thu
         gốc (ghi nhầm tiền mặt là lệch két); ``method`` thì dùng cho mọi khoản.
@@ -190,7 +190,7 @@ class HoanTienService:
                     visit_id, []
                 )
                 nhom: dict[tuple[str, str, str], dict[str, Decimal]] = {}
-                for d in cat_theo_so_tien(dong, so_tien):
+                for d in cat_theo_so_tien(dong, so_tien, da_thay):
                     ht = chuan_hinh_thuc(method or d.get("hinh_thuc")) or "CASH"
                     k = (d["line_visit_id"], d["payment_cycle_id"], ht)
                     nhom.setdefault(k, {})[d["line_id"]] = d["con_sl"]

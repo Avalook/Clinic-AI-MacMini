@@ -176,8 +176,9 @@ async def tong_giao_dich(
             and (nguoi is None or s.boi == nguoi)
         ],
     )
+    tong_truoc = sum(k["so_tien"] for k in truoc)
     return {
-        "thuc_thu": thuc_thu_cua_phieu(ds, hien, kinds)
-        - sum(k["so_tien"] for k in truoc),
+        "thuc_thu": thuc_thu_cua_phieu(ds, hien, kinds) - tong_truoc,
         "hoan_phieu_truoc": truoc,
+        "tong_hoan_phieu_truoc": tong_truoc,
     }

@@ -119,7 +119,10 @@ export default function GiaoDich({
     khoa: string;
     ds?: GiaoDichDong[];
     hoanTruoc?: KhoanHoanTruoc[];
+    tongHoanTruoc?: number;
     thucThu?: number;
+    /** Máy chủ chỉ trả 1.000 phiếu mới nhất: danh sách và ô tổng còn thiếu. */
+    biCat?: boolean;
     loi?: string;
   } | null>(null);
   const [xem, setXem] = useState<string | null>(null);
@@ -143,7 +146,9 @@ export default function GiaoDich({
                 khoa: `${hoi.tu}|${hoi.den}`,
                 ds: (d as { giao_dich: GiaoDichDong[] }).giao_dich,
                 hoanTruoc: (d as { hoan_phieu_truoc?: KhoanHoanTruoc[] }).hoan_phieu_truoc ?? [],
+                tongHoanTruoc: (d as { tong_hoan_phieu_truoc?: number }).tong_hoan_phieu_truoc ?? 0,
                 thucThu: (d as { thuc_thu?: number }).thuc_thu ?? 0,
+                biCat: (d as { bi_cat?: boolean }).bi_cat ?? false,
               }
             : { khoa: `${hoi.tu}|${hoi.den}`, loi: (d as { message?: string; error?: string } | null)?.message ?? "Không đọc được giao dịch." },
         );
@@ -188,7 +193,12 @@ export default function GiaoDich({
             {ds.length} giao dịch {quay === "thuoc" ? "thuốc" : "dịch vụ"} · thực thu (đã trừ huỷ và hoàn):{" "}
             <b className="text-ink">{tong.toLocaleString("vi-VN")} đ</b>
           </p>
-          <HoanPhieuTruoc ds={hoanTruoc} />
+          {kq?.biCat ? (
+            <p role="status" className="rounded-control bg-warning-bg px-3 py-2 text-sm text-ink">
+              Khoảng này có hơn 1.000 giao dịch: danh sách và số thực thu chỉ gồm 1.000 giao dịch mới nhất. Chọn khoảng ngắn hơn để xem đủ.
+            </p>
+          ) : null}
+          <HoanPhieuTruoc ds={hoanTruoc} tong={kq?.tongHoanTruoc ?? 0} />
           <ul className="grid gap-2">
             {ds.map((g) => (
               <li key={g.id} className="rounded-card border border-line bg-surface p-3 shadow-card">

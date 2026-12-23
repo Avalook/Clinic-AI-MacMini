@@ -26,6 +26,7 @@ from clinicai.services.tai_chinh.nghia_vu import (
     so_du_cac_luot,
     so_du_cac_vi,
 )
+from clinicai.services.tai_chinh.so_doanh_thu import giu_luot
 
 #: Loại dòng theo sự kiện gây ra. Không có trong bảng → DOI_CHIEU.
 LOAI_THEO_SU_KIEN: Mapping[str, str] = {
@@ -206,6 +207,7 @@ async def ghi_chenh_nghia_vu(
     ``hien``, ``chup_luc``: như ``so_doanh_thu.ghi_chenh_doanh_thu``."""
     ids = sorted({str(v) for v in visit_ids if v})
     async with conn.transaction():
+        await giu_luot(conn, clinic_id, ids)
         luot = await conn.fetch(_LUOT_SQL, clinic_id, ids)
         khach = sorted(
             {str(k) for k in khach_ids if k} | {str(r["khach"]) for r in luot}

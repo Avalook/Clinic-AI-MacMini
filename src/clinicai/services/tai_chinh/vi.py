@@ -27,13 +27,20 @@ from clinicai.services.phan_thu import TRA_VI
 # trong hàm: ``hoan_tien_service`` và ``payment_service`` gọi tệp này, nạp đầu tệp
 # thì thành vòng.
 
-#: Lượt của khách có dòng hoá đơn đã chụp — chỉ chúng giữ được tiền.
+#: Lượt của khách có dòng hoá đơn đã chụp — chỉ chúng giữ được tiền. Chỉ định mang
+#: sang lượt sau thì tiền đi theo nó, còn dòng hoá đơn vẫn ghi ở lượt đã thu.
 _LUOT_CO_TIEN_SQL = """
 SELECT v.visit_id::text
   FROM public.visit v
  WHERE v.clinic_id = $1::uuid AND v.clinic_patient_id = $2::uuid
-   AND EXISTS (SELECT 1 FROM public.payment_bill_line bl
-                WHERE bl.clinic_id = v.clinic_id AND bl.visit_id = v.visit_id)
+   AND (EXISTS (SELECT 1 FROM public.payment_bill_line bl
+                 WHERE bl.clinic_id = v.clinic_id AND bl.visit_id = v.visit_id)
+        OR EXISTS (SELECT 1 FROM public.service_order o
+                     JOIN public.payment_bill_line bl
+                       ON bl.clinic_id = o.clinic_id
+                      AND bl.source_type = 'service_order'
+                      AND bl.source_id = o.id::text
+                    WHERE o.clinic_id = v.clinic_id AND o.visit_id = v.visit_id))
 """
 
 

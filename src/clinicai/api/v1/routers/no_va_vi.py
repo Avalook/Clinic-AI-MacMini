@@ -65,6 +65,7 @@ class DongVi(BaseModel):
     con_lai: int
     co_the_hoan: bool
     hoan_toi_da: int
+    dang_thua: int | None
     ly_do_khong: str | None
 
 
@@ -84,6 +85,8 @@ class HoanViVao(BaseModel):
     method: Literal["CASH", "TRANSFER"] | None = None
     #: Bỏ trống = hoàn hết phần của lượt.
     so_tien: int | None = None
+    #: ``dang_thua`` của dòng màn đang hiện; khác số lúc hoàn → 409.
+    da_thay: int | None = None
 
 
 class HoanViRa(BaseModel):
@@ -156,6 +159,7 @@ async def hoan_vi_cua_luot(
         ly_do=body.ly_do,
         method=body.method,
         so_tien=body.so_tien,
+        da_thay=body.da_thay,
     )
     return HoanViRa.model_validate(r)
 

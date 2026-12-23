@@ -560,6 +560,28 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   và nói rõ sổ bắt đầu từ lúc nào, M4) · màn ví hiện số lúc đầu, cả khách đã tiêu hết (nay hiện
   số còn dùng được) · màn check-out ghi "hoàn tất" khi khách còn nợ (nay có dòng "Khách còn nợ").
 
+### Soát trước PR chung, 22–23/12 — đã sửa và việc mang sang
+
+- **Đã sửa, mỗi lỗi một bài test đỏ trên bản cũ** (`test_tai_chinh_ghi_dung_db.py`,
+  `test_tai_chinh_man_hien_dung_db.py`, `test_tai_chinh_luat_nho.py`): trả bằng ví bị đếm là tiền
+  mới · khách đang ngồi bị tính là nợ · hai lượt cùng hiện một số ví · hoàn ví bấm hai lần ra hai
+  phiếu · hoàn tác rồi làm lại thành bán hai lần · phòng bật "Nhận tại phòng" thì quầy mất nút
+  "Khách không làm" · bù nợ vào phiếu chuyển khoản chưa về · đặt lại món mà số đã bù không nhả ·
+  tiền theo dịch vụ mang sang hôm sau không vào ví · phiếu trừ tiền khám luôn báo "hoá đơn đã đổi".
+- **Lên prod (M11):** migration `20261221170000` khoá "Giữ lại" kiểu cũ trong khi code cũ còn chặn
+  check-out vì tiền thừa → áp migration xong phải deploy NGAY (cả worker), ngoài giờ khám. Có phiếu
+  kiểu mới rồi thì không lùi code về bản cũ được nữa.
+- **Mang sang, không sai số tiền trong sổ:**
+  - R3: người B hoàn phiếu người A thu thì ô tổng ở quầy và bảng "Theo thu ngân" quy cho hai người
+    khác nhau.
+  - R5: dịch vụ miễn phí 100% trước khi làm chưa vào cột Giảm giá của báo cáo.
+  - Tiền khám trả dư (đã thu phí khám rồi bác sĩ đổi sang dịch vụ khám rẻ hơn) nằm đúng ở ví, nhưng
+    hoàn tiền mặt phải vào phiếu thu và gõ số lượng lẻ (200k của 300k = 0,666667).
+  - Mở lại lần khám khi phần dư ấy đã trả cho lượt khác: chưa có câu báo riêng.
+- **Chờ Tuyền:** 6 khách prod có ví từ trước khi bật sổ (tổng 2.760.000đ) nạp vào ví hay rà tay (M2) ·
+  tên món trên hoá đơn xuất sau khi bù nợ (R6) · phiếu Ví trong tệp MISA · hoàn chuyển khoản tính ngày
+  lập hay ngày chi (T3) · "chốt mới" có trừ món huỷ (T4) · trả lại cả phiếu thuốc mới trả một phần.
+
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
 

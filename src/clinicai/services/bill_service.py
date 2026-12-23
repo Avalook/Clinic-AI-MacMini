@@ -38,8 +38,7 @@ import asyncpg
 
 from clinicai.services.cashier_board_service import clean_name, norm_name
 from clinicai.services.dich_vu_ten import cac_khoa_ten, khoa_ten_chup
-from clinicai.services.tai_chinh.chinh_hoa_don import chinh_hoa_don
-from clinicai.services.tai_chinh.thu_mot_phan import thay_dong_tra_not
+from clinicai.services.tai_chinh import chinh_hoa_don as chinh
 
 CLINIC = "CLINIC"
 EXTERNAL = "EXTERNAL_PARTNER"
@@ -1078,7 +1077,7 @@ async def hoa_don_con_no_lo(
         if v in unknown:
             hd.van_de_luot.append(THU_CU_KHONG_TRUY_DUOC)
         ket_qua[v] = hd
-    await chinh_hoa_don(conn, clinic_id, ket_qua, kham)  # M6, nợ đã xoá
+    await chinh.chinh_hoa_don(conn, clinic_id, ket_qua, kham)  # M6, nợ đã xoá
     ids_doi_tac = [
         d.source_id
         for hd in ket_qua.values()
@@ -1238,7 +1237,7 @@ async def hoa_don_theo_anh_chup(
         legacy_line = _dong_kham_legacy(visit_id, kham or {})
         if legacy_line is not None:
             hd.dong.append(legacy_line)
-    return await thay_dong_tra_not(conn, clinic_id, cycle_id, hd)
+    return await chinh.chinh_theo_anh_chup(conn, clinic_id, hd, kham, cycle_id)
 
 
 async def tinh_hoa_don(

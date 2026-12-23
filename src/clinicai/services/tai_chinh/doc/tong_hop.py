@@ -28,7 +28,7 @@ import asyncpg
 
 from clinicai.api.exceptions import ValidationError
 from clinicai.api.identity import StaffIdentity
-from clinicai.core.clock import CLINIC_TZ, doc_ngay, hom_nay_vn
+from clinicai.core.clock import CLINIC_TZ, doc_ngay_xem, hom_nay_vn
 from clinicai.core.tran import canh_bao_neu_day
 from clinicai.permissions.can import doi_quyen
 from clinicai.services.tai_chinh.doc.doanh_thu import doanh_thu_ky
@@ -280,8 +280,8 @@ TRAN_NGAY = 92
 def khung_ky(tu: object, den: object) -> tuple[datetime, datetime, date, date]:
     """Ngày người gửi → khung giờ VN [tu 00:00, den+1 00:00). Rác / rỗng = hôm nay
     (không ném); ``tu > den`` hoặc quá ``TRAN_NGAY`` ngày → 422 câu tiếng Việt."""
-    a = doc_ngay(tu) or hom_nay_vn()
-    b = doc_ngay(den) or a
+    a = doc_ngay_xem(tu) or hom_nay_vn()
+    b = doc_ngay_xem(den) or a
     if a > b:
         raise ValidationError("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.")
     if (b - a).days + 1 > TRAN_NGAY:

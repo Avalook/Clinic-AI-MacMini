@@ -19,9 +19,8 @@ export interface KhoanHoanTruoc {
 const NGAY = { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit" } as const;
 const GIO = { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" } as const;
 
-export default function HoanPhieuTruoc({ ds }: { ds: KhoanHoanTruoc[] }) {
+export default function HoanPhieuTruoc({ ds, tong }: { ds: KhoanHoanTruoc[]; tong: number }) {
   if (ds.length === 0) return null;
-  const tong = ds.reduce((t, k) => t + k.so_tien, 0);
   return (
     <div className="rounded-card border border-line bg-surface p-3 text-sm text-ink-soft">
       <p>

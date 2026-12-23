@@ -95,6 +95,20 @@ def can_ghi(
     return out
 
 
+async def giu_luot(
+    conn: asyncpg.Connection, clinic_id: str, visit_ids: Sequence[str]
+) -> None:
+    """Giữ các lượt trước khi khoá khách — cùng thứ tự lượt → khách với các lệnh thu
+    tiền. Để dòng sổ tự giữ lượt lúc INSERT (khoá ngoại) thì thứ tự ngược lại, hai
+    bên chờ nhau và Postgres huỷ một bên."""
+    await conn.execute(
+        "SELECT 1 FROM public.visit WHERE clinic_id = $1::uuid"
+        " AND visit_id::text = ANY($2::text[]) ORDER BY visit_id FOR KEY SHARE",
+        clinic_id,
+        list(visit_ids),
+    )
+
+
 async def khoa_khach_doanh_thu(
     conn: asyncpg.Connection, clinic_id: str, khach: str
 ) -> None:
@@ -152,6 +166,7 @@ async def ghi_chenh_doanh_thu(
     if not ids:
         return 0
     async with conn.transaction():
+        await giu_luot(conn, clinic_id, ids)
         luot = await conn.fetch(_LUOT_SQL, clinic_id, ids)
         # Khoá theo KHÁCH, thứ tự cố định: hai sự kiện cùng khách tính lần lượt.
         for kh in sorted({str(r["khach"]) for r in luot}):

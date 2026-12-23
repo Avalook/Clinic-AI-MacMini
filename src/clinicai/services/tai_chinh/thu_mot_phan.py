@@ -15,7 +15,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
@@ -52,6 +52,14 @@ def doc_thuc_thu(raw: object, kind: str) -> int | None:
     if not (0 < raw < 10**11) or raw != int(raw):
         raise ValidationError("Số khách trả phải là số đồng lớn hơn 0.")
     return int(raw)
+
+
+def gui_lai_dung_so(cho: Mapping[str, Any], thuc_thu: int | None) -> bool:
+    """Lệnh gửi lại có cùng SỐ TIỀN với lần đang chờ xác minh không (``None`` = trả
+    đúng hoá đơn). Khác số thì không phải lần gửi lại. Thuần."""
+    if thuc_thu is None:
+        return int(cho["con_no"]) == 0 and int(cho["gui_vi"]) == 0
+    return int(cho["amount"]) == thuc_thu
 
 
 def so_thu(phai_thu: int, thuc_thu: int | None, method: str) -> SoThu:
@@ -258,6 +266,7 @@ __all__ = [
     "doc_thuc_thu",
     "dong_tra_not",
     "ghi_dong_nap_vi",
+    "gui_lai_dung_so",
     "so_thu",
     "thay_dong_tra_not",
     "them_phan_thieu",

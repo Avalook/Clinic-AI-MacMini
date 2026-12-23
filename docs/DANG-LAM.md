@@ -1,6 +1,13 @@
 # ĐANG LÀM — đọc file này trước khi bắt tay
 
-Cập nhật: **09/11/2026** — mục "09/11" ngay dưới là mới nhất; các mục sau là nền/lịch sử, đọc kèm.
+Cập nhật: **23/12/2026** — mục "23/12" ngay dưới là mới nhất; các mục sau là nền/lịch sử, đọc kèm.
+
+## 23/12/2026 — KHỐI TÀI CHÍNH: MỘT PR CHUNG, CHỜ MERGE
+
+- Nhánh `claude/tai-chinh-sua-loi-2212` gom chặng 0–5, đợt bù 22/12 và phần sửa sau soát; nền là
+  `gop-prod-1812-doi-ten` (#717, bản đang chạy trên prod). Thay cho #718, #719, #720.
+- Kế hoạch, việc mang sang, việc chờ Tuyền: `docs/KE-HOACH-TAI-CHINH.md` mục 6 ("Soát trước PR chung").
+- **19 migration áp TRƯỚC code, ngoài giờ khám, deploy ngay sau đó** (M11 ở cùng mục).
 
 ## 09/11/2026 — KẾT QUẢ ĐỐI TÁC QUA GMAIL: G0–G4 ĐỦ 7 PR, CI XANH, CHỜ MERGE
 

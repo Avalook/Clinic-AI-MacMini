@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 import asyncpg
 
+from clinicai.api.exceptions import ConflictError
 from clinicai.api.identity import StaffIdentity
 from clinicai.events.catalogue import TienDichVuDaThu
 from clinicai.events.emit import emit_event, nguoi
@@ -29,7 +30,11 @@ from clinicai.services.tai_chinh.ghi.khach_khong_lam import (
     chan_vi_am_cua_luot,
     khach_cua_luot,
 )
-from clinicai.services.tien_thua_service import DAU_BU_NO, dong_tien_thua
+from clinicai.services.tien_thua_service import (
+    DAU_BU_NO,
+    da_bu_cua_cac_luot,
+    dong_tien_thua,
+)
 
 # ``payment_service``, ``bill_service``, ``vi`` nạp trong hàm: chúng gọi tệp này.
 if TYPE_CHECKING:
@@ -61,12 +66,30 @@ async def bu_no_cung_luot(
         return 0
     # Hoá đơn còn phải thu đã trừ nợ quản lý xoá — không bù khoản đã xoá.
     hd = await hoa_don_con_no(conn, clinic_id=cid, visit_id=visit_id)
-    hd = dataclasses.replace(hd, dong=[d for d in hd.dong if d.tra_cho is not None])
+    thieu = [d for d in hd.dong if d.tra_cho is not None]
+    # Phiếu gốc còn chờ xác minh chuyển khoản thì chưa bù: nó có thể bị huỷ.
+    cho = await _phieu_goc_cho_xac_minh(conn, cid, [str(d.tra_cho) for d in thieu])
+    hd = dataclasses.replace(hd, dong=[d for d in thieu if str(d.tra_cho) not in cho])
     bu = min(hd.tong, thua, await vi_kha_dung(conn, cid, khach))
     if bu <= 0:
         return 0
     await _ghi_lan_bu(conn, identity, khach, hd, bu)
     return bu
+
+
+async def _phieu_goc_cho_xac_minh(
+    conn: asyncpg.Connection, cid: str, line_ids: list[str]
+) -> set[str]:
+    rows = await conn.fetch(
+        "SELECT bl.id::text AS id FROM public.payment_bill_line bl"
+        "  JOIN public.payment_cycle c ON c.clinic_id = bl.clinic_id"
+        "   AND c.payment_cycle_id = bl.payment_cycle_id"
+        " WHERE bl.clinic_id = $1::uuid AND bl.id::text = ANY($2::text[])"
+        "   AND c.status = 'PENDING_VERIFICATION'",
+        cid,
+        line_ids,
+    )
+    return {r["id"] for r in rows}
 
 
 async def _ghi_lan_bu(
@@ -132,8 +155,9 @@ async def _ghi_lan_bu(
 async def nha_bu_no(
     conn: asyncpg.Connection, identity: StaffIdentity, visit_id: str
 ) -> None:
-    """Gọi SAU khi một việc đã kéo tiền thừa của lượt đi (cùng giao dịch): ví âm thì
-    huỷ các lần bù của lượt cho tới khi hết âm; vẫn âm → 409, cả lệnh huỷ."""
+    """Gọi SAU khi một việc đã kéo tiền thừa của lượt đi (cùng giao dịch): ví âm, hoặc
+    lượt không còn đủ tiền thừa cho số đã bù (ví còn dương nhờ tiền lượt khác), thì
+    huỷ các lần bù của lượt cho tới khi khớp; ví vẫn âm → 409, cả lệnh huỷ."""
     from clinicai.services.tai_chinh.nghia_vu import khoa_khach
     from clinicai.services.tai_chinh.vi import vi_kha_dung
 
@@ -154,13 +178,28 @@ async def nha_bu_no(
     if khach is not None:
         await khoa_khach(conn, cid, khach)
         for r in lan:
-            if await vi_kha_dung(conn, cid, khach) >= 0:
+            am = await vi_kha_dung(conn, cid, khach) < 0
+            if not am and not await _bu_qua_tien_thua(conn, cid, visit_id):
                 break
-            await _huy_lan_bu(conn, identity, visit_id, r["id"], int(r["amount"]))
+            try:
+                await _huy_lan_bu(conn, identity, visit_id, r["id"], int(r["amount"]))
+            except ConflictError:
+                # Lần bù đã có lần trả nốt sau nó. Ví không âm thì để nguyên, đừng
+                # chặn việc người dùng đang làm.
+                if am:
+                    raise
+                break
             da_nha = True
     await chan_vi_am_cua_luot(conn, cid, visit_id)
     if da_nha:
         await bu_no_cung_luot(conn, identity, visit_id)
+
+
+async def _bu_qua_tien_thua(conn: asyncpg.Connection, cid: str, visit_id: str) -> bool:
+    """Số đã bù của lượt đang lớn hơn tiền thừa lượt còn giữ?"""
+    da_bu = (await da_bu_cua_cac_luot(conn, cid, [visit_id])).get(visit_id, 0)
+    dong = (await dong_tien_thua(conn, cid, [visit_id], tru_bu=False)).get(visit_id, [])
+    return da_bu > sum(int(d["so_tien"]) for d in dong)
 
 
 async def _huy_lan_bu(
