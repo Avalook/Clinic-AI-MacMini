@@ -36,6 +36,7 @@ import asyncpg
 import structlog
 
 from clinicai.services.cong_no_service import no_khi_ve
+from clinicai.services.phan_thu import TRA_VI
 
 logger = structlog.get_logger(__name__)
 
@@ -281,11 +282,10 @@ def _phan_tien(dong: Mapping[str, Any]) -> tuple[int, int]:
 def gom_so_no_ky(dong: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Cộng các dòng sổ trong kỳ. Thuần.
 
-    PHAI_THU: ``phat_sinh`` (tăng, trừ đầu kỳ) · ``dieu_chinh`` (giảm không phải
-    do thu: bỏ chỉ định sau khi về, huỷ ghi nợ, mở lại lượt…) · ``thu`` (giảm do
-    lần thu: tổng / tiền mặt / chuyển khoản / phần giảm giá). ``dau_ky``: số dư
-    ghi lúc bật sổ trong kỳ (chỉ để biết, không là phát sinh). Dòng chiều "phải
-    trả" cũ (lịch sử, ngừng ghi từ chặng 4) bị bỏ qua."""
+    PHAI_THU: ``phat_sinh`` (tăng, trừ đầu kỳ) · ``dieu_chinh`` (giảm không có tiền
+    vào: bỏ chỉ định sau khi về, huỷ ghi nợ, trả bằng ví…) · ``thu`` (giảm do lần
+    thu: tổng / tiền mặt / chuyển khoản / giảm giá) · ``dau_ky`` (số dư lúc bật sổ,
+    chỉ để biết). Dòng chiều "phải trả" cũ (chỉ còn lịch sử) bị bỏ qua."""
     out: dict[str, Any] = {
         PHAI_THU: {
             "phat_sinh": 0,
@@ -304,7 +304,7 @@ def gom_so_no_ky(dong: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             o["dau_ky"] += so
         elif so > 0:
             o["phat_sinh"] += so
-        elif d.get("loai") == "THU":
+        elif d.get("loai") == "THU" and d.get("lan_thu_ht") != TRA_VI:
             tm, ck = _phan_tien(d)
             t = o["thu"]
             t["tong"] += -so
