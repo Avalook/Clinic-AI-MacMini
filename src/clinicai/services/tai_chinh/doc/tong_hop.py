@@ -68,9 +68,14 @@ SELECT clinic_patient_id::text AS khach, sum(so_tien) AS tien
 """
 
 #: Chuyển khoản đang CHỜ xác minh tại giờ ``$2``: sổ nghĩa vụ đã coi là đã trả
-#: (không tính nợ) mà tiền chưa vào dòng tiền.
+#: (không tính nợ) mà tiền chưa vào dòng tiền. Phần tiền mặt của lần trả trộn đã vào
+#: dòng tiền từ lúc lập (``dong_tien.tien_mat_truoc``) nên không tính ở đây.
 _CK_CHO_SQL = """
-SELECT v.clinic_patient_id::text AS khach, sum(pc.amount) AS tien
+SELECT v.clinic_patient_id::text AS khach, sum(pc.amount - coalesce((
+           SELECT sum(x.so_tien) FILTER (WHERE x.hinh_thuc = 'CASH')
+             FROM public.payment_cycle_phan x
+            WHERE x.clinic_id = pc.clinic_id AND x.cycle_id = pc.payment_cycle_id
+           HAVING count(*) > 1), 0)) AS tien
   FROM public.payment_cycle pc
   LEFT JOIN public.visit v
     ON v.clinic_id = pc.clinic_id AND v.visit_id = pc.visit_id

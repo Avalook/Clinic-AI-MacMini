@@ -338,6 +338,7 @@ async def test_mo_khoa_ca_cu_khong_keo_khoan_huy_ve_lai_ca_cu(
 async def test_huy_luc_ca_cu_mo_khoa_tinh_vao_ngay_huy(
     pool: asyncpg.Pool,  # noqa: F811
     lui_gio_thu: Any,
+    truoc_m7: None,
 ) -> None:
     """Huỷ tính vào NGÀY HUỶ (Tuyền 03/11, cùng luật Danh sách hoá đơn) — kể cả
     khi ca cũ đang mở khoá: ca cũ giữ tiền thu, hôm nay trừ phần huỷ."""
@@ -363,6 +364,7 @@ async def test_huy_luc_ca_cu_mo_khoa_tinh_vao_ngay_huy(
 async def test_huy_qua_dem_bao_cao_bang_danh_sach_hoa_don(
     pool: asyncpg.Pool,  # noqa: F811
     lui_gio_thu: Any,
+    truoc_m7: None,
 ) -> None:
     """Tuyền 03/11 — MỘT luật ngày cho hai màn: thu hôm qua, huỷ hôm nay (không
     chốt ca). Hôm qua giữ số đã đếm, hôm nay trừ phần huỷ; Báo cáo và Danh sách

@@ -51,6 +51,10 @@ interface SuKien {
   dich_vu: string[];
   ly_do: string | null;
   cho: boolean;
+  /** Trả trộn: phần chuyển khoản còn chờ về (`so_tien` là phần đã nhận). */
+  cho_ck?: number;
+  /** Phần của phiếu thuộc ca, ngày hoặc người thu khác khung đang xem. */
+  phan_ngoai_khung?: number;
   /** V7 — chỉ sự kiện "thu": cờ đổi hình thức (máy chủ quyết) + lịch sử đổi. */
   doi_hinh_thuc?: TrangThaiDoi | null;
   /** Chia TM + CK (01/10/2026) + nhãn máy chủ dựng sẵn. */
@@ -269,7 +273,9 @@ export default function LichSuThu({ quay = "dich_vu", ngay, ca, coSo, restricted
                               {s.ly_do ? ` · lý do: ${s.ly_do}` : ""}
                               {s.cho ? " · chờ hoàn" : ""}
                             </span>
-                            {s.loai !== "huy" ? (
+                            {s.cho_ck ? <span className="font-medium text-warning">chờ chuyển khoản {tien(s.cho_ck)}</span> : null}
+                            {s.phan_ngoai_khung ? <span className="text-ink-muted">còn {tien(s.phan_ngoai_khung)} tính cho ca, ngày hoặc người thu khác</span> : null}
+                            {s.loai !== "huy" && !s.cho_ck ? (
                               <a
                                 href={`/print/phieu-thu/${s.id}?loai=${s.loai === "hoan" ? "hoan" : "thu"}`}
                                 target="_blank"

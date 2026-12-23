@@ -14,7 +14,7 @@ giao dịch.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import asyncpg
@@ -30,9 +30,9 @@ from clinicai.services.phan_thu import TRA_VI
 #: Lượt của khách có dòng hoá đơn đã chụp — chỉ chúng giữ được tiền. Chỉ định mang
 #: sang lượt sau thì tiền đi theo nó, còn dòng hoá đơn vẫn ghi ở lượt đã thu.
 _LUOT_CO_TIEN_SQL = """
-SELECT v.visit_id::text
+SELECT v.visit_id::text AS visit_id, v.clinic_patient_id::text AS khach
   FROM public.visit v
- WHERE v.clinic_id = $1::uuid AND v.clinic_patient_id = $2::uuid
+ WHERE v.clinic_id = $1::uuid AND v.clinic_patient_id = ANY($2::uuid[])
    AND (EXISTS (SELECT 1 FROM public.payment_bill_line bl
                  WHERE bl.clinic_id = v.clinic_id AND bl.visit_id = v.visit_id)
         OR EXISTS (SELECT 1 FROM public.service_order o
@@ -44,20 +44,38 @@ SELECT v.visit_id::text
 """
 
 
-async def vi_kha_dung(conn: asyncpg.Connection, clinic_id: str, khach: str) -> int:
-    """Ví khả dụng hiện tại của một khách (có thể âm nếu một lệnh vừa tiêu quá)."""
+async def vi_cac_khach(
+    conn: asyncpg.Connection, clinic_id: str, khach_ids: Sequence[str | None]
+) -> dict[str, int]:
+    """Ví khả dụng hiện tại của nhiều khách: quầy hiện số này, lệnh thu kiểm cũng
+    bằng số này. Quầy mà đọc sổ thì chip Ví còn tiền vừa tiêu tới khi sổ ghi xong
+    (bấm thật 23/12). Âm được, nếu một lệnh vừa tiêu quá."""
     from clinicai.services.tai_chinh.nghia_vu import (
         so_du_cac_goi,
         so_du_cac_luot,
         so_du_cac_vi,
     )
 
-    luot = [str(r[0]) for r in await conn.fetch(_LUOT_CO_TIEN_SQL, clinic_id, khach)]
-    cac_luot = await so_du_cac_luot(conn, clinic_id, luot)
-    cac_goi = await so_du_cac_goi(conn, clinic_id, [khach])
-    phan_vi = (await so_du_cac_vi(conn, clinic_id, [khach]))[khach]
-    tong = sum(sd.vi for sd in cac_luot.values())
-    return tong + sum(sd.vi for _, sd in cac_goi.values()) + phan_vi.vi
+    ids = sorted({str(k) for k in khach_ids if k})
+    if not ids:
+        return {}
+    chu = {
+        str(r["visit_id"]): str(r["khach"])
+        for r in await conn.fetch(_LUOT_CO_TIEN_SQL, clinic_id, ids)
+    }
+    phan_vi = await so_du_cac_vi(conn, clinic_id, ids)
+    out = {k: phan_vi[k].vi for k in ids}
+    cac_luot = await so_du_cac_luot(conn, clinic_id, list(chu)) if chu else {}
+    for phan, sd in cac_luot.items():
+        out[chu[phan.removeprefix("luot:")]] += sd.vi
+    for khach, sd in (await so_du_cac_goi(conn, clinic_id, ids)).values():
+        out[khach] += sd.vi
+    return out
+
+
+async def vi_kha_dung(conn: asyncpg.Connection, clinic_id: str, khach: str) -> int:
+    """Ví khả dụng hiện tại của một khách (có thể âm nếu một lệnh vừa tiêu quá)."""
+    return (await vi_cac_khach(conn, clinic_id, [khach]))[str(khach)]
 
 
 async def chan_vi_am(
@@ -114,4 +132,10 @@ async def lam_roi_chan_vi(
     return kq, dich
 
 
-__all__ = ["chan_vi_am", "lam_roi_chan_vi", "tra_bang_vi", "vi_kha_dung"]
+__all__ = [
+    "chan_vi_am",
+    "lam_roi_chan_vi",
+    "tra_bang_vi",
+    "vi_cac_khach",
+    "vi_kha_dung",
+]

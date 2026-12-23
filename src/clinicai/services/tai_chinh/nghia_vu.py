@@ -52,7 +52,9 @@ def so_du_nguon(d: DongNguon, gia: int) -> SoDu:
         return KHONG  # buổi trả bằng tiền trả trước — tính ở phần gói
     ch = d.cho_hoan
     if d.giu_trong_goi:
-        return SoDu(0, 0, ch, 0)  # tiền nằm ở phần gói (``_GOI_SQL``)
+        # Tiền ĐÃ VỀ nằm ở phần gói (``_GOI_SQL``); chuyển khoản còn chờ thì gói chưa
+        # nhận, giữ ở đây tới khi xác minh — không thì biến mất giữa chừng.
+        return SoDu(0, max(d.cho_ck, 0), ch, 0)
     # Ví chỉ từ tiền ĐÃ VỀ: CK chờ xác minh coi là đã trả (không phải khách nợ)
     # nhưng chưa thành ví — phần thừa chưa về nằm ở nhận trước tới khi xác minh.
     da_ve = d.giu - d.cho_ck
@@ -96,21 +98,29 @@ def so_du_goi(g: Goi) -> SoDu:
 
 
 #: Liệu trình của các khách: tiền trả trước (dòng ``lieu_trinh`` của lần thu còn
-#: hiệu lực − đã hoàn), chờ hoàn, buổi trả trước đã làm (chưa thu lẻ) × đơn giá.
+#: hiệu lực − đã hoàn) + buổi lẻ đã huỷ gói đang giữ, đều theo số tiền THẬT đã trả;
+#: chờ hoàn; giá trị các buổi trả trước đã làm (chưa thu lẻ).
 _GOI_SQL = """
 SELECT lt.id::text AS lieu_trinh_id, lt.clinic_patient_id::text AS khach,
        lt.trang_thai IN ('DUNG', 'XONG') AS het,
        coalesce(t.giu, 0) + coalesce((
-           SELECT sum(g.giu_con * g.giu_don_gia)
-             FROM public.lieu_trinh_dong_giu(lt.clinic_id, lt.id) g), 0) AS giu,
+           SELECT sum(bl.line_total - coalesce((
+                      SELECT sum(rl.amount)
+                        FROM public.payment_refund_line rl
+                        JOIN public.payment_refund r
+                          ON r.clinic_id = rl.clinic_id AND r.refund_id = rl.refund_id
+                       WHERE rl.clinic_id = bl.clinic_id
+                         AND rl.payment_bill_line_id = bl.id
+                         AND r.status IN ('PENDING', 'COMPLETED')), 0))
+             FROM public.lieu_trinh_dong_giu(lt.clinic_id, lt.id) g
+             JOIN public.payment_bill_line bl
+               ON bl.clinic_id = lt.clinic_id AND bl.id = g.giu_line_id), 0) AS giu,
        coalesce(t.cho, 0) AS cho, coalesce(t.cho_ck, 0) AS cho_ck,
-       lt.don_gia * (
-           SELECT count(*) FROM public.lieu_trinh_buoi b
-             JOIN public.service_order o
-               ON o.clinic_id = b.clinic_id AND o.id = b.service_order_id
-            WHERE b.clinic_id = lt.clinic_id AND b.lieu_trinh_id = lt.id
-              AND b.go_luc IS NULL AND b.tra_truoc
-              AND o.execution_status = 'COMPLETED'
+       (SELECT sum(gb.gia)
+          FROM public.lieu_trinh_gia_buoi(lt.clinic_id, lt.id) gb
+          JOIN public.service_order o
+            ON o.clinic_id = lt.clinic_id AND o.id = gb.order_id
+         WHERE o.execution_status = 'COMPLETED'
               AND NOT EXISTS (
                   SELECT 1 FROM public.payment_bill_line bl
                     JOIN public.payment_cycle c
@@ -167,13 +177,17 @@ async def so_du_cac_goi(
     return out
 
 
-#: Nợ đã xoá còn hiệu lực (chưa khôi phục) theo lượt — bảng ``xoa_no`` (3b).
+#: Nợ đã xoá còn hiệu lực (chưa khôi phục) — bảng ``xoa_no`` (3b), từng dòng nguồn.
+#: Lần xoá cũ không ghi chi tiết dòng → nguồn trống, trừ vào tổng của lượt.
 _XOA_SQL = """
-SELECT visit_id::text AS visit_id, sum(so_tien) AS so_tien
-  FROM public.xoa_no
- WHERE clinic_id = $1::uuid AND visit_id::text = ANY($2::text[])
-   AND khoi_phuc_luc IS NULL
- GROUP BY visit_id
+SELECT x.visit_id::text AS visit_id, coalesce(d.nguon_loai, '') AS nguon_loai,
+       coalesce(d.nguon_id, '') AS nguon_id, sum(coalesce(d.so_tien, x.so_tien)) AS xoa
+  FROM public.xoa_no x
+  LEFT JOIN LATERAL jsonb_to_recordset(x.dong)
+       AS d(nguon_loai text, nguon_id text, so_tien numeric) ON true
+ WHERE x.clinic_id = $1::uuid AND x.visit_id::text = ANY($2::text[])
+   AND x.khoi_phuc_luc IS NULL
+ GROUP BY 1, 2, 3
 """
 
 
@@ -187,17 +201,21 @@ async def so_du_cac_luot(
     nào vẫn có mặt với số 0 — để sổ ghi được dòng về 0). ``nguon``: đã đọc sẵn."""
     if nguon is None:
         nguon = await gia_tri_cac_luot(conn, clinic_id, visit_ids)
-    theo_luot: dict[str, list[tuple[DongNguon, int]]] = {v: [] for v in visit_ids}
-    for d, gia in nguon.values():
-        if d.visit_id in theo_luot:
-            theo_luot[d.visit_id].append((d, gia))
+    luot = list(dict.fromkeys(visit_ids))
     xoa = {
-        str(r["visit_id"]): int(r["so_tien"])
-        for r in await conn.fetch(_XOA_SQL, clinic_id, list(theo_luot))
+        (str(r["visit_id"]), str(r["nguon_loai"]), str(r["nguon_id"])): int(r["xoa"])
+        for r in await conn.fetch(_XOA_SQL, clinic_id, luot)
     }
+    # Trừ đúng dòng đã xoá, như quầy (``chinh_hoa_don.tru_xoa_no``): món làm thêm sau
+    # đó vẫn là nợ, không bị phần xoá của món khác che.
+    out = dict.fromkeys(luot, KHONG)
+    for d, gia in nguon.values():
+        if d.visit_id in out:
+            k = (d.visit_id, d.nguon_loai, d.nguon_id)
+            sd = ap_xoa_no(so_du_nguon(d, gia), xoa.get(k, 0))
+            out[d.visit_id] = cong(out[d.visit_id], sd)
     return {
-        f"luot:{v}": ap_xoa_no(so_du_luot(ds), xoa.get(v, 0))
-        for v, ds in theo_luot.items()
+        f"luot:{v}": ap_xoa_no(sd, xoa.get((v, "", ""), 0)) for v, sd in out.items()
     }
 
 

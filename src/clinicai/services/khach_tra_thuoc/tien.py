@@ -2,7 +2,8 @@
 
 Một luật với hoàn tiền ở thu ngân (`thuoc.tien_hoan.tien_hoan_theo_so_luong`): đơn
 giá ảnh chụp, dòng có giảm giá thì chia theo tỉ lệ, lấy nốt phần cuối thì lấy hết tiền
-còn lại. "Còn" trừ cả khoản đã hoàn ở thu ngân lẫn tiền đã ghi ở sổ `tien_hoan_thuoc`.
+còn lại. "Còn" chỉ trừ tiền đã ghi ở sổ `tien_hoan_thuoc`; thu ngân hoàn tiền là chi
+khoản ấy ra (`gia_tri._TIEN_SQL` lấy số lớn hơn trong hai số, không cộng).
 """
 
 from __future__ import annotations
@@ -31,11 +32,6 @@ class TienTra:
 _SQL_DONG = """
 SELECT bl.id::text AS line_id, bl.quantity AS so_luong, bl.unit_price AS don_gia,
        bl.line_total, coalesce(bl.discount_allocated, 0) AS giam, c.paid_at,
-       coalesce((SELECT sum(l.quantity) FROM public.payment_refund_line l
-                   JOIN public.payment_refund r
-                     ON r.refund_id = l.refund_id AND r.clinic_id = l.clinic_id
-                  WHERE l.clinic_id = bl.clinic_id AND l.payment_bill_line_id = bl.id
-                    AND r.status IN ('PENDING', 'COMPLETED')), 0) AS da_hoan,
        coalesce((SELECT sum(l.amount) FROM public.payment_refund_line l
                    JOIN public.payment_refund r
                      ON r.refund_id = l.refund_id AND r.clinic_id = l.clinic_id
@@ -93,9 +89,12 @@ async def tien_tra(
     if ca_dong:
         con_sl, con_tien = tong, line_total
     else:
-        con_sl = tong - Decimal(str(d["da_hoan"])) - Decimal(str(d["da_tra"]))
-        con_tien = line_total - int(d["da_hoan_tien"]) - int(d["da_tra_tien"])
-    if con_sl <= 0 or con_tien <= 0:
+        # Quầy hoàn tiền là CHI khoản đã ghi ở phiếu trả, không phải trả thêm lần nữa:
+        # trừ cả hai thì phiếu trả sau thiếu tiền.
+        con_sl = tong - Decimal(str(d["da_tra"]))
+        con_tien = line_total - int(d["da_tra_tien"])
+    het = not ca_dong and int(d["da_hoan_tien"]) >= line_total
+    if het or con_sl <= 0 or con_tien <= 0:
         return TienTra(so_luong_ban, 0, d["line_id"], "Dòng này đã hoàn hết tiền")
     tien = tien_hoan_theo_so_luong(
         so_luong_ban,

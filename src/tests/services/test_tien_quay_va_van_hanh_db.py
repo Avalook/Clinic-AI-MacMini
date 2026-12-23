@@ -36,8 +36,10 @@ from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
 from tests.services.test_luot_kham_service_db import _nguoi
 from tests.services.test_mo_phong_dong_tien_db import _lam_xong
 from tests.services.test_tai_chinh_bao_cao_db import _thu_giam
-from tests.services.test_tai_chinh_kb_dich_vu_db import _ca, _luot
+from tests.services.test_tai_chinh_kb_dich_vu_db import _ca, _luot, _xac_minh
+from tests.services.test_thu_mot_phan_db import _huy, _tra
 from tests.services.test_thu_truoc_lam_truoc_tick_db import day_thu_truoc
+from tests.services.test_xu_ly_no_db import _quan_ly
 from tests.tai_chinh_kb import BEN_NHAN, chay_ben_nhan
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -155,6 +157,64 @@ async def test_tien_le_ghi_sua_bo(
     # Không phải tiền thu: không có việc tiền nào sinh ra.
     kq = await bang.bang_thu_quay(pool, ca.thu_ngan, kind="dich_vu", **XEM)
     assert kq["bang"] == []
+
+
+async def test_ngan_keo_theo_tien_that_ca_ca_lam(
+    pool: asyncpg.Pool,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tiền lẻ 500k, rồi thu, trả trộn, khách bỏ, hoàn tác: ngăn kéo theo từng bước,
+    và quản lý thấy đúng con số thu ngân thấy."""
+    ca, ma = await _ca(pool, a=1000)
+    dau = datetime.combine(hom_nay_vn(), time.min, CLINIC_TZ)
+    het = dau + timedelta(days=1)
+
+    async def cua_minh(_p: Any, identity: Any, **_k: Any) -> CashierScope:
+        toi = identity.staff_id if identity is ca.thu_ngan else None
+        return CashierScope(identity, [dau], [het], actor_id=toi)
+
+    async def dang_truc(_s: Any, identity: Any, **_k: Any) -> CashierScope:
+        return CashierScope(identity, [dau], [het], actor_id=identity.staff_id)
+
+    monkeypatch.setattr(bang, "pham_vi_doc_so_thu", cua_minh)
+    truc = cashier_scope_service.CashierScopeService
+    monkeypatch.setattr(truc, "authorize_active", dang_truc)
+    ql = await _quan_ly(pool, ca)
+
+    async def phai_co() -> int | None:
+        so: list[int | None] = []
+        for nguoi in (ca.thu_ngan, ql):
+            kq = await bang.bang_thu_quay(pool, nguoi, kind="dich_vu", **XEM)
+            cua = [k for k in kq["tien_le"] if k["nguoi_id"] == ca.thu_ngan.staff_id]
+            so.append(cua[0]["phai_co"] if cua else None)
+        assert so[0] == so[1]
+        return so[0]
+
+    assert await phai_co() is None
+    ghi: Kw = {"quay": "dich_vu", "ghi_chu": None, "co_so": None}
+    await tien_le.ghi_tien_le(pool, ca.thu_ngan, so_tien=500_000, **ghi)
+    assert await phai_co() == 500_000
+
+    v1, _, _ = await _luot(pool, ca, ma, "dong_tien")
+    p1 = await _tra(pool, ca, v1)
+    assert await phai_co() == 1_500_000
+    await _huy(pool, ca, v1, p1)
+    assert await phai_co() == 500_000
+
+    # Trả trộn: tiền mặt vào ngăn ngay, chuyển khoản về không làm ngăn kéo đổi.
+    v2, _, _ = await _luot(pool, ca, ma, "dong_tien")
+    tron = [
+        {"hinh_thuc": "CASH", "so_tien": 300_000, "khach_dua": 300_000},
+        {"hinh_thuc": "TRANSFER", "so_tien": 700_000},
+    ]
+    p2 = await _tra(pool, ca, v2, phan=tron)
+    assert await phai_co() == 800_000
+    await _xac_minh(pool, ca, v2, p2)
+    assert await phai_co() == 800_000
+    await tien_le.ghi_tien_le(pool, ca.thu_ngan, so_tien=200_000, **ghi)
+    assert await phai_co() == 500_000
+    await tien_le.ghi_tien_le(pool, ca.thu_ngan, so_tien=None, **ghi)
+    assert await phai_co() is None
 
 
 async def test_ngan_keo_chi_cong_tien_mat_dung_nguoi_dung_ca() -> None:

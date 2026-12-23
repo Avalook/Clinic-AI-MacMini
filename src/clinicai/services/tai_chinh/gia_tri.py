@@ -1,7 +1,8 @@
 """Giá trị ghi nhận HIỆN TẠI của từng nguồn doanh thu — một luật (kế hoạch mục 4.4).
 
 - Chỉ định, phụ thu kèm: có giá trị khi chỉ định LÀM XONG (``execution_status``).
-  Đã thu: Σ dòng còn hiệu lực − đã hoàn. Chưa thu: giá niêm yết.
+  Đã thu: Σ dòng còn hiệu lực − đã hoàn. Chưa thu: giá lúc làm xong
+  (``service_order.gia_luc_xong``) — sửa bảng giá không đổi việc đã làm.
 - Buổi liệu trình: khi buổi làm xong, bằng đơn giá chốt của liệu trình (trừ khi buổi
   được thu lẻ — khi đó như chỉ định).
 - Phí khám (M1): khi lượt có phiên khám hoàn tất (phiên tư vấn bàn giao không tính).
@@ -107,7 +108,10 @@ WITH don AS (
 -- "bỏ" theo đúng luật tiền thừa (tien_thua_service._DONG_THUA_SQL): buổi lẻ đã thu
 -- của liệu trình rồi huỷ thì tiền GIỮ TRONG GÓI, không về ví.
 SELECT 'service_order' AS loai, d.id::text AS id, d.visit_id::text AS visit_id,
-       d.xong, lt.don_gia AS gia_lt,
+       d.xong, CASE WHEN b.tra_truoc THEN (
+           -- theo số tiền thật đã trả cho buổi ấy (gói có giảm giá)
+           SELECT gb.gia FROM public.lieu_trinh_gia_buoi(d.clinic_id, lt.id) gb
+            WHERE gb.order_id = d.id) ELSE lt.don_gia END AS gia_lt,
        d.chet AND g.lt_id IS NULL AS bo, g.lt_id IS NOT NULL AS giu_goi,
        CASE WHEN b.tra_truoc THEN b.lieu_trinh_id::text END AS goi
   FROM don d
@@ -134,13 +138,14 @@ WITH dong AS (
            bl.unit_price * bl.quantity AS gia, pc.created_at,
            pc.status IN ('PAID', 'PENDING_VERIFICATION') AS song,
            pc.status = 'PENDING_VERIFICATION' AS cho_xm,
+           coalesce(h.sl, 0) < bl.quantity AS con_phu,
            coalesce(h.hoan, 0) AS hoan, coalesce(h.cho, 0) AS cho,
            coalesce((SELECT sum(t.so_tien) FROM public.tien_hoan_thuoc t
                       WHERE t.clinic_id = bl.clinic_id
                         AND t.payment_bill_line_id = bl.id), 0) AS tra_thuoc
       FROM public.payment_bill_line bl
       LEFT JOIN LATERAL (
-           SELECT sum(rl.amount) AS hoan,
+           SELECT sum(rl.amount) AS hoan, sum(rl.quantity) AS sl,
                   sum(rl.amount) FILTER (WHERE r.status = 'PENDING') AS cho
              FROM public.payment_refund_line rl
              JOIN public.payment_refund r
@@ -157,6 +162,8 @@ WITH dong AS (
 )
 SELECT source_type, source_id, min(visit_id::text) AS visit_id,
        bool_or(song) AS da_thu,
+       -- Phí khám hoàn hết thì quầy đòi lại (``bill_service`` nguon_da_phu, E5/E7).
+       coalesce(bool_or(song AND con_phu), false) AS con_phu,
        -- greatest, không cộng: quầy hoàn tiền chính là TRẢ khoản khách trả thuốc.
        coalesce(sum(line_total - greatest(hoan, tra_thuoc)) FILTER (WHERE song), 0)
            AS tien_thu,
@@ -182,8 +189,8 @@ SELECT v.visit_id::text AS visit_id,
   -- Tổng giá dịch vụ khám đang tick; thiếu giá một dịch vụ → NULL (không trần).
   LEFT JOIN LATERAL (
        SELECT min(p.chon_luc) AS chon_tu,
-              CASE WHEN bool_and(s.unit_price IS NOT NULL)
-                   THEN sum(s.unit_price) END AS gia_chon
+              CASE WHEN bool_and(coalesce(p.don_gia, s.unit_price) IS NOT NULL)
+                   THEN sum(coalesce(p.don_gia, s.unit_price)) END AS gia_chon
          FROM public.luot_phi_kham p
          JOIN public.service_price s
            ON s.clinic_id = p.clinic_id AND s.id = p.service_price_id
@@ -253,6 +260,10 @@ def dung_nguon(
         xong = kham_ghi_nhan(sid, kham.get(visit)) if st == "exam" else st != NAP_VI
         _, chon, gia = sid.partition("-selected-")
         song = set((kham.get(visit) or {}).get("kham_song") or ())
+        # Phí khám đã hoàn hết = chưa thu, giá theo hoá đơn quầy đang đòi; hoá đơn
+        # không còn dòng ấy thì đáng 0 (không lấy giá cũ).
+        het_phu = st == "exam" and bool(x["da_thu"]) and not x.get("con_phu", True)
+        gia_cu = None if het_phu or x["gia_cu"] is None else int(x["gia_cu"])
         out.append(
             DongNguon(
                 st,
@@ -260,9 +271,9 @@ def dung_nguon(
                 visit_id=visit,
                 nhom=NHOM_THEO_NGUON[st],
                 ghi_nhan=xong and (st == "exam" or bool(x["da_thu"])),
-                da_thu=bool(x["da_thu"]),
+                da_thu=bool(x["da_thu"]) and not het_phu,
                 tien_thu=int(x["tien_thu"] or 0),
-                gia_cu=None if x["gia_cu"] is None else int(x["gia_cu"]),
+                gia_cu=gia_cu,
                 # dịch vụ khám đã thu rồi bỏ tick (E7) — như tiền thừa; tiền khách
                 # gửi vào ví cũng không trả cho việc nào
                 bo=st == NAP_VI or (st == "exam" and bool(chon) and gia not in song),

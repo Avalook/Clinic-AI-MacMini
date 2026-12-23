@@ -151,7 +151,7 @@ export default function HoaDonMot({
   visitId,
   lamTruoc,
   congTy,
-  vi,
+  vi, dangVi, onChonVi,
   qt,
   dangThu,
   dangLuuVatTu,
@@ -164,7 +164,7 @@ export default function HoaDonMot({
   lamTruoc?: LamTruoc | null;
   /** Công ty trong hồ sơ khách (máy chủ báo trong bảng quầy). */
   congTy?: CongTyThu[];
-  vi?: number; // ví khách còn (3c)
+  vi?: number; dangVi?: boolean; onChonVi: (v: boolean) => void; // ví còn · cha giữ lựa chọn Ví khi khối này dựng lại
   qt: QuayThu;
   dangThu: boolean;
   dangLuuVatTu: boolean;
@@ -400,7 +400,7 @@ export default function HoaDonMot({
 
       {!chiChot && !mienPhi ? (
         <div className="border-t border-line pt-3">
-          <ChiaHinhThuc key={qt.revision} tong={tongSauGiam} visitId={visitId} vi={vi} choTraKhac onDoi={setChia} />
+          <ChiaHinhThuc key={qt.revision} tong={tongSauGiam} visitId={visitId} vi={vi} dangVi={dangVi} choTraKhac onDoi={(k) => { setChia(k); onChonVi(!!k.vi); }} />
         </div>
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-3">

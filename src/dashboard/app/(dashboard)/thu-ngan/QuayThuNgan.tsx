@@ -83,7 +83,7 @@ interface Luot {
   hoa_don?: { dich_vu?: HoaDon; thuoc?: HoaDon };
   /** Công ty trong hồ sơ khách — ô tick "xuất hoá đơn về công ty" (16/10/2026). */
   cong_ty?: CongTyThu[];
-  vi?: number; // ví khách còn (3c — máy chủ đọc sổ nghĩa vụ)
+  vi?: number; // ví khách còn (3c — máy chủ tính, cùng số với lệnh thu)
   /** Chỉ định còn chờ khách quyết làm hay không (máy chủ tính). */
   chon_dich_vu?: ChoKhachQuyet | null;
   /** Đã trả, chưa bắt đầu — xếp / đổi phòng sau khi thu (máy chủ tính). */
@@ -264,6 +264,9 @@ export default function QuayThuNgan({
   // Lần thu vừa ghi (đã thu HOẶC chờ xác minh) — nút "Hoàn tác lần thu" ngay dưới
   // câu báo (Tuyền 01/10/2026: làm lại thao tác sai ngay tại chỗ).
   const [lanVuaGhi, setLanVuaGhi] = useState<{ cycleId: string } | null>(null);
+  // Lượt đang chọn trả bằng Ví. Giữ ở đây vì HoaDonMot dựng lại mỗi khi hoá đơn đổi
+  // hay máy khác chen vào — mất lựa chọn là ô thu tự về Tiền mặt (23/12/2026).
+  const [viDangChon, setViDangChon] = useState<string | null>(null);
   /** Vừa ghi "khách không làm" — giữ ở đây vì lượt có thể rời mọi danh sách ngay. */
   const [vuaBo, setVuaBo] = useState<KetQuaBo | null>(null);
 
@@ -338,6 +341,7 @@ export default function QuayThuNgan({
       "visit",
       "queue_entry",
       "payment_cycle",
+      "payment_refund", // hoàn ví ở màn khác → số ví ở quầy giảm ngay
       "prescription",
       "luot_vat_tu",
       // Sổ sửa chỉ định: xoá / hoàn tác → dòng "đã xoá" đổi ngay. Phí khám
@@ -416,7 +420,7 @@ export default function QuayThuNgan({
           }
           setXong(
             d?.status === "PENDING_VERIFICATION"
-              ? "Đã ghi CHỜ XÁC MINH — chưa tính là đã thu cho tới khi nhập mã giao dịch."
+              ? "Đã ghi CHỜ XÁC MINH — phần chuyển khoản chưa tính là đã thu. Bấm “Đã nhận tiền” khi tiền về."
               : `${xongCau}${d?.cong_ty?.gan ? " Hoá đơn xuất về công ty." : ""}`,
           );
           // Tiền đã ghi nhưng công ty chưa gắn: báo rõ (sống sót qua lần tải lại).
@@ -868,6 +872,8 @@ export default function QuayThuNgan({
                 lamTruoc={l.lam_truoc}
                 congTy={l.cong_ty}
                 vi={l.vi}
+                dangVi={viDangChon === l.visit_id}
+                onChonVi={(v) => setViDangChon(v ? l.visit_id : null)}
                 qt={l.quay_thu}
                 dangThu={dangThu === `${l.visit_id}:dich_vu`}
                 dangLuuVatTu={vatTuDangLuu.has(l.visit_id)}
@@ -1209,8 +1215,8 @@ export function NhomThu({
           {tieu_de}
         </p>
         <p className="mt-2 text-body text-warning">
-          {nhanPhan(cho.phan) || tenHinhThuc(cho.phuong_thuc)} · tổng {tien(cho.so_tien)} — CHỜ XÁC
-          MINH chuyển khoản, chưa tính là đã thu.
+          {nhanPhan(cho.phan) || tenHinhThuc(cho.phuong_thuc)} · tổng {tien(cho.so_tien)} — CHỜ XÁC MINH
+          chuyển khoản, phần chuyển khoản chưa tính là đã thu.
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <input
@@ -1311,7 +1317,7 @@ export function NhomThu({
 
       {hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && !mienPhi ? (
         <div className="mt-3 border-t border-line pt-3">
-          <ChiaHinhThuc key={`${hd.revision}:${tongSauGiam}`} tong={tongSauGiam} visitId={visitId} vi={vi} onDoi={setChia} />
+          <ChiaHinhThuc key={`${hd.revision}:${tongSauGiam}`} tong={tongSauGiam} visitId={visitId} vi={vi} dangVi={chia?.vi} onDoi={setChia} />
         </div>
       ) : null}
 
@@ -1352,7 +1358,7 @@ export function NhomThu({
           </button>
         )}
       </div>
-      {!daThu && !mienPhi && chia?.coChuyenKhoan ? <p className="mt-2 text-meta text-warning">Tạo bill chuyển khoản: chờ xác minh khi tiền về, chưa tính là đã thu.</p> : null}
+      {!daThu && !mienPhi && chia?.coChuyenKhoan ? <p className="mt-2 text-meta text-warning">Tạo bill chuyển khoản: chờ xác minh khi tiền về, phần chuyển khoản chưa tính là đã thu.</p> : null}
     </div>
   );
 }

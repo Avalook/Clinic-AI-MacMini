@@ -20,7 +20,7 @@ import { useEffect, useId, useState } from "react";
 
 import Button from "@/components/ui/Button";
 import ChipChon from "@/components/ui/ChipChon";
-import { docSoTien, tien, type PhanGui } from "@/lib/hinh-thuc-thu";
+import { docSoTien, tien, xemTraVi, type PhanGui } from "@/lib/hinh-thuc-thu";
 
 import { ChonTaiKhoan, useTaiKhoanNhan } from "./TaiKhoanNhan";
 
@@ -95,6 +95,7 @@ export default function ChiaHinhThuc({
   tong: tongHoaDon,
   visitId,
   vi = 0,
+  dangVi = false,
   choTraKhac = false,
   onDoi,
 }: {
@@ -103,14 +104,17 @@ export default function ChiaHinhThuc({
   choTraKhac?: boolean;
   /** Lượt đang thu — để máy chủ trả tài khoản nhận của đúng cơ sở. */
   visitId?: string | null;
-  /** Ví khách còn (máy chủ tính); > 0 mới hiện chip Ví. Máy chủ chặn ví âm (409). */
+  /** Ví khách còn (máy chủ tính); chip hiện khi > 0 hoặc đang chọn Ví. Máy chủ chặn ví âm (409). */
   vi?: number;
+  /** Đang chọn Ví TRƯỚC khi hoá đơn đổi (khối này dựng lại theo `key`): giữ lựa
+   *  chọn, đừng tự về Tiền mặt. Cha đưa vào từ kết quả `onDoi` gần nhất. */
+  dangVi?: boolean;
   onDoi: (kq: KetQuaChia) => void;
 }) {
   const id = useId();
   const [tm, setTm] = useState(true);
   const [ck, setCk] = useState(false);
-  const [dungVi, setDungVi] = useState(false);
+  const [dungVi, setDungVi] = useState(dangVi);
   const [soCkChu, setSoCkChu] = useState("");
   const [khachDuaChu, setKhachDuaChu] = useState("");
   const [anh, setAnh] = useState<File | null>(null);
@@ -128,22 +132,10 @@ export default function ChiaHinhThuc({
 
   const soCk = docSoTien(soCkChu);
   const khachDua = docSoTien(khachDuaChu);
-  const coVi = dungVi && vi > 0;
-  const kq0 = tinhChia(tong, tm && !coVi, ck && !coVi, soCk, khachDua);
+  const kq0 = tinhChia(tong, tm && !dungVi, ck && !dungVi, soCk, khachDua);
   const thieuTk = kq0.hopLe && kq0.coChuyenKhoan && tkNhan.dung.length >= 2 && !tk;
-  const kq = coVi
-    ? {
-        phan: [],
-        hopLe: vi >= tong && lech <= 0,
-        nhac:
-          vi < tong
-            ? `Ví còn ${tien(vi)} — không đủ ${tien(tong)}.`
-            : lech > 0
-              ? "Trả bằng ví thì không trả dư được."
-              : null,
-        coChuyenKhoan: false,
-        vi: true,
-      }
+  const kq = dungVi
+    ? { phan: [], ...xemTraVi(vi, tong, lech), coChuyenKhoan: false, vi: true }
     : {
         ...kq0,
         hopLe: kq0.hopLe && !thieuTk,
@@ -151,30 +143,30 @@ export default function ChiaHinhThuc({
         phan: kq0.phan.map((p) => (p.hinh_thuc === "TRANSFER" && tk ? { ...p, tai_khoan_id: tk } : p)),
       };
   const phanTm = kq.phan.find((p) => p.hinh_thuc === "CASH")?.so_tien ?? (tm && !ck ? tong : null);
-  const traLai = tm && !coVi && khachDua != null && phanTm != null && khachDua > phanTm ? khachDua - phanTm : null;
+  const traLai = tm && !dungVi && khachDua != null && phanTm != null && khachDua > phanTm ? khachDua - phanTm : null;
 
   const thucThu = lech !== 0 ? tong : undefined;
   const dauVet = JSON.stringify([kq, thucThu]) + (anh ? `${anh.name}:${anh.size}` : "");
   useEffect(() => {
-    onDoi({ ...kq, thucThu, anh: ck && !coVi ? anh : null });
+    onDoi({ ...kq, thucThu, anh: ck && !dungVi ? anh : null });
     // `dauVet` gói đủ mọi thứ cha cần — tránh gọi lại mỗi lần cha vẽ lại.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dauVet]);
 
-  const tmCa = tm && ck && !coVi;
-  const chonTm = tm && !coVi;
-  const chonCk = ck && !coVi;
+  const tmCa = tm && ck && !dungVi;
+  const chonTm = tm && !dungVi;
+  const chonCk = ck && !dungVi;
   return (
     <div className="space-y-2" role="group" aria-label="Hình thức thu">
       <div className="flex flex-wrap items-center gap-2">
-        <ChipChon chon={chonTm} onDoi={() => (coVi ? (setDungVi(false), setTm(true)) : setTm((v) => !v))}>
+        <ChipChon chon={chonTm} onDoi={() => (dungVi ? (setDungVi(false), setTm(true)) : setTm((v) => !v))}>
           Tiền mặt
         </ChipChon>
-        <ChipChon chon={chonCk} onDoi={() => (coVi ? (setDungVi(false), setCk(true)) : setCk((v) => !v))}>
+        <ChipChon chon={chonCk} onDoi={() => (dungVi ? (setDungVi(false), setCk(true)) : setCk((v) => !v))}>
           Chuyển khoản
         </ChipChon>
-        {vi > 0 ? (
-          <ChipChon chon={coVi} onDoi={() => setDungVi((v) => !v)}>
+        {vi > 0 || dungVi ? (
+          <ChipChon chon={dungVi} onDoi={() => setDungVi((v) => !v)}>
             Ví (còn {tien(vi)})
           </ChipChon>
         ) : null}

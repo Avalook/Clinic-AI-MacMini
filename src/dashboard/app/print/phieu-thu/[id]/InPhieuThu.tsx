@@ -88,7 +88,6 @@ export interface Phieu {
 
 export type LoaiPhieu = "thu" | "hoan" | "huong_dan";
 
-
 // Khổ hoá đơn 80mm, dài theo nội dung. `@page` chỉ áp cho trang in này.
 export const KIEU_HOA_DON = `
 @page { size: 80mm auto; margin: 4mm 3mm; }
@@ -215,6 +214,7 @@ export function PhieuThuGiay({ p }: { p: Phieu }) {
               ? "PHIẾU THU TIỀN THUỐC"
               : "PHIẾU THU TIỀN DỊCH VỤ"}
         </h1>
+        {p.loai === "thu" && ["VOIDED", "CANCELLED"].includes(p.trang_thai ?? "") ? <p className="font-semibold">PHIẾU ĐÃ HUỶ</p> : null}
         <p className="text-meta text-ink-muted">
           {p.ma} · {luc}
           {p.ma_phieu_goc ? ` · theo phiếu ${p.ma_phieu_goc}` : ""}

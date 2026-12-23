@@ -48,6 +48,18 @@ def tien_ky(
     }
 
 
+def phieu_co_huy(
+    ds: Iterable[SuViecTien], phieu: Collection[str], hinh_thuc: str | None = None
+) -> set[str]:
+    """Phiếu làm nên ``gia_tri_huy``: gồm cả phiếu huỷ lúc chờ chuyển khoản mà đã
+    nhận tiền mặt. Đếm từ chính dòng tiền nên số phiếu luôn khớp số tiền. Thuần."""
+    return {
+        s.payment_cycle_id
+        for s in _cua_phieu(ds, phieu, hinh_thuc)
+        if s.loai == "HUY" and s.so_tien
+    }
+
+
 def _ten_tai_khoan(bills: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """id tài khoản → tên hiện, từ phiếu và khoản hoàn đang xem."""
     ten: dict[str, Any] = {}

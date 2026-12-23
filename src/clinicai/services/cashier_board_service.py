@@ -53,10 +53,15 @@ from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
 from clinicai.services.quay_thu_tong import tong_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
-from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL, vi_cac_khach
+from clinicai.services.tai_chinh.doc.lan_thu_trong_khung import (
+    PHIEU_TRONG_KHUNG,
+    dem_khach_da_thu,
+)
+from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import lan_thu_qua_ca
 from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import gan_co_hoan, gan_ly_do_hoan
 from clinicai.services.tai_chinh.ghi.khach_khong_lam import luot_con_dv_da_tra
+from clinicai.services.tai_chinh.vi import vi_cac_khach
 
 if TYPE_CHECKING:
     from clinicai.services.bill_service import HoaDon
@@ -132,7 +137,7 @@ _CU_CHI_DINH = """EXISTS(SELECT 1 FROM public.service_order so
                      -- không phải thu). Không loại thì mọi lượt có HPV/xét nghiệm
                      -- ngoài là "còn nợ" suốt 30 ngày: staging 29/10 kéo 567 lượt,
                      -- 2 MB, 5s mỗi lần tải bảng — trong khi chỉ 15 lượt chờ thu.
-                     AND NOT (
+                     AND NOT (so.gia_luc_xong IS NULL AND
                        NOT EXISTS(SELECT 1 FROM public.lieu_trinh_buoi lb
                                    WHERE lb.clinic_id=so.clinic_id
                                      AND lb.service_order_id=so.id
@@ -273,8 +278,7 @@ WITH v AS (
             -- /hoa-don mở đúng khách tại đây, nên mọi khoản việc tồn phải có chỗ
             -- xử lý, không bị cắt bởi hạn ngày của vế "đã về" bên dưới:
             --  · chuyển khoản CHỜ xác minh bất kể tuổi lượt ("Đã nhận tiền");
-            --  · tiền thừa còn trong ví khách (sổ nghĩa vụ) — khối "Tiền thừa"
-            --    có nút hoàn.
+            --  · tiền thừa còn trong ví (sổ nghĩa vụ) — khối "Tiền thừa" có nút hoàn.
             SELECT pc.visit_id FROM public.payment_cycle pc
              WHERE $4::boolean AND pc.clinic_id = $1::uuid
                AND pc.status = 'PENDING_VERIFICATION'
@@ -513,7 +517,7 @@ class CashierBoardService:
         # Một dòng mỗi lần thu (payment_cycle), kể cả huỷ và CK chờ — không đọc
         # `payment` (bị tái dùng sau khi huỷ → mất lần thu cũ).
         rows = await self._pool.fetch(
-            """
+            f"""
             SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id,
                    pc.kind, pc.status, pc.amount,
                    -- Hình thức / mã GD HIỆU LỰC (sau mọi lần đổi — V7).
@@ -545,18 +549,7 @@ class CashierBoardService:
               LEFT JOIN staff xn ON xn.id = pc.confirmed_by
               LEFT JOIN staff dg ON dg.id = pc.closed_by
              WHERE pc.clinic_id = $1::uuid AND pc.kind = ANY($4::text[])
-               AND ($8::uuid IS NULL OR pc.created_by=$8::uuid
-                    OR pc.confirmed_by=$8::uuid)
-               AND ($6::timestamptz[] IS NULL OR EXISTS(
-                    SELECT 1 FROM unnest($6::timestamptz[], $7::timestamptz[])
-                    AS allowed(start_at,end_at)
-                    WHERE (CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                      ELSE coalesce(pc.paid_at,pc.created_at) END)>=allowed.start_at
-                      AND (CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                      ELSE coalesce(pc.paid_at,pc.created_at) END)<allowed.end_at))
-               AND ((CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                    ELSE coalesce(pc.paid_at,pc.created_at) END) AT TIME ZONE
-                    'Asia/Ho_Chi_Minh')::date BETWEEN $2 AND $3
+               AND {PHIEU_TRONG_KHUNG}
                -- Chỉ giao dịch của cơ sở đang đứng ($5 NULL = không lọc).
                AND coalesce(vi.location_id, ap.location_id, $5::uuid)
                    IS NOT DISTINCT FROM
@@ -905,7 +898,7 @@ class CashierBoardService:
             for item in out["items"]:
                 item["tien_thua"] = gan_ly_do_hoan(identity, thua.get(item["visit_id"]))
                 item["cong_ty"] = cong_ty.get(str(item.get("clinic_patient_id")), [])
-                item["vi"] = vi.get(str(item.get("clinic_patient_id")), 0)
+                item["vi"] = max(0, vi.get(str(item.get("clinic_patient_id")), 0))
                 if want_svc:
                     item["da_bo_chi_dinh"] = da_bo.get(item["visit_id"], [])
                     item["con_dv_da_tra"] = item["visit_id"] in da_tra
@@ -913,7 +906,7 @@ class CashierBoardService:
             _xep_hang_cho_thu(out, cho={v for v, k in cho if k == "dich_vu"})
             out["dem"] = {
                 "cho_thu": len(out["ds_cho_thu"]),
-                "da_thu_hom_nay": await _dem_da_thu_hom_nay(
+                "da_thu_hom_nay": await dem_khach_da_thu(
                     self._pool,
                     identity.clinic_id,
                     ngay_xem,
@@ -1096,69 +1089,6 @@ def _doc_luc(v: Any) -> datetime | None:
         return datetime.fromisoformat(v)
     except ValueError:
         return None
-
-
-async def _dem_da_thu_hom_nay(
-    pool: asyncpg.Pool,
-    clinic_id: str,
-    ngay: date,
-    location_id: str | None,
-    scope_starts: list[datetime] | None = None,
-    scope_ends: list[datetime] | None = None,
-    scope_actor: str | None = None,
-) -> int:
-    """Số khách ở tab "Đã thu ngày …" — cùng tập với sổ gom theo khách
-    (``QuayThuService.lich_su`` đúng ngày ấy, cùng cơ sở): lần thu đã thu hoặc
-    khoản hoàn. ``location_id`` None = không lọc cơ sở."""
-    return int(
-        await pool.fetchval(
-            """
-            SELECT count(DISTINCT x.visit_id) FROM (
-                SELECT visit_id FROM payment_cycle
-                 WHERE clinic_id = $1::uuid AND kind = 'dich_vu'
-                   AND paid_at IS NOT NULL
-                   AND ($6::uuid IS NULL OR created_by=$6::uuid
-                        OR confirmed_by=$6::uuid)
-                   AND ((CASE WHEN created_by=$6::uuid THEN created_at ELSE paid_at END)
-                     AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = $2::date
-                   AND ($4::timestamptz[] IS NULL OR EXISTS(
-                        SELECT 1 FROM unnest($4::timestamptz[],$5::timestamptz[])
-                        AS allowed(start_at,end_at)
-                        WHERE (CASE WHEN created_by=$6::uuid THEN created_at
-                          ELSE paid_at END)
-                          >=allowed.start_at
-                          AND (CASE WHEN created_by=$6::uuid THEN created_at
-                          ELSE paid_at END)<allowed.end_at))
-                UNION ALL
-                SELECT visit_id FROM payment_refund
-                 WHERE clinic_id = $1::uuid AND kind = 'dich_vu'
-                   AND ($6::uuid IS NULL OR created_by=$6::uuid
-                     OR completed_by=$6::uuid OR EXISTS(
-                     SELECT 1 FROM payment_cycle pc
-                     WHERE pc.clinic_id=payment_refund.clinic_id
-                       AND pc.payment_cycle_id=payment_refund.payment_cycle_id
-                       AND (pc.created_by=$6::uuid OR pc.confirmed_by=$6::uuid)))
-                   AND status IN ('PENDING', 'COMPLETED')
-                   AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-                       = $2::date
-                   AND ($4::timestamptz[] IS NULL OR EXISTS(
-                        SELECT 1 FROM unnest($4::timestamptz[],$5::timestamptz[])
-                        AS allowed(start_at,end_at)
-                        WHERE created_at>=allowed.start_at
-                          AND created_at<allowed.end_at))) x
-             WHERE coalesce(public.co_so_cua_luot($1::uuid, x.visit_id), $3::uuid)
-                   IS NOT DISTINCT FROM
-                   coalesce($3::uuid, public.co_so_cua_luot($1::uuid, x.visit_id))
-            """,
-            clinic_id,
-            ngay,
-            location_id,
-            scope_starts,
-            scope_ends,
-            scope_actor,
-        )
-        or 0
-    )
 
 
 def doc_khoang_ngay(tu: Any, den: Any, *, mac_dinh_ngay: int = 0) -> tuple[date, date]:

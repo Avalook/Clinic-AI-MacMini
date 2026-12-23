@@ -53,6 +53,12 @@ from clinicai.services.phan_thu import (
     tra_lai,
 )
 from clinicai.services.quay_thu_tong import ap_tien_lich_su
+from clinicai.services.tai_chinh.doc.lan_thu_trong_khung import LAN_THU_TRONG_KHUNG
+from clinicai.services.tai_chinh.doc.tien_da_nhan import (
+    phan_da_nhan,
+    tien_cho_ve,
+    tien_da_nhan,
+)
 from clinicai.services.tai_chinh.doc.tong_dong_tien import (
     khung_ngay,
     su_viec_trong_khung,
@@ -525,13 +531,11 @@ def gom_theo_khach(
 ) -> list[dict[str, Any]]:
     """Mỗi khách (lượt) MỘT dòng; bên trong từng lần thu / hoàn / huỷ. Hàm thuần.
 
-    ``lan_thu``: lần thu đã từng thu (``paid_at``) — PAID hoặc đã huỷ phiếu.
-    ``hoan``: khoản hoàn đang chờ / đã hoàn. ``khach``: visit_id → tên, mã,
-    số booking / check-in. ``dong``: payment_cycle_id → dòng ảnh chụp hoá đơn.
-
-    Tiền (``tong_goc`` / ``tong_hoan`` / ``con_lai``) KHÔNG tính ở đây — để 0,
-    ``quay_thu_tong.ap_tien_lich_su`` điền từ dòng tiền một luật. Khoản hoàn còn
-    chờ chuyển hiện ra (``cho``) nhưng không phải tiền ra.
+    ``lan_thu``: lần thu đã có tiền — đã thu, đã huỷ, hoặc trả trộn còn chờ chuyển
+    khoản (dòng thu ghi phần đã nhận, ``cho_ck`` = phần chờ). ``hoan``: khoản hoàn
+    đang chờ / đã hoàn. ``khach``: visit_id → tên, mã, số booking / check-in.
+    ``dong``: payment_cycle_id → dòng hoá đơn. Tổng từng khách để 0, điền sau ở
+    ``quay_thu_tong.ap_tien_lich_su``. Hoàn còn chờ (``cho``) chưa phải tiền ra.
     """
     nhom: dict[str, dict[str, Any]] = {}
 
@@ -559,27 +563,30 @@ def gom_theo_khach(
         so_tien = _so(c.get("amount")) or 0
         dv = [str(d.get("ten")) for d in dong.get(str(c["id"]), [])]
         ma = ma_phieu(c["id"])
-        phan = _phan_cua(c)
+        phan = phan_da_nhan(c, _phan_cua(c))
+        nhan, luc = tien_da_nhan(c, phan), iso(c.get("paid_at") or c.get("created_at"))
         ht = chuan_hinh_thuc(c.get("method"))
+        gia_tri = c.get("discount_value")
+        giam = {
+            "original_amount": _so(c.get("original_amount")),
+            "discount_type": c.get("discount_type"),
+            "discount_value": float(gia_tri) if gia_tri is not None else None,
+            "discount_amount": _so(c.get("discount_amount")) or 0,
+            "discount_reason": c.get("discount_reason"),
+            "discount_by_name": c.get("discount_by_name"),
+        }
         g["phieu"].append(
             {
                 "id": str(c["id"]),
                 "ma": ma,
-                "luc": iso(c.get("paid_at")),
+                "luc": luc,
                 "tao_luc": iso(c.get("created_at")),
                 "trang_thai": c.get("status"),
                 "hinh_thuc": ht,
                 "phan": phan,
                 "nguoi_thu": c.get("nguoi_thu"),
                 "tong": so_tien,
-                "original_amount": _so(c.get("original_amount")),
-                "discount_type": c.get("discount_type"),
-                "discount_value": float(c["discount_value"])
-                if c.get("discount_value") is not None
-                else None,
-                "discount_amount": _so(c.get("discount_amount")) or 0,
-                "discount_reason": c.get("discount_reason"),
-                "discount_by_name": c.get("discount_by_name"),
+                **giam,
                 "dong": [
                     {
                         "id": str(d.get("id")),
@@ -597,18 +604,12 @@ def gom_theo_khach(
             {
                 "loai": "thu",
                 "id": str(c["id"]),
-                "luc": iso(c.get("paid_at")),
+                "luc": luc,
                 "tao_luc": iso(c.get("created_at")),
                 "ma": ma,
-                "so_tien": so_tien,
-                "original_amount": _so(c.get("original_amount")),
-                "discount_type": c.get("discount_type"),
-                "discount_value": float(c["discount_value"])
-                if c.get("discount_value") is not None
-                else None,
-                "discount_amount": _so(c.get("discount_amount")) or 0,
-                "discount_reason": c.get("discount_reason"),
-                "discount_by_name": c.get("discount_by_name"),
+                "so_tien": nhan,
+                "cho_ck": tien_cho_ve(c, phan),
+                **giam,
                 "hinh_thuc": ht,
                 "phan": phan,
                 "nhan_hinh_thuc": nhan_phan(phan),
@@ -620,14 +621,14 @@ def gom_theo_khach(
                 "cho": False,
             }
         )
-        if c.get("status") == "VOIDED":
+        if c.get("status") in ("VOIDED", "CANCELLED"):
             g["su_kien"].append(
                 {
                     "loai": "huy",
                     "id": str(c["id"]),
                     "luc": iso(c.get("closed_at")),
                     "ma": ma,
-                    "so_tien": -so_tien,
+                    "so_tien": -nhan,
                     "hinh_thuc": ht,
                     "phan": phan,
                     "nhan_hinh_thuc": nhan_phan(phan),
@@ -771,7 +772,7 @@ def csv_lich_su(khach: Iterable[Mapping[str, Any]]) -> str:
                     _o(_gio(s.get("luc"))),
                     _o(
                         _NHAN_LOAI.get(loai, loai)
-                        + (" (chờ chuyển)" if s.get("cho") else "")
+                        + (" (chờ chuyển)" if s.get("cho") or s.get("cho_ck") else "")
                     ),
                     _o(s.get("ma")),
                     _o(g.get("ten")),
@@ -808,7 +809,7 @@ def xlsx_lich_su(khach: Iterable[Mapping[str, Any]]) -> bytes:
                 [
                     excel_datetime(s.get("luc")),
                     _NHAN_LOAI.get(loai, loai)
-                    + (" (chờ chuyển)" if s.get("cho") else ""),
+                    + (" (chờ chuyển)" if s.get("cho") or s.get("cho_ck") else ""),
                     s.get("ma"),
                     g.get("ten"),
                     g.get("ma_bn"),
@@ -1136,7 +1137,7 @@ class QuayThuService:
         co_so = identity.location_id or None
         async with self._pool.acquire() as conn:
             lan_thu = await conn.fetch(
-                """
+                f"""
                 SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id,
                        pc.status, pc.amount,
                        pc.discount_type, pc.discount_value, pc.discount_amount,
@@ -1165,25 +1166,12 @@ class QuayThuService:
                     ON v.visit_id = pc.visit_id AND v.clinic_id = pc.clinic_id
                   LEFT JOIN appointment ah
                     ON ah.id = v.appointment_id AND ah.clinic_id = v.clinic_id
-                 WHERE pc.clinic_id = $1::uuid AND pc.kind = $4
-                   AND pc.paid_at IS NOT NULL
-                   AND ($8::uuid IS NULL OR pc.created_by=$8::uuid
-                        OR pc.confirmed_by=$8::uuid)
-                   AND ($6::timestamptz[] IS NULL OR EXISTS(
-                        SELECT 1 FROM unnest($6::timestamptz[],$7::timestamptz[])
-                        AS allowed(start_at,end_at)
-                        WHERE (CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                          ELSE pc.paid_at END)>=allowed.start_at
-                          AND (CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                          ELSE pc.paid_at END)<allowed.end_at))
-                   AND ((CASE WHEN pc.created_by=$8::uuid THEN pc.created_at
-                        ELSE pc.paid_at END) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-                       BETWEEN $2 AND $3
+                 WHERE {LAN_THU_TRONG_KHUNG}
                    -- Chỉ sổ của cơ sở đang đứng ($5 NULL = không lọc).
                    AND coalesce(v.location_id, ah.location_id, $5::uuid)
                        IS NOT DISTINCT FROM
                        coalesce($5::uuid, v.location_id, ah.location_id)
-                 ORDER BY pc.paid_at
+                 ORDER BY coalesce(pc.paid_at, pc.created_at)
                  LIMIT 3000
                 """,
                 cid,
@@ -1313,13 +1301,12 @@ class QuayThuService:
             # Tiền: dòng tiền một luật trong đúng khung đang xem (tài chính 1b-B).
             # Không lọc cơ sở ở đây: chỉ phiếu ĐANG HIỆN (đã lọc cơ sở bằng luật
             # của màn này, giữ cả phiếu chưa gắn cơ sở) mới được cộng.
+            # Người chỉ xem sổ của mình: chỉ phần tiền họ cầm (như bảng tiền ca).
             khung = khung_ngay(a, b, scope_starts, scope_ends)
-            tong = ap_tien_lich_su(
-                loc,
-                await su_viec_trong_khung(conn, clinic_id=cid, khung=khung),
-                loai,
-                khung,
-            )
+            ds = await su_viec_trong_khung(conn, clinic_id=cid, khung=khung)
+            cua_ai = (None, scope_actor)
+            ds = [s for s in ds if not scope_actor or s.nguoi_giu in cua_ai]
+            tong = ap_tien_lich_su(loc, ds, loai, khung)
             if chi_tiet and loc:
                 await self._chi_tiet(conn, identity, loc, loai)
                 for group in loc:

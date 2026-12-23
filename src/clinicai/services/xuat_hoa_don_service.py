@@ -32,13 +32,13 @@ from clinicai.services.dia_chi_khach import dia_chi_khach
 from clinicai.services.hoa_don_cong_ty_service import doc_cong_ty_cho_phieu
 from clinicai.services.hoa_don_excel import HINH_THUC
 from clinicai.services.hoa_don_misa_doc import dau_van_tay
+from clinicai.services.hoa_don_tien_vi import loc_tien_vi
 from clinicai.services.thue_gtgt import (
     CHE_DO_MOT,
     CHE_DO_TACH,
     ap_thue_hoa_don,
     nguon_thue_suat,
 )
-from clinicai.services.tien_thua_service import DAU_BU_NO
 from clinicai.services.xuat_hoa_don_bac_si import (
     doc_bac_si_dong,
     ghi_bac_si_dong,
@@ -108,7 +108,7 @@ WHERE bl.clinic_id=$1::uuid AND bl.payment_cycle_id=ANY($2::uuid[])
 """
 _THUE_NHOM = "SELECT nhom, thue_suat_ma FROM thue_suat_nhom WHERE clinic_id=$1::uuid"
 _THEM_KHACH = """
-SELECT pc.payment_cycle_id::text id, pc.bill_revision,
+SELECT pc.payment_cycle_id::text id,
  p.address, p.address_detail, p.ward_name, p.province_name,
  nullif(btrim(p.national_id_number), '') cccd,
  coalesce(nullif(btrim(p.email), ''),
@@ -159,8 +159,8 @@ def dung_hoa_don(
 ) -> list[dict[str, Any]]:
     """Phiếu thu trong kỳ → danh sách hoá đơn theo giờ thu. Hàm thuần.
 
-    Bỏ phiếu đã huỷ, phiếu thu ngoài kỳ, phiếu bù nợ cùng lượt (tiền đã nằm ở phiếu
-    gốc). Dòng hoàn xong trừ đúng số tiền / số lượng; còn 0 thì bỏ dòng, hết dòng thì
+    Bỏ phiếu đã huỷ, phiếu thu ngoài kỳ (phiếu trả bằng ví: ``loc_tien_vi`` lọc tiếp).
+    Dòng hoàn xong trừ đúng số tiền / số lượng; còn 0 thì bỏ dòng, hết dòng thì
     bỏ phiếu. Hoàn đang chờ chưa trừ — ghi chú để kế toán xem lại.
 
     Mỗi dòng mang `thue_suat` / `thue_nguon` (kế toán đặt: sửa tay dòng > mặt
@@ -236,7 +236,7 @@ def dung_hoa_don(
                 }
             )
         kh = them_khach.get(p["id"]) or {}
-        if not dong or kh.get("bill_revision") == DAU_BU_NO:
+        if not dong:
             continue
         ct = (them_cong_ty or {}).get(p["id"]) or {}
         ghi_chu = []
@@ -405,11 +405,11 @@ class XuatHoaDonService:
                 r["nhom"]: r["thue_suat_ma"]
                 for r in await conn.fetch(_THUE_NHOM, identity.clinic_id)
             }
-            them_cong_ty = await doc_cong_ty_cho_phieu(conn, identity.clinic_id, ids)
-        goc = dung_hoa_don(
-            data["khach"], them_dong, them_khach, thue_nhom, ghi_de, them_cong_ty
-        )
-        return data, goc
+            them_ct = await doc_cong_ty_cho_phieu(conn, identity.clinic_id, ids)
+            goc = dung_hoa_don(
+                data["khach"], them_dong, them_khach, thue_nhom, ghi_de, them_ct
+            )
+            return data, await loc_tien_vi(conn, identity.clinic_id, ids, goc)
 
     async def xem(
         self,

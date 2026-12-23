@@ -70,7 +70,7 @@ chủ) chỉ gọi **một lớp đọc** `services/tai_chinh/doc/` — mỗi c�
 | M4 | Sổ mới tính từ đâu | Từ ngày bật; mỗi khách một dòng **số dư đầu kỳ** (như sổ nợ đã làm). Ngày trước mốc: báo cáo ghi rõ "cách tính cũ" | 2, 3 |
 | M5 (T5) | Giảm giá có điều kiện bị thu hồi khi huỷ một dịch vụ | **Không thu hồi** (giữ như hôm nay) | — |
 | M6 (K2, A1) | Đã thu phí khám mặc định rồi BS tick dịch vụ khám | **Tick thay**: phần đã thu cấn sang dịch vụ khám mới, khách chỉ trả chênh | 3 |
-| M7 (Q3) | Hoàn tác lần thu được tới khi nào | **Trong ca chưa chốt** — **Tuyền chốt 22/12**; qua ca thì Hoàn tiền hoặc "Khách không làm" | 5 |
+| M7 (Q3) | Hoàn tác lần thu được tới khi nào | **Trong ngày thu và ca chưa chốt** — Tuyền chốt 22/12, thêm "trong ngày" 23/12; quá hạn thì Hoàn tiền hoặc "Khách không làm" | 5 |
 | M8 | Trả bằng ví ở quầy | Một **hình thức thu mới `VI`** của lần thu (không phải tiền thật, dòng tiền bỏ qua) | 3 |
 
 ---
@@ -320,7 +320,7 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   vì phí khám có nguồn `exam-{lượt}` / `exam-{lượt}-selected-{giá}` không phải uuid.
 - Bỏ cột `gia_goc` và `giam`: tính được từ dòng GHI_NHAN và GIAM_TRU cùng nguồn.
 - Mốc bật sổ `tai_chinh_moc` (chung hai sổ): lượt tạo trước mốc thì lần ghi đầu là `DAU_KY`, không vào doanh thu
-  kỳ. Giới hạn đã biết: lượt cũ làm xong trước mốc mà bị hoàn tác sau mốc thì dòng đảo vẫn là DAO thật.
+  kỳ — chỉ khi đầu kỳ **chưa nạp xong**; nạp xong rồi thì việc làm mới của lượt cũ là doanh thu thật (sửa 23/12). Giới hạn đã biết: lượt cũ làm xong trước mốc mà bị hoàn tác sau mốc thì dòng đảo vẫn là DAO thật.
 - Chưa hiện số sổ trên báo cáo. `bao_cao_cuoi_ngay_service.py` đã quá trần, và hiện cạnh số cũ cũng là
   đổi màn, nên chặng 4 thay hẳn. Chặng 2 có `doanh_thu_ky` + `doanh_thu_thuan`, đối chiếu bằng KB.
 - Chưa có việc đối soát định kỳ sổ ↔ `gia_tri` (sổ nợ có). Làm cùng canh gác phương trình cân ở chặng 4.
@@ -471,7 +471,8 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
 **Chặng 5 đã làm (22/12) — quầy sửa được việc đi cùng tiền.** Tuyền chốt 22/12 (năm câu):
 - **M7 — hoàn tác lần thu chỉ trong ca chưa chốt** (thay luật 01/10 "không hạn"):
   - `tai_chinh/ghi/han_hoan_tac.py` (`lan_thu_qua_ca`, `chan_qua_ca`) dùng `KHOA_TRUOC_SQL` của chốt ca;
-  - `void_payment` chặn 409; quầy và Giao dịch hiện lý do; mở khoá ca thì hoàn tác lại được;
+  - `void_payment` chặn 409; quầy và Giao dịch hiện lý do; mở khoá ca **trong ngày** thì hoàn tác lại
+    được. Từ 23/12, sang ngày khác thì không hoàn tác nữa, kể cả ca chưa chốt hay đã mở khoá;
   - CK chờ xác minh vẫn huỷ được sau chốt.
 - **Q1 — "Khách không làm dịch vụ này" ở quầy thu** (`thu-ngan/KhachKhongLam.tsx`):
   - KHÔNG lệnh mới — gọi bỏ chỉ định có sẵn; tiền tự vào ví, buổi liệu trình giữ trong gói;
@@ -592,8 +593,50 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   - Hoàn tiền thừa cho dịch vụ mang sang qua nhiều lượt khoá lượt thứ hai sau khoá ví: hai nhân viên bấm
     đúng lúc thì một người phải bấm lại (giao dịch huỷ trọn, không sai tiền).
 - **Chờ Tuyền:** 6 khách prod có ví từ trước khi bật sổ (tổng 2.760.000đ) nạp vào ví hay rà tay (M2) ·
-  tên món trên hoá đơn xuất sau khi bù nợ (R6) · phiếu Ví trong tệp MISA · hoàn chuyển khoản tính ngày
+  tên món trên hoá đơn xuất sau khi bù nợ (R6) · hoàn chuyển khoản tính ngày
   lập hay ngày chi (T3) · "chốt mới" có trừ món huỷ (T4) · trả lại cả phiếu thuốc mới trả một phần.
+
+**Sửa mười lỗi soát cuối, 23/12** (`test_tai_chinh_sua_loi_2312_db.py`,
+`test_tai_chinh_sua_loi_2312_goi_thuoc_db.py`; migration `20261224100000`):
+
+1. Sửa bảng giá không còn đổi khoản cũ: giá chụp lúc làm xong (`service_order.gia_luc_xong`, `luot_phi_kham.don_gia`).
+2. Lượt mở trước ngày bật sổ, làm xong sau đó: vào doanh thu (xem mốc `DAU_KY` ở chặng 2).
+3. Gói liệu trình giảm giá hoặc trả thiếu: buổi tính theo tiền khách thật trả (`lieu_trinh_gia_buoi`).
+4. Trả trộn: tiền mặt vào két lúc lập phiếu, phần chuyển khoản vào lúc tiền về.
+5. Doanh thu buổi dùng tiền trả trước theo cùng giá ấy, không theo đơn giá niêm yết.
+6. Xoá nợ áp theo từng món, không tràn sang món khác của lượt.
+7. Trả thuốc nhiều đợt xen hoàn tiền: mỗi viên chỉ hoàn một lần.
+8. Hoàn tác lần thu chỉ trong ngày (M7).
+9. Tệp hoá đơn MISA: một khoản tiền xuất một lần (`hoa_don_tien_vi.py`). Tiền của món đã bỏ ở lại hoá đơn
+   gốc, phiếu Ví dùng tiền ấy không xuất nữa; tiền khách nạp dư thì xuất khi dùng. Giới hạn: dùng tiền ấy trả
+   món sau rồi bỏ nốt và nhận lại tiền mặt thì hoá đơn gốc vẫn còn — kế toán tự giảm.
+10. Chuyển khoản chưa về không thành tiền ví của gói.
+
+Hộp hỏi "Hoàn tác lần thu" (`doc/xem_truoc_hoan_tac.py`): trả trộn chờ xác minh thì bảo trả lại phần tiền mặt
+đã cầm (trước ghi "Chưa nhận tiền"); phiếu Ví thì tiền tự về ví, không bảo trả tiền mặt.
+
+Két (tiền lẻ đầu ca): quản lý luôn thấy khối này ở tab Lịch sử, kể cả khi chưa thu ngân nào ghi.
+
+Soát lượt hai và bấm thật, 23/12 (test `test_tai_chinh_soat_lan_hai_db.py`, `test_tai_chinh_goi_giam_gia_db.py`):
+
+- Giá lúc làm xong do trigger ghi, nên mọi đường làm xong (kể cả lấy mẫu gửi đối tác) đều giữ giá.
+- Trả trộn, tiền mặt tính cho người LẬP phiếu, chuyển khoản tính cho người xác nhận.
+- Trả trộn chờ chuyển khoản hoặc huỷ lúc chờ: hiện đủ ở Lịch sử giao dịch, Hoá đơn, tệp Excel, Báo cáo cuối ngày
+  (`doc/lan_thu_trong_khung.py`, `doc/tien_da_nhan.py`, `doc/theo_nguoi_thu.py`). Việc còn tồn chỉ ghi phần chuyển khoản.
+- Ô "Phiếu huỷ" đếm đúng những phiếu làm nên số tiền huỷ.
+- Gói trả trước không giảm giá và không trả thiếu được, nên không có ca hoàn sai theo giá giảm.
+- Trả trộn đổi hẳn sang tiền mặt: phần tiền mặt nhận thêm tính cho người xác nhận (`doc/giu_tien_mat.py`).
+- Lịch sử giao dịch: chuyển khoản về ca khác, ngày khác thì mỗi khung chỉ ghi phần của mình, kèm chữ "còn … tính cho ca, ngày hoặc người thu khác".
+- Bản in của phiếu đã huỷ có chữ "PHIẾU ĐÃ HUỶ".
+- `finance_gate` và bảng quầy đọc cùng giá lúc làm xong với hoá đơn.
+
+Giới hạn còn lại:
+
+- Việc làm xong trước khi áp migration `20261224100000` không có giá chụp, vẫn đọc bảng giá hiện hành.
+
+- Quản lý hoàn tiền thì khoản hoàn tính cho quản lý, không trừ vào ngăn kéo của thu ngân đã đưa tiền.
+- Phiếu trả trộn cũ được tính lại theo luật mới: tiền mặt về ngày lập phiếu, nên số của ngày cũ có thể đổi.
+- `theo_hang_hoa_service.py` chỉ đọc phiếu đã thu đủ: hàng của phiếu trả trộn vào báo cáo khi chuyển khoản về.
 
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
