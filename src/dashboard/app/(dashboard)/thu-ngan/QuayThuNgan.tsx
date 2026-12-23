@@ -243,11 +243,6 @@ export default function QuayThuNgan({
   const thamSo = useSearchParams();
   const luotTuUrl = thamSo?.get("luot") ?? null;
   const [chonVisit, setChonVisit] = useState<string | null>(() => luotTuUrl);
-  // Đã từng thấy lượt của liên kết trong hàng chờ chưa (chốt một chiều). Lượt
-  // thu xong rồi biến mất khỏi hàng chờ là chuyện thường — màn nhảy sang khách
-  // kế; còn lượt của LIÊN KẾT chưa bao giờ có ở đây thì KHÔNG được nhảy sang
-  // khách khác (G4a, 14/10/2026: bấm "Xử lý" từ việc tồn mà thu nhầm người).
-  const [daThayLuotUrl, setDaThayLuotUrl] = useState(false);
   // Lượt vừa thu xong — để mời Check-out ngay dưới câu "Đã thu…" (27/09/2026,
   // đợt 3). Nút tự ẩn nếu tài khoản không có quyền đóng lượt.
   // Gắn với ĐÚNG câu báo của lần thu ấy (`cau`): câu báo đổi sang việc khác
@@ -636,15 +631,16 @@ export default function QuayThuNgan({
     (quay !== "dich_vu" && l.drugs.length > 0);
   const daXong = ds.filter((l) => lienQuan(l) && !conCho.includes(l)).length;
 
-  // Chốt một chiều: đã thấy lượt của liên kết một lần thì sau đó nó rời hàng chờ
-  // (thu xong) là chuyện thường — mẫu "lưu thông tin từ lần render trước" của React.
-  if (!daThayLuotUrl && luotTuUrl && conCho.some((l) => l.visit_id === luotTuUrl)) {
-    setDaThayLuotUrl(true);
-  }
-  const luotUrlLac = !!luotTuUrl && chonVisit === luotTuUrl && !daThayLuotUrl;
+  // GHIM KHÁCH ĐANG HIỆN (cùng luật Bàn khám, phòng dịch vụ, Check-out). Khách đang mở
+  // rời hàng chờ vì máy khác vừa thu, hay lượt của liên kết không có ở quầy này, thì
+  // khung trống — nhảy sang khách khác là "Tạo bill" thu nhầm người (G4a). Chỉ khi
+  // CHÍNH quầy này vừa thu xong khách ấy mới sang khách kế.
+  const tuThuXong = !!vuaThu && vuaThu.visitId === chonVisit;
   const dangXem =
     conCho.find((l) => l.visit_id === chonVisit) ??
-    (luotUrlLac ? null : (conCho[0] ?? null));
+    (!chonVisit || tuThuXong ? (conCho[0] ?? null) : null);
+  if (dangXem && dangXem.visit_id !== chonVisit) setChonVisit(dangXem.visit_id);
+  const khachRoiQuay = !!chonVisit && !dangXem && !tuThuXong;
 
   const daThuChoPhong =
     quay === "thuoc"
@@ -694,7 +690,7 @@ export default function QuayThuNgan({
           {loi}
         </p>
       ) : null}
-      {luotUrlLac ? (
+      {khachRoiQuay ? (
         <p role="status" className="text-meta text-ink-muted">
           Khách này không có trong danh sách chờ thu — chọn khách ở dưới, hoặc đổi sang cơ sở của khách nếu khách thuộc cơ sở khác.
         </p>

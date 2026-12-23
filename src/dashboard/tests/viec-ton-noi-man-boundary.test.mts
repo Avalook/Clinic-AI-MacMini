@@ -43,8 +43,8 @@ test("việc tồn có nút Xử lý do máy chủ quyết đích; thiếu lego 
 test("quầy thu không lặng lẽ nhảy sang khách khác khi lượt của liên kết không có trong hàng chờ", () => {
   const quay = read("../app/(dashboard)/thu-ngan/QuayThuNgan.tsx");
   assert.match(quay, /const luotTuUrl = thamSo\?\.get\("luot"\) \?\? null/);
-  assert.match(quay, /luotUrlLac/);
-  assert.match(quay, /\(luotUrlLac \? null : \(conCho\[0\] \?\? null\)\)/);
+  // Hành vi chọn khách: `quay-thu-dung-nguoi-boundary.test.mts`.
+  assert.match(quay, /\{khachRoiQuay \? \(/);
   // Một dòng trung tính, không hộp vàng đỏ (Tuyền 14/10): vẫn không tự chọn khách khác.
   assert.match(quay, /Khách này không có trong danh sách chờ thu — chọn khách ở dưới/);
   assert.doesNotMatch(quay, /Máy KHÔNG tự chọn khách khác/);
