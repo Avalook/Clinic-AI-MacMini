@@ -8,9 +8,10 @@ import { useCallback, useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
 import ThanhNgay from "@/components/ui/ThanhNgay";
 import Chip from "@/components/ui/Chip";
-import type { HanhTrinhGon } from "@/lib/hanh-trinh-khach";
+import { dongPhuGon, type HanhTrinhGon } from "@/lib/hanh-trinh-khach";
 
-import { DongHanhTrinhGon, NutXemHanhTrinh } from "../_lam-viec/HanhTrinhKhach";
+import { DangOGon, ThanhDoanCoTen } from "../_lam-viec/HanhTrinhGon";
+import { NutXemHanhTrinh } from "../_lam-viec/HanhTrinhKhach";
 import NutXemLuot from "../_lam-viec/NutXemLuot";
 import NutCheckOut from "../_lam-viec/NutCheckOut";
 import { docBang, gioVn } from "../_lam-viec/api";
@@ -168,7 +169,13 @@ export default function BangHanhTrinh() {
                   sdt={l.sdt}
                   ma={l.ma}
                   tenClassName="text-emph font-semibold text-ink"
-                  cuoiDong={<SoLuot booking={l.so_booking} checkin={l.so_quay} />}
+                  cuoiDong={
+                    <>
+                      <SoLuot booking={l.so_booking} checkin={l.so_quay} />
+                      {/* Khách đang ở đâu nằm CÙNG DÒNG tên (Tuyền 23/12/2026). */}
+                      {l.gon ? <DangOGon gon={l.gon} bayGio={bayGio} /> : null}
+                    </>
+                  }
                 />
                 <p className="text-meta text-ink-muted">
                   {[
@@ -183,13 +190,15 @@ export default function BangHanhTrinh() {
               {/* Có dòng gọn thì câu "đang ở" nằm ở đó — không nói hai lần. */}
               {l.gon ? null : <Chip tone={l.da_ve ? "neutral" : "brand"}>{l.dang_o}</Chip>}
             </div>
-            {/* HÀNH TRÌNH KHÁCH dạng gọn (Tuyền chốt 29/09/2026): đang ở / đang
-                chờ PHÒNG nào, thanh đoạn màu, x/y dịch vụ xong — cùng component
-                với trang chủ; [Xem kỹ] mở khung đầy đủ. Máy chủ cũ chưa có
-                `gon` thì lùi về hai cột Đã xong / Còn chờ như trước. */}
+            {/* Thanh có TÊN từng đoạn + x/y dịch vụ xong; [Xem kỹ] mở khung đầy đủ.
+                Trang chủ và Xem lượt giữ thanh không tên (chỗ hẹp). Máy chủ cũ
+                chưa có `gon` thì lùi về hai cột Đã xong / Còn chờ. */}
             {l.gon ? (
               <div className="mt-3">
-                <DongHanhTrinhGon gon={l.gon} bayGio={bayGio} />
+                <ThanhDoanCoTen gon={l.gon} />
+                {dongPhuGon(l.gon) ? (
+                  <p className="mt-1 text-meta text-ink-muted">{dongPhuGon(l.gon)}</p>
+                ) : null}
               </div>
             ) : (
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
