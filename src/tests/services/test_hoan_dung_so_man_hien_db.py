@@ -20,6 +20,7 @@ from clinicai.services.cashier_board_service import CashierBoardService
 from clinicai.services.hoan_tac_service import HoanTacService
 from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.payment_service import PaymentService
+from clinicai.services.tai_chinh.doc.hoan_duoc import cat_theo_vi
 from clinicai.services.tai_chinh.vi import vi_kha_dung
 from clinicai.services.tien_thua_service import tien_thua_khi_ve
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
@@ -135,6 +136,48 @@ async def test_khoi_vang_hoan_dung_so_ghi_tren_nut(
     assert await _hoan(pool, ca, v, kh["tong"], kh["dang_thua"]) == 250 * K
     assert await _vi(pool, pid) == truoc - 250 * K
     assert await _khoi_vang(pool, ca, v) is None
+
+
+async def test_khoi_vang_ghi_dung_dich_vu_se_hoan(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """Bỏ hai dịch vụ 250k + 150k mà ví chỉ còn 250k: khối vàng ghi đúng dịch vụ và số
+    tiền phiếu hoàn sẽ ghi, không ghi tên dịch vụ khác."""
+    ca, ma = await _ca(pool, sa=200, sb=250, sc=150, sd=200)
+    v, _, so = await _luot(pool, ca, {"sa": ma["sa"]}, "nghia_vu")
+    await _tra(pool, ca, v, "CASH", 650 * K)
+    o = await _chi_dinh(pool, ca, v, [ma["sb"], ma["sc"]])
+    await _tra(pool, ca, v, "VI")
+    # Bỏ theo đúng thứ tự dòng hoá đơn: thứ tự làm lộ hai cách cắt khác nhau.
+    for r in await pool.fetch(
+        "SELECT source_id FROM payment_bill_line WHERE source_id = ANY($1::text[])"
+        " ORDER BY payment_cycle_id, id::text",
+        list(o.values()),
+    ):
+        await HoanTacService(pool).huy_chi_dinh(
+            order_id=r["source_id"], identity=ca.bac_si, xac_nhan=True, ly_do="Đổi ý"
+        )
+    await _chi_dinh(pool, ca, v, [ma["sd"]])
+    await _tra(pool, ca, v, "VI")
+    assert await _vi(pool, so.pid) == 250 * K
+    kh = await _khoi_vang(pool, ca, v)
+    assert kh is not None
+    assert kh["tong"] == 250 * K
+    await _hoan(pool, ca, v, kh["tong"], kh["dang_thua"])
+    hoan = await pool.fetch(
+        "SELECT bl.source_id AS o, sum(l.amount) AS tien FROM payment_refund_line l"
+        " JOIN payment_bill_line bl ON bl.id = l.payment_bill_line_id"
+        " WHERE bl.source_id = ANY($1::text[]) GROUP BY 1",
+        list(o.values()),
+    )
+    assert {d["order_id"]: d["so_tien"] for d in kh["dong"]} == {
+        r["o"]: int(r["tien"]) for r in hoan
+    }
+
+
+async def test_luot_khong_gan_khach_thi_khong_ap_tran() -> None:
+    dong = [{"so_tien": 100, "con_sl": 1, "loai": "BO_CHI_DINH"}]
+    assert cat_theo_vi(dong, None) == dong
+    assert cat_theo_vi(dong, 0) == []
+    assert cat_theo_vi(dong, -50) == []
 
 
 async def test_bam_hai_lan_khong_hoan_hai_lan(pool: asyncpg.Pool) -> None:  # noqa: F811

@@ -67,16 +67,32 @@ async def tien_thua_cua_luot(
             del out[vid]
             continue
         con = tru_da_bu(ds, da_bu.get(vid, 0))
-        tong = sum(int(d["so_tien"]) for d in dong)
-        se_hoan = cat_theo_vi(con, tong)
+        se_hoan = cat_theo_vi(con, sum(int(d["so_tien"]) for d in dong))
+        dong = _theo_dong_hoan(out[vid]["dong"], se_hoan) or dong
         out[vid] = {
-            "tong": tong,
+            "tong": sum(int(d["so_tien"]) for d in dong),
             "phieu_cu": any(d["phieu_cu"] for d in se_hoan),
             "theo_hinh_thuc": gom_theo_hinh_thuc(se_hoan),
             "dang_thua": sum(int(d["so_tien"]) for d in con),
             "dong": dong,
         }
     return out
+
+
+def _theo_dong_hoan(
+    dong: list[dict[str, Any]], se_hoan: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Mỗi dòng hiện ghi đúng số lệnh hoàn sẽ lấy ở dịch vụ ấy (chỉ định gồm cả phụ
+    thu; dịch vụ khám theo dòng hoá đơn). Thuần."""
+    so: dict[str, int] = {}
+    for d in se_hoan:
+        khoa = d["order_id"] or d["line_id"]
+        so[khoa] = so.get(khoa, 0) + int(d["so_tien"])
+    return [
+        {**d, "so_tien": so[khoa]}
+        for d in dong
+        if (khoa := d["order_id"] or d["line_id"]) in so
+    ]
 
 
 async def _tien_thua_chi_dinh(
