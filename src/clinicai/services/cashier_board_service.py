@@ -53,10 +53,11 @@ from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
 from clinicai.services.quay_thu_tong import tong_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
-from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL, vi_cac_khach
+from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import lan_thu_qua_ca
 from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import gan_co_hoan, gan_ly_do_hoan
 from clinicai.services.tai_chinh.ghi.khach_khong_lam import luot_con_dv_da_tra
+from clinicai.services.tai_chinh.vi import vi_cac_khach
 
 if TYPE_CHECKING:
     from clinicai.services.bill_service import HoaDon
@@ -273,8 +274,7 @@ WITH v AS (
             -- /hoa-don mở đúng khách tại đây, nên mọi khoản việc tồn phải có chỗ
             -- xử lý, không bị cắt bởi hạn ngày của vế "đã về" bên dưới:
             --  · chuyển khoản CHỜ xác minh bất kể tuổi lượt ("Đã nhận tiền");
-            --  · tiền thừa còn trong ví khách (sổ nghĩa vụ) — khối "Tiền thừa"
-            --    có nút hoàn.
+            --  · tiền thừa còn trong ví (sổ nghĩa vụ) — khối "Tiền thừa" có nút hoàn.
             SELECT pc.visit_id FROM public.payment_cycle pc
              WHERE $4::boolean AND pc.clinic_id = $1::uuid
                AND pc.status = 'PENDING_VERIFICATION'
