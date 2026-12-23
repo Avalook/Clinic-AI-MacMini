@@ -16,7 +16,9 @@ import asyncpg
 import pytest
 
 from clinicai.services import chi_dinh_cu_service
+from clinicai.services.lenh_kham_core import LuotKhamConflictError
 from clinicai.services.luot_kham_doc import BangLuotKham
+from clinicai.services.luot_kham_service import LuotKhamService
 from clinicai.services.nhan_tai_phong import dem_theo_phong
 from clinicai.services.service_routing_service import ServiceRoutingService
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
@@ -144,6 +146,55 @@ async def test_quay_thu_mon_cu_roi_xep_phong_thi_phong_phai_thay_khach(
     assert await _phong_thay(pool, ca, cu, phong) == (False, so_cho - 1)
 
 
+async def _mon_cu_hom_nay_thu_va_xep_phong(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> tuple[Any, str, str, str]:
+    """Món của lượt hôm trước, hôm nay quầy thu và xếp phòng, rồi khách cũng
+    check-in khám hôm nay. Trả (ca, lượt cũ, chỉ định, lượt hôm nay)."""
+    ca = await _dung(pool)
+    pid = await _benh_nhan(pool, ca)
+    cu = await _check_in(pool, ca, pid, ca.loai_kham)
+    con, order = await _kham_va_chi_dinh(pool, ca, cu)
+    await LuotKhamService(pool).kham_xong(consultation_id=con, identity=ca.bac_si)
+    await _chon(pool, ca, cu, [order])
+    await _lui_ngay(pool, cu)
+    await _thu(pool, cu, ca.thu_ngan)
+    await chay_hanh_trinh(pool)
+    return ca, cu, order, await _check_in(pool, ca, pid, ca.loai_kham)
+
+
+async def test_mon_cu_dang_cho_o_phong_hom_nay_thi_ban_kham_khong_nhac(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """Khách đang chờ làm đúng món ấy ở phòng: không phải "chỉ định cũ chưa làm"."""
+    _ca, cu, order, moi = await _mon_cu_hom_nay_thu_va_xep_phong(pool)
+    assert await _hang_song(pool, order) == [cu]
+    assert await _nhac(pool, moi) == []
+
+
+async def test_phong_da_goi_khach_thi_ban_kham_khong_keo_mon_di_duoc(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """Phòng đã gọi khách vào làm món cũ. Màn bàn khám mở từ trước còn nút [Làm hôm
+    nay]: bấm phải bị từ chối, chỗ chờ phòng đã gọi còn nguyên."""
+    ca, cu, order, moi = await _mon_cu_hom_nay_thu_va_xep_phong(pool)
+    phong = (await _don(pool, order))["room_id"]
+    cho = await pool.fetchval(
+        "SELECT id::text FROM queue_entry WHERE ref_id = $1::uuid"
+        f" AND reason = 'SERVICE' AND status IN {_SONG}",
+        order,
+    )
+    await LuotKhamService(pool).goi_khach(queue_entry_id=cho, identity=ca.dd)
+
+    with pytest.raises(LuotKhamConflictError, match="không còn là chỉ định cũ"):
+        await chi_dinh_cu_service.lam_hom_nay(
+            pool, visit_id=moi, order_id=order, identity=ca.bac_si
+        )
+    assert (await _don(pool, order))["visit_id"] == cu
+    assert await _hang_song(pool, order) == [cu]
+    assert (await _phong_thay(pool, ca, cu, phong))[0]
+
+
 async def test_quen_check_out_lan_sau_ban_kham_van_nhac_mon_da_tra(
     pool: asyncpg.Pool,  # noqa: F811
 ) -> None:
@@ -156,6 +207,7 @@ async def test_quen_check_out_lan_sau_ban_kham_van_nhac_mon_da_tra(
     await chay_hanh_trinh(pool)
     assert await _hang_song(pool, order) == [cu]  # khách về lúc đang chờ phòng
     await _lui_ngay(pool, cu)
+    await _lui_xep_phong(pool, order)
 
     moi = await _check_in(pool, ca, pid, ca.loai_kham)
     assert (await _don(pool, order))["visit_id"] == cu  # máy không tự kéo sang

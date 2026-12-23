@@ -29,6 +29,7 @@ from clinicai.permissions.can import doi_quyen
 from clinicai.services import finance_gate
 from clinicai.services.audit import record_event
 from clinicai.services.chi_dinh_service import QUYEN_CHI_DINH, ChiDinhService
+from clinicai.services.khach_trong_phong import HOM_NAY_SQL
 from clinicai.services.lenh_kham_core import LuotKhamConflictError, khoa_luot
 
 CAU_KHONG_CON_CU = (
@@ -42,10 +43,12 @@ CAU_KHONG_TRA_VE = (
 #: Chỉ định CŨ chưa làm của chính khách đang ở lượt $2: lượt cũ đã đóng hoặc từ
 #: hôm trước, bác sĩ đã duyệt, chưa ai bắt đầu, ≤180 ngày. Khách đã bỏ ở quầy
 #: (NOT_SELECTED) không hiện — khách đã quyết.
-#: Còn chỗ chờ phòng thì chỉ lượt HÔM NAY mới tính là đang chờ thật. Lượt hôm
-#: trước còn chỗ chờ = khách bỏ về mà không ai check-out: vẫn phải nhắc, không thì
-#: món đã trả tiền biến mất khỏi mọi màn khám (22/12).
-_SQL_CU = """
+#: Đang chờ ở phòng HÔM NAY thì không nhắc — cùng câu hỏi với màn phòng
+#: (``khach_trong_phong``), kể cả khi chỗ chờ gắn vào lượt cũ: nhắc là bác sĩ bấm
+#: [Làm hôm nay] và khách biến khỏi phòng đã gọi (24/12). Chỗ chờ bỏ quên từ hôm
+#: trước = khách về mà không ai check-out: vẫn phải nhắc, không thì món đã trả
+#: tiền biến mất khỏi mọi màn khám (22/12).
+_SQL_CU = f"""
 SELECT o.id::text AS order_id, o.visit_id::text AS tu_visit_id,
        o.service_code, o.service_name,
        coalesce(v.checked_in_at, v.created_at) AS ngay_luot
@@ -69,9 +72,7 @@ SELECT o.id::text AS order_id, o.visit_id::text AS tu_visit_id,
         WHERE q.clinic_id = o.clinic_id AND q.reason = 'SERVICE'
           AND q.ref_id = o.id
           AND q.status IN ('blocked', 'waiting', 'called', 'serving')
-          AND v.created_at >= date_trunc('day', moi.created_at AT TIME ZONE
-                                         'Asia/Ho_Chi_Minh')
-                              AT TIME ZONE 'Asia/Ho_Chi_Minh')
+          AND {HOM_NAY_SQL})
 """
 
 
