@@ -72,7 +72,8 @@ export default function CheckoutBoard({
   );
   const [tab, setTab] = useState<"tat_ca" | "san_sang" | "bi_chan">("tat_ca");
   const [timKiem, setTimKiem] = useState("");
-  const [reason, setReason] = useState("");
+  // Lý do đi theo ĐÚNG lượt đã gõ — không bao giờ sang lượt khác.
+  const [lyDo, setLyDo] = useState<{ luot: string; chu: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -92,20 +93,8 @@ export default function CheckoutBoard({
   }, []);
 
   // ĐỔI Ở ĐÂU THÌ HIỆN NGAY Ở ĐÂY — nghe tin thay đổi, không đếm giây.
-  //
-  // Bản trước poll mỗi 5 giây. Hai cái sai:
-  //
-  //   1. Lễ tân thấy chậm tới 5 giây sau khi bác sĩ khám xong hay thu ngân thu
-  //      tiền. Khi bệnh nhân đang đứng ở quầy thì 5 giây là lâu, và lễ tân sẽ
-  //      bấm F5 — tức là poll rồi vẫn phải làm tay.
-  //
-  //   2. Nó gõ vào server 12 lần mỗi phút cho MỖI tab đang mở, kể cả lúc phòng
-  //      khám không có ai. Nhân với số máy ở quầy.
-  //
-  // NGUỒN TIN (27/09/2026): dòng SSE chung (LISTEN/NOTIFY → RealtimeRefresher →
-  // SU_KIEN_BANG), không mở kết nối riêng. Bản trước đăng ký `postgres_changes`
-  // của Supabase Realtime — đường ấy chết vì Postgres từ chối plugin wal2json,
-  // nên màn này thật ra chỉ sống bằng lưới 60 giây bên dưới.
+  // NGUỒN TIN: dòng SSE chung (LISTEN/NOTIFY → RealtimeRefresher →
+  // SU_KIEN_BANG), không mở kết nối riêng.
   //
   // Bảng: `visit` (đóng lượt), `work_item` (bước còn dở), `payment` (đã thu
   // chưa), cộng `service_order` và `consultation` — vướng mắc của luồng khám
@@ -164,8 +153,7 @@ export default function CheckoutBoard({
             ? "✓ Đã đóng lượt (ngoại lệ, đã ghi lý do)"
             : "✓ Đã đóng lượt khám",
     );
-    setDangChon(null);
-    setReason("");
+    setLyDo((cu) => (cu?.luot === row.visit_id ? null : cu));
     await reload();
     router.refresh();
   }
@@ -187,8 +175,14 @@ export default function CheckoutBoard({
     })
     .sort((a, b) => (a.checked_in_at ?? "").localeCompare(b.checked_in_at ?? ""));
 
-  const chon =
-    hienThi.find((r) => r.visit_id === dangChon) ?? hienThi[0] ?? null;
+  // GHIM KHÁCH ĐANG HIỆN (cùng luật Bàn khám, phòng dịch vụ): lượt ấy rời danh
+  // sách đang hiện (máy khác đóng, mình vừa đóng, gõ tìm người khác) thì khung
+  // trống, KHÔNG nhảy sang người khác — nút đóng chỉ ăn vào dòng đang tô đậm.
+  const chon = dangChon
+    ? (hienThi.find((r) => r.visit_id === dangChon) ?? null)
+    : (hienThi[0] ?? null);
+  if (chon && chon.visit_id !== dangChon) setDangChon(chon.visit_id);
+  const reason = lyDo && lyDo.luot === chon?.visit_id ? lyDo.chu : "";
 
   const TABS = [
     { key: "tat_ca" as const, nhan: `Tất cả (${pending.length})` },
@@ -343,6 +337,7 @@ export default function CheckoutBoard({
                 {coNo(chon.no_khi_ve) ? (
                   <div className="mb-3">
                     <KhoanNoKhiVe
+                      key={chon.visit_id}
                       visitId={chon.visit_id}
                       no={chon.no_khi_ve}
                       onDoi={() => void reload()}
@@ -355,7 +350,7 @@ export default function CheckoutBoard({
                     <textarea
                       rows={2}
                       value={reason}
-                      onChange={(e) => setReason(e.target.value)}
+                      onChange={(e) => setLyDo({ luot: chon.visit_id, chu: e.target.value })}
                       placeholder="Vd: khách xin về, đã hẹn quay lại lấy kết quả"
                       className="mt-1 w-full resize-none rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-brand-500"
                     />
@@ -394,6 +389,10 @@ export default function CheckoutBoard({
                 )}
               </div>
             </div>
+          ) : dangChon ? (
+            <p role="status" className="text-sm text-ink-muted">
+              Khách vừa xem không có trong danh sách đang hiện — chọn khách ở danh sách.
+            </p>
           ) : null}
         </div>
       )}
