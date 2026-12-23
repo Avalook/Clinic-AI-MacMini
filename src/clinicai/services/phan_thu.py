@@ -75,6 +75,11 @@ def chuan_hinh_thuc(v: object) -> str | None:
     return None
 
 
+def ma_hinh_thuc(v: object) -> str | None:
+    """Mã hình thức để HIỆN trên phiếu: như ``chuan_hinh_thuc``, thêm Ví."""
+    return TRA_VI if v == TRA_VI else chuan_hinh_thuc(v)
+
+
 def _so_duong(raw: object) -> int | None:
     """Số hữu hạn > 0 làm tròn về đồng; bool / chuỗi / rác → None."""
     if isinstance(raw, bool):

@@ -43,7 +43,9 @@ def _trong_khung(luc: object, khung: Sequence[Khung]) -> bool:
     return t is not None and any(tu <= t < den for tu, den in khung)
 
 
-def _dong_thu_trong_khung(e: dict[str, Any], thu: Sequence[SuViecTien]) -> None:
+def _dong_thu_trong_khung(
+    e: dict[str, Any], thu: Sequence[SuViecTien], khung: Sequence[Khung]
+) -> None:
     """Phiếu mà tiền (một phần hay tất cả) thuộc khung khác: chuyển khoản về ca sau,
     ngày sau, hoặc do người khác xác minh. Dòng chỉ ghi phần của khung đang xem, phần
     kia để ở ``phan_ngoai_khung``; không thì cộng dòng ra khác ô tổng. Trả bằng ví
@@ -53,8 +55,11 @@ def _dong_thu_trong_khung(e: dict[str, Any], thu: Sequence[SuViecTien]) -> None:
         return
     e["phan_ngoai_khung"] = e["so_tien"] - trong
     e["so_tien"] = trong
-    # Không đồng nào thuộc khung: phiếu hiện vì được LẬP trong khung.
-    e["luc"] = min(s.luc for s in thu).isoformat() if thu else e.get("tao_luc")
+    if thu:
+        e["luc"] = min(s.luc for s in thu).isoformat()
+    elif _trong_khung(e.get("tao_luc"), khung):
+        # Không đồng nào thuộc khung: phiếu hiện vì được LẬP trong khung.
+        e["luc"] = e["tao_luc"]
 
 
 def xep_su_kien(g: dict[str, Any]) -> None:
@@ -115,7 +120,7 @@ def ap_tien_lich_su(
         g["tong_goc"], g["tong_hoan"], g["con_lai"] = o.thu, o.ra, o.thuc_thu
         for e in g["su_kien"]:
             if e["loai"] == "thu":
-                _dong_thu_trong_khung(e, thu.get(e["id"], ()))
+                _dong_thu_trong_khung(e, thu.get(e["id"], ()), khung)
             if e["loai"] != "huy":
                 continue
             if e["id"] in huy:

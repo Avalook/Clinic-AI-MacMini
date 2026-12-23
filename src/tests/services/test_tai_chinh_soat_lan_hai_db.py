@@ -336,6 +336,8 @@ async def test_phieu_tra_bang_vi_giu_so_tren_dong(pool: asyncpg.Pool) -> None:
     (d,) = g["su_kien"]
     assert (g["tong_goc"], d["so_tien"]) == (0, 600 * K)
     assert (g["hinh_thuc"], d["nhan_hinh_thuc"]) == (["VI"], "Ví")
+    ban_in = await QuayThuService(pool).phieu(identity=_ql(ca), id_=cid)
+    assert (ban_in["hinh_thuc"], ban_in["tong"]) == ("VI", 600 * K)
     assert "phan_ngoai_khung" not in d
     gd = await CashierBoardService(pool).giao_dich(identity=_ql(ca), tu=None, den=None)
     (x,) = [x for x in gd["giao_dich"] if x["id"] == cid]
@@ -358,21 +360,22 @@ async def test_nguoi_khac_xac_minh_hom_sau_dong_0_dong_dung_ngay(
             " WHERE payment_cycle_id = $1::uuid",
             cid,
         )
-    ngay = datetime.now(CLINIC_TZ).date() - timedelta(days=1)
-    dau = datetime.combine(ngay, time.min, CLINIC_TZ)
-    kq = await QuayThuService(pool).lich_su(
-        identity=_ql(ca),
-        tu=ngay.isoformat(),
-        den=ngay.isoformat(),
-        scope_starts=[dau],
-        scope_ends=[dau + timedelta(days=1)],
-        scope_actor=ca.thu_ngan.staff_id,
-    )
-    (g,) = [k for k in kq["khach"] if k["visit_id"] == v]
-    (d,) = g["su_kien"]
-    assert (d["so_tien"], d["phan_ngoai_khung"]) == (0, 1000 * K)
-    for luc in (d["luc"], g["cuoi"]):
-        assert datetime.fromisoformat(luc).astimezone(CLINIC_TZ).date() == ngay
+    nay = datetime.now(CLINIC_TZ).date()
+    for ngay in (nay - timedelta(days=1), nay):
+        dau = datetime.combine(ngay, time.min, CLINIC_TZ)
+        kq = await QuayThuService(pool).lich_su(
+            identity=_ql(ca),
+            tu=ngay.isoformat(),
+            den=ngay.isoformat(),
+            scope_starts=[dau],
+            scope_ends=[dau + timedelta(days=1)],
+            scope_actor=ca.thu_ngan.staff_id,
+        )
+        (g,) = [k for k in kq["khach"] if k["visit_id"] == v]
+        (d,) = g["su_kien"]
+        assert (d["so_tien"], d["phan_ngoai_khung"]) == (0, 1000 * K)
+        for luc in (d["luc"], g["cuoi"]):
+            assert datetime.fromisoformat(luc).astimezone(CLINIC_TZ).date() == ngay
 
 
 async def test_cong_tai_chinh_theo_gia_luc_xong(pool: asyncpg.Pool) -> None:

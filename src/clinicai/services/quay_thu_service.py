@@ -49,6 +49,7 @@ from clinicai.services.phan_thu import (
     cac_hinh_thuc,
     chuan_hinh_thuc,
     doc_phan_db,
+    ma_hinh_thuc,
     nhan_phan,
     phan_mot_hinh_thuc,
     tra_lai,
@@ -1645,10 +1646,9 @@ class QuayThuService:
             "bac_si": k["bac_si"] if k else None,
             "dong": dong,
             "tong": _so(goc["amount"]) or 0,
-            # Giảm giá của lần thu (13/10/2026): in kèm gốc / giảm / lý do. Phiếu
-            # hoàn và lần thu không giảm = None.
+            # In kèm gốc / giảm / lý do; phiếu hoàn, lần thu không giảm = None.
             "giam_gia": _giam_gia_in(goc),
-            "hinh_thuc": chuan_hinh_thuc(goc["method"]),
+            "hinh_thuc": ma_hinh_thuc(goc["method"]),
             # Bản in có DÒNG HÌNH THỨC từng phần (01/10/2026: 200k CK + 500k TM
             # in thành hai dòng) + tiền khách đưa / trả lại nếu có.
             "phan": phan_in,
