@@ -242,7 +242,7 @@ export default function DanhSachHoaDon({ coSo, banDau = {} }: { coSo: CoSo[]; ba
             <SoTien ten="Phiếu huỷ" so={`${(data.tong.so_huy ?? 0).toLocaleString("vi-VN")} phiếu · ${tien(data.tong.gia_tri_huy ?? 0)}`} giaiThich="Lần thu bấm nhầm đã gạch đi, đã trừ ở Tiền đã thu" />
             <SoTien ten="Đã trả lại khách" so={tien(data.tong.da_hoan)} giaiThich="Tiền hoàn thật cho khách" />
             <SoTien ten="Thực thu" so={tien(data.tong.thu_rong)} giaiThich="Tiền đã cầm được, khớp màn Báo cáo" noiBat />
-            <SoTien ten="Chưa trả lại khách" so={tien(data.tong.chua_tra_lai ?? 0)} giaiThich="Khách đã trả cho phần chưa làm, chưa giao (mọi ngày)" />
+            <SoTien ten="Chưa trả lại khách" so={tien(data.tong.chua_tra_lai ?? 0)} giaiThich="Tiền của khách còn giữ cho phần chưa làm, chưa giao và khoản hoàn chưa xong (mọi ngày). Không phải đều cần hoàn" />
             <SoTien ten="Việc còn tồn" so={`${data.tong.so_viec_ton ?? tonDay.length} việc`} giaiThich="Việc chưa xử lý của mọi ngày" />
           </dl>
           {data.theo_tai_khoan?.length ? (

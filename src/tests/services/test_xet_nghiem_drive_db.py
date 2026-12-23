@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pathlib
 import uuid
+from datetime import timedelta
 from typing import Any
 
 import asyncpg
@@ -25,6 +26,7 @@ from clinicai.services.xet_nghiem import (
     mau,
     thu_ho,
 )
+from clinicai.services.xet_nghiem.bao_cao_thu_ho import so_khoang
 from clinicai.services.xet_nghiem.drive_api import TepDrive, doc_gio
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
@@ -359,13 +361,20 @@ async def test_tien_thu_ho_loc_theo_doi_tac(
         "SELECT id::text FROM doi_tac WHERE drive_folder_id = $1", gia.b
     )
     hom_nay = hom_nay_vn()
-    tat_ca = await thu_ho.so_ngay(pool, CLINIC, hom_nay)
-    cua_a = await thu_ho.so_ngay(pool, CLINIC, hom_nay, str(a))
-    cua_b = await thu_ho.so_ngay(pool, CLINIC, hom_nay, b)
+    tat_ca = await so_khoang(pool, CLINIC, hom_nay, hom_nay)
+    cua_a = await so_khoang(pool, CLINIC, hom_nay, hom_nay, str(a))
+    cua_b = await so_khoang(pool, CLINIC, hom_nay, hom_nay, b)
     ids_a = {d["id"] for d in cua_a["dong"]}
     assert len(ids_a) >= 2 and ids_a <= {d["id"] for d in tat_ca["dong"]}
-    assert cua_b["dong"] == [] and cua_b["tong"] == 0
-    assert cua_a["tong"] == sum(d["so_tien"] for d in cua_a["dong"])
+    assert cua_b["dong"] == [] and cua_b["tong"]["so_tien"] == 0
+    assert cua_a["tong"]["so_tien"] == sum(d["so_tien"] for d in cua_a["dong"])
+    nhom, viec = cua_a["theo_xet_nghiem"], {d["order_id"] for d in cua_a["dong"]}
+    assert sum(n["so_tien"] for n in nhom) == cua_a["tong"]["so_tien"]
+    assert sum(n["so_luong"] for n in nhom) == len(viec)
+    assert all(n["ten_doi_tac"] for n in nhom)
+    assert any(d["gui_mau_luc"] for d in cua_a["dong"])
+    cu = hom_nay - timedelta(days=30)
+    assert (await so_khoang(pool, CLINIC, cu, cu, str(a)))["dong"] == []
     assert thu_ho.doc_doi_tac("rác") is None and thu_ho.doc_doi_tac(None) is None
     assert o1 and o2
 

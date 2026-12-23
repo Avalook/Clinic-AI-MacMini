@@ -21,6 +21,7 @@ import { tenHinhThuc, type PhanThu } from "@/lib/hinh-thuc-thu";
 
 import { useNgheBang } from "../dung-nghe-bang";
 import AnhChuyenKhoan, { type AnhCk } from "./AnhChuyenKhoan";
+import BangTienCa from "./BangTienCa";
 import DoiHinhThuc, { type HinhThuc, type TrangThaiDoi } from "./DoiHinhThuc";
 import NutHoanTac from "./NutHoanTac";
 import { DoiTaiKhoan } from "./TaiKhoanNhan";
@@ -199,6 +200,7 @@ export default function LichSuThu({ quay = "dich_vu", ngay, ca, coSo, restricted
             <StatCard label="Chuyển khoản" value={tien(goi.tong.chuyen_khoan)} />
             <StatCard label="Hoàn / huỷ" value={goi.tong.hoan ? `−${tien(goi.tong.hoan)}` : tien(0)} tone="warning" />
           </StatRow>
+          <BangTienCa quay={quay} tu={tu} den={den} ca={ca} coSo={coSo} />
 
           {goi.khach.length === 0 ? (
             <p className="rounded-card border border-line bg-surface p-6 text-center text-body text-ink-muted shadow-card">

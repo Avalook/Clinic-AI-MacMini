@@ -91,9 +91,14 @@ const veNghiaVu = (k: KhachNghiaVu, i: number) => (
   </li>
 );
 
-export default function HopTruyNguon({ mo, tu, den, onDong }: { mo: Mo; tu: string; den: string; onDong: () => void }) {
+export default function HopTruyNguon({ mo, tu, den, onDong, cuaTien }: {
+  mo: Mo; tu: string; den: string; onDong: () => void;
+  /** Màn khác (quầy, báo cáo cuối ngày) đọc ô tiền ở cửa của mình, đúng phạm vi được xem. */
+  cuaTien?: (them: Record<string, string>) => string;
+}) {
   const url = (cua: string, them: Record<string, string>) =>
-    `/api/tai-chinh/bao-cao/${cua}?${new URLSearchParams({ tu, den, ...them })}`;
+    cua === "tien" && cuaTien ? cuaTien(them)
+      : `/api/tai-chinh/bao-cao/${cua}?${new URLSearchParams({ tu, den, ...them })}`;
   return (
     <HopChiTiet tieuDe={mo.tieuDe} onDong={onDong}>
       {mo.loai === "dich_vu" ? (
@@ -102,6 +107,8 @@ export default function HopTruyNguon({ mo, tu, den, onDong }: { mo: Mo; tu: stri
         <DanhSachTai<DongDoanhThu> url={url("doanh-thu", { o: mo.o, nhom: mo.nhom ?? "" })} donVi="dòng sổ" ve={veDoanhThu} />
       ) : mo.loai === "nghia_vu" ? (
         <DanhSachTai<KhachNghiaVu> url={url("nghia-vu", { o: mo.o, moc: mo.moc })} donVi="khách" ve={veNghiaVu} />
+      ) : mo.loai === "tra_no" ? (
+        <DanhSachTai<DongTien> url={mo.url} donVi="lần trả nợ" ve={veTien} />
       ) : mo.loai === "tien" ? (
         <DanhSachTai<DongTien> donVi="khoản" ve={veTien} url={url("tien", {
           o: mo.o,

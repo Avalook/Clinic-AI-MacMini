@@ -51,6 +51,29 @@ def doanh_thu_thuan_bao_cao(bao_cao: Mapping[str, Any]) -> int:
     return sum(int(v["tong"]["doanh_thu_thuan"]) for v in hang_hoa.values())
 
 
+def mien_phi(bao_cao: Mapping[str, Any]) -> dict[str, int]:
+    """Phần của Giảm giá là phiếu MIỄN PHÍ (giảm hết cả phiếu, vd miễn phí khám) —
+    tách khỏi phiếu chỉ bớt một phần (SKB v2, K4). Thuần."""
+    ds = [
+        g
+        for g in (bao_cao.get("giam_gia") or {}).get("dong") or ()
+        if int(g["giam"] or 0) >= int(g["tong_goc"] or 0) > 0
+    ]
+    return {"so_phieu": len(ds), "so_tien": sum(int(g["giam"]) for g in ds)}
+
+
+def _phieu_tom_tat(bao_cao: Mapping[str, Any]) -> dict[str, int]:
+    """Số phiếu / lượt đứng cạnh từng số tiền của khối Dòng tiền. Thuần."""
+    tong, no = bao_cao.get("tong") or {}, bao_cao.get("dem_no") or {}
+    return {
+        "thu": int(tong.get("so_phieu_thu") or 0),
+        "tra_lai": int(tong.get("so_phieu_hoan") or 0),
+        "giam_gia": int((bao_cao.get("giam_gia") or {}).get("so_phieu") or 0),
+        "no": int(no.get("no") or 0),
+        "no_thu_duoc": int(no.get("no_thu_duoc") or 0),
+    }
+
+
 def dong_tien(bao_cao: Mapping[str, Any]) -> dict[str, Any]:
     """Các số của khối Dòng tiền + đối chiếu đẳng thức. Thuần."""
     tong = bao_cao.get("tong") or {}
@@ -101,6 +124,8 @@ def dong_tien(bao_cao: Mapping[str, Any]) -> dict[str, Any]:
         "ck_cho_da_huy": dict(bao_cao.get("ck_cho_da_huy") or {"so_lan": 0, "tong": 0}),
         "no": no,
         "giam_gia": giam_gia,
+        "mien_phi": mien_phi(bao_cao),
+        "so_phieu": _phieu_tom_tat(bao_cao),
         "no_thu_duoc": no_thu,
         "thuc_thu": thuc_thu,
         "doanh_thu_thuan": doanh_thu_thuan_bao_cao(bao_cao),

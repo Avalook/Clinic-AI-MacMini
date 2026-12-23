@@ -539,9 +539,20 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   - *Bảng theo từng thu ngân* (`doc/theo_thu_ngan.py`): tiền mặt / từng tài khoản / tổng, đếm khách
     (dịch vụ) hoặc đơn (thuốc). Tiền thu tính cho người thu phiếu, tiền hoàn/huỷ tính cho người bấm.
   - *Nợ thu được*: đọc cùng hàm `doc_so_no_ky` với báo cáo cuối ngày.
-  Chưa làm, vì đổi màn nhân viên đang dùng hoặc ngoài kế hoạch: thu ngân tự xem tiền ca mình theo
-  từng tài khoản · bảng thu hộ xét nghiệm gom theo tên, theo khoảng ngày · số dư đầu ca · ba báo cáo
-  vận hành A/B/C.
+- **Làm nốt theo tệp ấy và SKB v2 (Tuyền 22/12: "làm hết đi, lên staging mà"):**
+  - *Thu ngân tự đối chiếu ca* (`doc/bang_thu_quay.py`, tab Lịch sử): tiền mặt / từng tài khoản của
+    chính mình; quản lý, kế toán, trưởng ca xem mọi người. Phạm vi vẫn do `pham_vi_doc_so_thu`.
+  - *Tiền lẻ đầu ca* (`ghi/tien_le_dau_ca.py`, bảng chỉ thêm `tien_le_dau_ca`): không phải tiền thu,
+    không vào sổ nào, không bắt buộc. Ngăn kéo phải có = tiền lẻ + tiền mặt thực thu của người ấy, ca
+    ấy. Không phải kiểm két cũ (đã tắt 03/12): không đếm, không chốt, không chặn ai.
+  - *Báo cáo cuối ngày*: bấm số ra từng khoản, số phiếu cạnh số tiền, miễn phí cả phiếu, tiền cần
+    hoàn khách, bảng theo từng thu ngân (cả Excel). Hoàn tác lần thu bắt buộc lý do.
+  - *Thu hộ xét nghiệm* (`xet_nghiem/bao_cao_thu_ho.py`): khoảng ngày, gom theo tên xét nghiệm và
+    đơn vị nhận mẫu. Vẫn là sổ riêng, không vào doanh thu.
+  - *Vận hành một ngày* (`services/van_hanh/`, tab Vận hành của `/reports`): trước ca, trong ca, bác
+    sĩ × ca, bác sĩ × dịch vụ, trả kết quả của ngày khám liền trước.
+  - *Để lại:* bước duyệt trước khi hoàn tiền và giá tái khám (chờ Tuyền); đối soát sao kê từng tài
+    khoản (M2.3) mới có số phía phần mềm, chưa nhập sao kê ngân hàng; hoá đơn điện tử.
 - **Thử bằng cách tua ngày** (`./scripts/tua-ngay.sh <số tuần>`, chỉ DB thử/staging: đẩy mọi mốc
   giờ lùi N tuần nên "hôm nay" thành N tuần sau). Bốn lỗi chỉ lộ ra khi sang ngày khác, đã sửa:
   báo cáo tuần/tháng chỉ tính ngày đầu (năm cửa đọc `den` từ `tu`; canh ở

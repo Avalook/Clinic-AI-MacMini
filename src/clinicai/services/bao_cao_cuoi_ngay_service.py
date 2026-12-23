@@ -80,6 +80,7 @@ from clinicai.services.phan_thu import (
 )
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
 from clinicai.services.tai_chinh.doc.nghia_vu import khach_no_ky
+from clinicai.services.tai_chinh.doc.theo_thu_ngan import doc_bang_thu_ngan
 from clinicai.services.tai_chinh.doc.tien_bao_cao import (
     TEN_LOAI,
     huy_cua_phieu,
@@ -1153,13 +1154,12 @@ class BaoCaoCuoiNgayService:
                     _LUOT_KHONG_CHON_DICH_VU_KHAM_SQL, cid, a, b, cs, k5, k6
                 )
             }
-            # "Khách còn nợ: n — x đ" (01/10/2026): khoản đã ghi nợ lúc check-out
-            # còn CHƯA THU — tính tới hiện tại, không theo khoảng ngày.
+            # "Khách còn nợ": khoản CHƯA THU tính tới hiện tại, không theo khoảng ngày.
+            from clinicai.services.bao_cao_viec_tien_service import doc_viec_tien
             from clinicai.services.cong_no_service import doc_khach_con_no
+            from clinicai.services.tai_chinh.doc.dong_cuoi_ngay import dem_no_ky
 
             con_no = await doc_khach_con_no(conn, cid, location_id=cs)
-            from clinicai.services.bao_cao_viec_tien_service import doc_viec_tien
-
             can_xu_ly = await doc_viec_tien(
                 conn, cid, co_so=cs, loai=loai_loc, con_no=con_no
             )
@@ -1179,6 +1179,8 @@ class BaoCaoCuoiNgayService:
                 if loai_loc is None
                 else None
             )
+            dem_no = await dem_no_ky(conn, cid, **luc, co_so=cs) if so_no_ky else None
+            theo_thu_ngan = await doc_bang_thu_ngan(conn, cid, dong_tien, ten_tk)
             # H6 — khách còn nợ đầu / cuối kỳ (sổ nghĩa vụ; nợ chỉ có ở dịch vụ).
             no_ky = (
                 await khach_no_ky(conn, cid, **luc, co_so=cs)
@@ -1187,8 +1189,7 @@ class BaoCaoCuoiNgayService:
             )
             # Doanh thu thuần theo mặt hàng: sổ doanh thu (tài chính chặng 4).
             dt_hh = await doanh_thu_hang_hoa(conn, cid, **luc, co_so=cs)
-            # Tiền thừa (06/10/2026, E2c): đã hoàn / giữ lại / còn treo — tiền
-            # DỊCH VỤ, báo cáo quầy thuốc không có.
+            # Tiền thừa: đã hoàn / giữ lại / còn treo — chỉ có ở tiền DỊCH VỤ.
             tien_thua = (
                 await bao_cao_tien_thua(conn, cid, a, b, co_so=cs)
                 if loai_loc != "thuoc"
@@ -1235,8 +1236,8 @@ class BaoCaoCuoiNgayService:
             ten_tai_khoan=ten_tk,
             dong_tien=dong_tien,
         )
-        bc["khach_con_no"] = con_no
-        bc["so_no_ky"] = so_no_ky
+        bc["khach_con_no"], bc["so_no_ky"] = con_no, so_no_ky
+        bc["theo_thu_ngan"], bc["dem_no"] = theo_thu_ngan, dem_no
         bc["khach_no_ky"] = no_ky
         ck_huy_ds = [r for r in ck_huy if loai_loc is None or r["kind"] == loai_loc]
         bc["ck_cho_da_huy"] = {
@@ -1248,8 +1249,7 @@ class BaoCaoCuoiNgayService:
         bc["loai"] = loai_loc
         bc["ca"] = khung[2] if khung else None
         bc["thuoc_theo_khach"] = thuoc
-        # Hàng hoá chỉ của lần thu / khoản hoàn ĐÃ lọc loại (dong lấy theo mọi
-        # lần thu PAID, trước khi lọc loại).
+        # Hàng hoá chỉ của lần thu / khoản hoàn ĐÃ lọc loại (`dong` thì chưa lọc).
         da_thu = {
             r["id"]
             for r in lan_thu_ds

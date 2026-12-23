@@ -177,6 +177,22 @@ export interface DongTien {
   ma_bn: string | null;
   sdt: string | null;
   nguoi: string | null;
+  order_id: string | null;
+  nam_sinh: number | null;
+  bac_si: string | null;
+  ten_doi_tac: string | null;
+  /** Lúc lấy mẫu còn hiệu lực; null = chưa lấy mẫu. */
+  gui_mau_luc: string | null;
+}
+
+export type TongThuHo = { so_tien: number; tien_mat: number; chuyen_khoan: number };
+export type TheoXetNghiem = TongThuHo & { ten: string | null; ten_doi_tac: string | null; so_luong: number };
+export interface SoThuHo {
+  tu: string;
+  den: string;
+  tong: TongThuHo;
+  theo_xet_nghiem: TheoXetNghiem[];
+  dong: DongTien[];
 }
 
 /** Chỗ CHỈ ĐỌC không tải được: một dòng nhẹ, không đỏ, không mã lỗi (Tuyền 05/11: khách
@@ -201,10 +217,6 @@ export const gioNgay = (iso: string | null) =>
   iso
     ? `${new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: VN })} ${ngayNgan(iso)}`
     : "";
-
-/** Chỉ giờ "09:05" (giờ VN) — bảng đã lọc theo một ngày (tab Tiền thu hộ). */
-export const gio = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: VN }) : "";
 
 /** Giờ dưới mốc hành trình (bản mẫu): hôm nay "09:05", ngày khác "09:05 02/11". */
 export const gioMoc = (iso: string) => {
