@@ -1,6 +1,7 @@
 #!/bin/bash
 # Sao lưu hằng đêm cho ClinicAI: lược đồ + dữ liệu `public`, KÈM một tệp thứ hai
-# chứa `auth.users` + `auth.identities`.
+# chứa `auth.users` + `auth.identities`, và tệp `_he_thong` chứa sổ migration
+# (`supabase_migrations`) + `app_private`.
 #
 # Hai câu đầu file này từng ghi "auth identities … require Supabase PITR/backup".
 # Câu đó đúng thời database còn ở Supabase cloud. Từ 06/08/2026 hệ thống tự dựng
@@ -233,7 +234,9 @@ BACKUP_FILE="${BACKUP_DIR}/clinicai_${SOURCE_APP_ENV}_${TARGET_TAG}_${TIMESTAMP}
 TEMP_FILE="${BACKUP_FILE}.tmp"
 MANIFEST_FILE="${BACKUP_FILE}.manifest"
 TEMP_MANIFEST="${MANIFEST_FILE}.tmp"
-trap 'rm -f "$TEMP_FILE" "$TEMP_MANIFEST"; release_lock; write_failure_status' EXIT
+HE_THONG_FILE="${BACKUP_FILE%.sql.gz}_he_thong.sql.gz"
+TEMP_HE_THONG="${HE_THONG_FILE}.tmp"
+trap 'rm -f "$TEMP_FILE" "$TEMP_MANIFEST" "$TEMP_HE_THONG"; release_lock; write_failure_status' EXIT
 
 sha256_file() {
     if command -v shasum >/dev/null 2>&1; then
@@ -245,6 +248,46 @@ sha256_file() {
         return 1
     fi
 }
+
+# ---- tệp đi kèm `_he_thong`: sổ migration + app_private ---------------------
+# Hai schema này nằm ngoài `public`. Thiếu `supabase_migrations` thì nạp xong,
+# apply-pending-migrations.sh tưởng chưa áp migration nào và vỡ ngay ở baseline.
+# Thiếu `app_private` thì nhập/điều chỉnh/huỷ kho thuốc hỏng.
+#
+# PHẢI DUMP TRƯỚC BẢN PUBLIC, vì hai lẽ:
+#   1. app_private có khoá ngoại sang public.inventory_txn. Dump sau thì một lần
+#      nhập kho chen giữa có ở đây mà không có trong public → nạp vỡ khoá ngoại.
+#   2. Script kéo về trên Mac (keo-ve.sh, ngoài repo) lấy tệp *.sql.gz MỚI NHẤT
+#      theo giờ, chưa biết tên này. Tệp này mới hơn bản chính là nó kiểm nhầm và
+#      báo động "bản dump cụt".
+# `--strict-names`: thiếu MỘT trong hai schema là lỗi. Không có nó thì pg_dump
+# lặng lẽ bỏ qua schema không thấy và vẫn thoát 0.
+# KHÔNG `--no-acl` (khác bản public): app_private đang thu quyền chạy hàm của
+# PUBLIC, bỏ ACL thì nạp lại là quyền đó mở ra và không migration nào đóng lại.
+log "Dumping migration ledger + app_private..."
+if "$PG_DUMP_BIN" --format=plain --strict-names --schema=app_private --schema=supabase_migrations \
+        --no-owner 2>> "$LOG" | gzip > "$TEMP_HE_THONG"; then
+    :
+else
+    rc=$?
+    log "ERROR: dump sổ migration + app_private thất bại (exit code $rc) — không công bố bản sao lưu thiếu"
+    exit 1
+fi
+gzip -t "$TEMP_HE_THONG" || { log "ERROR: tệp _he_thong không giải nén được"; exit 1; }
+# In số dòng của sổ migration; thoát khác 0 nếu dump cụt hoặc thiếu bảng.
+if ! SO_MIGRATION=$(gzip -cd "$TEMP_HE_THONG" | awk '
+    /PostgreSQL database dump complete/ { xong = 1 }
+    /^CREATE TABLE app_private\./ { rieng = 1 }
+    /^COPY supabase_migrations\.schema_migrations / { so = 1; trong = 1; next }
+    trong && /^\\\.$/ { trong = 0 }
+    trong { n++ }
+    END { print n + 0; exit !(xong && rieng && so && !trong) }
+'); then
+    log "ERROR: tệp _he_thong thiếu sổ migration, app_private hoặc dấu kết thúc dump"
+    exit 1
+fi
+[ "$SO_MIGRATION" -gt 0 ] || log "WARNING: sổ migration RỖNG — nạp bản này xong không áp tiếp migration được"
+HE_THONG_SHA256=$(sha256_file "$TEMP_HE_THONG")
 
 # Run pg_dump and compress. pipefail is mandatory: gzip can succeed on an empty
 # stream even when pg_dump was not found or exited non-zero.
@@ -300,7 +343,7 @@ fi
 # the wrong database is exactly as misleading as the schema one.
 AUTH_FILE="${BACKUP_FILE%.sql.gz}_auth.sql.gz"
 TEMP_AUTH="${AUTH_FILE}.tmp"
-trap 'rm -f "$TEMP_FILE" "$TEMP_MANIFEST" "$TEMP_AUTH"; release_lock; write_failure_status' EXIT
+trap 'rm -f "$TEMP_FILE" "$TEMP_MANIFEST" "$TEMP_HE_THONG" "$TEMP_AUTH"; release_lock; write_failure_status' EXIT
 
 log "Dumping auth identities..."
 if "$PG_DUMP_BIN" --data-only --no-owner --no-acl \
@@ -353,7 +396,7 @@ MEDIA_DIR_FOR_ENV="${MEDIA_ROOT_HOST}/${SOURCE_APP_ENV}"
 
 MEDIA_FILE="${BACKUP_FILE%.sql.gz}_media.tar.gz"
 TEMP_MEDIA="${MEDIA_FILE}.tmp"
-trap 'rm -f "$TEMP_FILE" "$TEMP_MANIFEST" "$TEMP_AUTH" "$TEMP_MEDIA"; release_lock; write_failure_status' EXIT
+trap 'rm -f "$TEMP_FILE" "$TEMP_MANIFEST" "$TEMP_HE_THONG" "$TEMP_AUTH" "$TEMP_MEDIA"; release_lock; write_failure_status' EXIT
 
 MEDIA_COUNT=0
 MEDIA_SHA256=""
@@ -423,7 +466,7 @@ TEP_VPS_FILE="${BACKUP_FILE%.sql.gz}_tep-chua-day.tar"
 TEMP_TEP_VPS="${TEP_VPS_FILE}.tmp"
 TEP_VPS_LIST="${BACKUP_FILE%.sql.gz}_tep-chua-day.list.tmp"
 TEP_VPS_ALL="${BACKUP_FILE%.sql.gz}_tep-chua-day.all.tmp"
-trap 'rm -f "$TEMP_FILE" "$TEMP_MANIFEST" "$TEMP_AUTH" "$TEMP_MEDIA" "$TEMP_TEP_VPS" "$TEP_VPS_LIST" "$TEP_VPS_ALL"; release_lock; write_failure_status' EXIT
+trap 'rm -f "$TEMP_FILE" "$TEMP_MANIFEST" "$TEMP_HE_THONG" "$TEMP_AUTH" "$TEMP_MEDIA" "$TEMP_TEP_VPS" "$TEP_VPS_LIST" "$TEP_VPS_ALL"; release_lock; write_failure_status' EXIT
 
 TEP_VPS_COUNT=0
 TEP_VPS_SKIPPED=0
@@ -523,8 +566,15 @@ tep_chua_day_skipped=${TEP_VPS_SKIPPED}
 tep_chua_day_source=${TEP_VPS_SOURCE}
 tep_chua_day_bytes=${TEP_VPS_BYTES}
 restore_order=auth-then-public
+he_thong_artifact=$(basename "$HE_THONG_FILE")
+he_thong_sha256=${HE_THONG_SHA256}
+he_thong_so_migration=${SO_MIGRATION}
+he_thong_restore_order=after-public
 EOF
 
+# Trước bản chính: chết giữa chừng thì còn một tệp kèm mồ côi (không ai chọn),
+# không phải một bản chính thiếu tệp kèm.
+mv "$TEMP_HE_THONG" "$HE_THONG_FILE"
 mv "$TEMP_FILE" "$BACKUP_FILE"
 mv "$TEMP_AUTH" "$AUTH_FILE"
 [ "$MEDIA_COUNT" -gt 0 ] && mv "$TEMP_MEDIA" "$MEDIA_FILE"
@@ -534,6 +584,7 @@ mv "$TEMP_MANIFEST" "$MANIFEST_FILE"
 trap 'release_lock; write_failure_status' EXIT
 chmod 600 "$BACKUP_FILE"
 chmod 600 "$AUTH_FILE"
+chmod 600 "$HE_THONG_FILE"
 [ "$MEDIA_COUNT" -gt 0 ] && chmod 600 "$MEDIA_FILE"
 [ "$TEP_VPS_COUNT" -gt 0 ] && chmod 600 "$TEP_VPS_FILE"
 chmod 600 "$MANIFEST_FILE"
@@ -541,6 +592,7 @@ trap release_lock EXIT
 SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
 log "Public-schema backup created and verified: $BACKUP_FILE ($SIZE, $UNCOMPRESSED_BYTES bytes raw)"
 log "Auth identities: $AUTH_FILE ($AUTH_RAW_BYTES bytes raw) — restore BEFORE the public archive"
+log "Sổ migration + app_private: $HE_THONG_FILE (${SO_MIGRATION} migration) — nạp SAU bản public"
 if [ "$MEDIA_COUNT" -gt 0 ]; then
     log "Media: $MEDIA_FILE (${MEDIA_COUNT} file(s), ${MEDIA_BYTES} bytes compressed)"
 fi
@@ -598,6 +650,7 @@ if [ -n "${R2_REMOTE:-}" ] && [ -n "${R2_BUCKET:-}" ] && command -v rclone > /de
     log "Uploading to R2: ${R2_REMOTE}:${R2_BUCKET}/..."
     if rclone copy "$BACKUP_FILE" "${R2_REMOTE}:${R2_BUCKET}/db-backups/" >> "$LOG" 2>&1 &&
        rclone copy "$AUTH_FILE" "${R2_REMOTE}:${R2_BUCKET}/db-backups/" >> "$LOG" 2>&1 &&
+       rclone copy "$HE_THONG_FILE" "${R2_REMOTE}:${R2_BUCKET}/db-backups/" >> "$LOG" 2>&1 &&
        { [ "$MEDIA_COUNT" -eq 0 ] ||
          rclone copy "$MEDIA_FILE" "${R2_REMOTE}:${R2_BUCKET}/db-backups/" >> "$LOG" 2>&1; } &&
        { [ "$TEP_VPS_COUNT" -eq 0 ] ||

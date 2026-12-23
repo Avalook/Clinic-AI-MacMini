@@ -92,6 +92,11 @@ noi "Đẩy lên $DICH"
 day_len "$MOI_NHAT"
 day_len "$AUTH"
 
+# Sổ migration + app_private. Thiếu thì vẫn đẩy phần còn lại, nhưng phải nói ra.
+HE_THONG="${MOI_NHAT%.sql.gz}_he_thong.sql.gz"
+if [ -f "$HE_THONG" ]; then day_len "$HE_THONG"
+else noi "  CẢNH BÁO: THIẾU $(basename "$HE_THONG") — bản này nạp lại sẽ không có sổ migration và app_private."; fi
+
 MANIFEST="${MOI_NHAT}.manifest"
 [ -f "$MANIFEST" ] && day_len "$MANIFEST"
 

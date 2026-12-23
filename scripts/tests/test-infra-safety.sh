@@ -138,6 +138,24 @@ PG_DUMP
       'echo "-- PostgreSQL database dump complete"' > "$FAKE_BIN/pg_dump"
   fi
   chmod +x "$FAKE_BIN/pg_dump"
+  [ "$mode" != "fail" ] || return 0
+  # Lần gọi cho tệp `_he_thong` (sổ migration + app_private): một chỗ cho mọi chế
+  # độ giả ở trên. FAKE_HE_THONG=hong|cut|thieu để thử từng kiểu hỏng.
+  mv "$FAKE_BIN/pg_dump" "$FAKE_BIN/pg_dump.goc"
+  cat > "$FAKE_BIN/pg_dump" <<'PG_DUMP'
+#!/bin/bash
+case " $* " in *" --schema=app_private "*) : ;; *) exec "$0.goc" "$@" ;; esac
+echo "-- PostgreSQL database dump"
+echo "CREATE SCHEMA supabase_migrations;"
+echo "COPY supabase_migrations.schema_migrations (version, name, statements) FROM stdin;"
+printf '20260101000000\tmot\t\\N\n20260102000000\thai\t\\N\n'
+[ "${FAKE_HE_THONG:-}" != "hong" ] || exit 42
+[ "${FAKE_HE_THONG:-}" != "cut" ] || exit 0
+echo '\.'
+[ "${FAKE_HE_THONG:-}" = "thieu" ] || echo "CREATE TABLE app_private.pharmacy_inventory_request (id uuid);"
+echo "-- PostgreSQL database dump complete"
+PG_DUMP
+  chmod +x "$FAKE_BIN/pg_dump"
 }
 
 test_backup_rejects_structurally_incomplete_dump() {
@@ -166,6 +184,8 @@ if [[ "$args" == *"current_database()"* ]]; then
   echo "clinic_test"
 elif [[ "$args" == *"FROM pg_tables"* ]]; then
   echo "0"
+elif [[ "$args" == *"FROM pg_namespace"* ]]; then
+  echo "${FAKE_CO_SAN_HE_THONG:-0}"
 elif [[ "$args" == *"to_regclass('public.patient')"* ]]; then
   printf 'patient|appointment\n'
 else
@@ -201,7 +221,7 @@ test_backup_bo_qua_media_tren_kho_ngoai_may() {
   HOME="$TEST_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" PG_DUMP_BIN="$FAKE_BIN/pg_dump" BACKUP_MIN_ARCHIVE_BYTES=1 BACKUP_ENV_FILE="$media_env" CLINIC_BACKUP_LOCK="$TMP_ROOT/backup-media-viettel.lock" "$ROOT/scripts/backup-db.sh" || fail "backup failed with off-machine media"
 
   local archive
-  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' -type f | head -1)"
+  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
   [ -n "$archive" ] || fail "backup did not create an archive"
   if [ -f "${archive%.sql.gz}_media.tar.gz" ]; then
     fail "backup tarred off-machine media onto the OS disk"
@@ -233,7 +253,7 @@ PSQL
   rm -rf "$TEST_HOME/backups/clinicai"
   HOME="$TEST_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" CLINIC_BACKUP_PATH="$FAKE_BIN:/usr/bin:/bin" PG_DUMP_BIN="$FAKE_BIN/pg_dump" BACKUP_MIN_ARCHIVE_BYTES=1 BACKUP_ENV_FILE="$vps_env" CLINIC_BACKUP_LOCK="$TMP_ROOT/backup-vps.lock" "$ROOT/scripts/backup-db.sh" || fail "backup failed with pending VPS files"
   local archive tep
-  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' -type f | head -1)"
+  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
   tep="${archive%.sql.gz}_tep-chua-day.tar"
   [ -f "$tep" ] || fail "backup did not archive files still waiting for CFS"
   tar -tf "$tep" | grep -q 'a\.jpg' || fail "pending archive misses a.jpg"
@@ -247,7 +267,7 @@ PSQL
   # Trần: 12 byte → chỉ a.jpg (cũ trước), b.pdf bị bỏ sót + WARNING.
   rm -rf "$TEST_HOME/backups/clinicai"
   HOME="$TEST_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" CLINIC_BACKUP_PATH="$FAKE_BIN:/usr/bin:/bin" PG_DUMP_BIN="$FAKE_BIN/pg_dump" BACKUP_MIN_ARCHIVE_BYTES=1 BACKUP_TEP_CHUA_DAY_MAX_BYTES=12 BACKUP_ENV_FILE="$vps_env" CLINIC_BACKUP_LOCK="$TMP_ROOT/backup-vps.lock" CLINIC_BACKUP_LOG="$TMP_ROOT/backup-vps.log" "$ROOT/scripts/backup-db.sh" || fail "backup failed when pending files exceed the cap"
-  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' -type f | head -1)"
+  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
   grep -qx 'tep_chua_day_count=1' "${archive}.manifest" || fail "cap did not limit the pending archive"
   grep -qx 'tep_chua_day_skipped=1' "${archive}.manifest" || fail "manifest does not record files skipped by the cap"
   grep -q 'vượt trần' "$TMP_ROOT/backup-vps.log" || fail "exceeding the cap is not logged as a warning"
@@ -274,7 +294,7 @@ test_backup_includes_media_files() {
   HOME="$TEST_HOME" PATH="$FAKE_BIN:/usr/bin:/bin"     PG_DUMP_BIN="$FAKE_BIN/pg_dump" BACKUP_MIN_ARCHIVE_BYTES=1     BACKUP_ENV_FILE="$media_env"     CLINIC_BACKUP_LOCK="$TMP_ROOT/backup-media.lock"     "$ROOT/scripts/backup-db.sh" || fail "backup failed with media present"
 
   local archive media
-  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' -type f | head -1)"
+  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
   [ -n "$archive" ] || fail "backup did not create an archive"
   media="${archive%.sql.gz}_media.tar.gz"
   [ -f "$media" ] || fail "backup did not create the media artifact"
@@ -308,7 +328,7 @@ test_backup_includes_media_files() {
 test_backup_creates_verified_archive() {
   make_pg_dump ok
   backup_test_env
-  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' -type f | head -1)"
+  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
   [ -n "$archive" ] || fail "backup did not create an archive"
   gzip -t "$archive" || fail "backup archive failed gzip validation"
   gzip -cd "$archive" | grep -q 'PostgreSQL database dump complete' || \
@@ -349,7 +369,7 @@ test_backup_don_theo_phut() {
     CLINIC_BACKUP_LOCK="$TMP_ROOT/backup-15p.lock")
   mkdir -p "$dir"
   for ten in "$cu" "$vua"; do
-    for f in "$ten.sql.gz" "$ten.sql.gz.manifest" "${ten}_auth.sql.gz" "${ten}_tep-chua-day.tar"; do
+    for f in "$ten.sql.gz" "$ten.sql.gz.manifest" "${ten}_auth.sql.gz" "${ten}_he_thong.sql.gz" "${ten}_tep-chua-day.tar"; do
       printf 'x' > "$dir/$f"
     done
   done
@@ -361,10 +381,10 @@ test_backup_don_theo_phut() {
   [ -f "$dir/$cu.sql.gz" ] || fail "junk BACKUP_KEEP_MINUTES must fall back to KEEP_DAYS, not delete"
 
   "${chay[@]}" BACKUP_KEEP_MINUTES=1440 "$ROOT/scripts/backup-db.sh" || fail "backup failed with KEEP_MINUTES"
-  for f in "$cu.sql.gz" "$cu.sql.gz.manifest" "${cu}_auth.sql.gz" "${cu}_tep-chua-day.tar"; do
+  for f in "$cu.sql.gz" "$cu.sql.gz.manifest" "${cu}_auth.sql.gz" "${cu}_he_thong.sql.gz" "${cu}_tep-chua-day.tar"; do
     [ ! -e "$dir/$f" ] || fail "KEEP_MINUTES=1440 left a 25-hour-old file: $f"
   done
-  for f in "$vua.sql.gz" "$vua.sql.gz.manifest" "${vua}_auth.sql.gz" "${vua}_tep-chua-day.tar"; do
+  for f in "$vua.sql.gz" "$vua.sql.gz.manifest" "${vua}_auth.sql.gz" "${vua}_he_thong.sql.gz" "${vua}_tep-chua-day.tar"; do
     [ -e "$dir/$f" ] || fail "KEEP_MINUTES=1440 deleted a 23-hour-old file: $f"
   done
   [ "$(find "$dir" -name 'clinicai_test_*.sql.gz' ! -name '*_auth*' ! -name 'clinicai_test_db_2000*' | wc -l | tr -d ' ')" -ge 1 ] || \
@@ -407,7 +427,7 @@ test_backup_rejects_small_archive_before_publish() {
 
 test_backup_verifier_rejects_stale_and_small_artifacts() {
   local archive
-  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' -type f | head -1)"
+  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
   [ -n "$archive" ] || fail "no verified archive exists for artifact health tests"
 
   BACKUP_MIN_ARCHIVE_BYTES=1 BACKUP_MAX_AGE_HOURS=30 \
@@ -469,7 +489,7 @@ test_backup_lock_rejects_a_concurrent_publisher() {
     "$TEST_HOME/Library/Logs/clinicai-backup.log" || \
     fail "concurrent backup rejection was not logged"
 
-  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' \
+  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' \
     -type f | LC_ALL=C sort | tail -1)"
   [ -n "$archive" ] || fail "lock-owning backup did not publish an artifact"
   BACKUP_MIN_ARCHIVE_BYTES=1 BACKUP_MAX_AGE_HOURS=1 \
@@ -478,7 +498,7 @@ test_backup_lock_rejects_a_concurrent_publisher() {
 
 test_restore_is_atomic_and_explicit() {
   make_psql
-  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' -type f | head -1)"
+  archive="$(find "$TEST_HOME/backups/clinicai" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
   stdin_capture="$TMP_ROOT/psql-input.sql"
 
   if printf 'RESTORE TEST\n' | HOME="$TEST_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" \
@@ -523,6 +543,84 @@ test_restore_is_atomic_and_explicit() {
     "$ROOT/scripts/restore-db.sh" "$archive" "$prod_env" >/dev/null 2>&1; then
     fail "restore allowed a production env path without ALLOW_PROD_RESTORE=1"
   fi
+}
+
+test_backup_kem_so_migration_va_app_private() {
+  # 24/12/2026: bản sao lưu chỉ có public + auth. Nạp vào database trống xong,
+  # apply-pending-migrations.sh tưởng chưa áp migration nào và vỡ ở baseline;
+  # nhập kho thuốc hỏng vì không có app_private.
+  local dir="$TMP_ROOT/backup-he-thong" ops="$TMP_ROOT/ops-he-thong" kieu tep kem out stdin
+  local he_env="$TMP_ROOT/he-thong.env"
+  { cat "$TEST_ENV"; echo "OPS_STATUS_DIR=$ops"; } > "$he_env"
+  local chay=(env HOME="$TEST_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" PG_DUMP_BIN="$FAKE_BIN/pg_dump"
+    BACKUP_MIN_ARCHIVE_BYTES=1 BACKUP_ENV_FILE="$he_env" CLINIC_BACKUP_DIR="$dir"
+    CLINIC_BACKUP_LOCK="$TMP_ROOT/backup-he-thong.lock")
+  make_pg_dump ok
+  make_psql
+
+  # Hỏng ở tệp này (pg_dump lỗi / dump cụt mà vẫn thoát 0 / thiếu app_private) →
+  # KHÔNG công bố gì, không để lại tệp dở, /ops thấy lần này hỏng.
+  for kieu in hong cut thieu; do
+    if "${chay[@]}" FAKE_HE_THONG="$kieu" "$ROOT/scripts/backup-db.sh"; then
+      fail "backup accepted a broken _he_thong dump ($kieu)"
+    fi
+    if find "$dir" -name 'clinicai_*' | grep -q .; then
+      fail "backup published or left files after a broken _he_thong dump ($kieu)"
+    fi
+    grep -q '"succeeded": false' "$ops/test/backup-status.json" || \
+      fail "broken _he_thong dump ($kieu) was not reported to Ops"
+    rm -f "$ops/test/backup-status.json"
+  done
+
+  "${chay[@]}" "$ROOT/scripts/backup-db.sh" || fail "backup failed with a good _he_thong dump"
+  tep="$(find "$dir" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
+  kem="${tep%.sql.gz}_he_thong.sql.gz"
+  [ -f "$kem" ] || fail "backup did not create the _he_thong companion"
+  [ "$(file_mode "$kem")" = "600" ] || fail "_he_thong companion is readable by others"
+  grep -qx "he_thong_artifact=$(basename "$kem")" "$tep.manifest" || fail "manifest does not name the _he_thong companion"
+  grep -qx 'he_thong_so_migration=2' "$tep.manifest" || fail "manifest does not count ledger rows"
+  # keo-ve.sh trên Mac chọn *.sql.gz MỚI NHẤT và không biết tên _he_thong.
+  if [ "$kem" -nt "$tep" ]; then fail "_he_thong companion is newer than the main archive — keo-ve.sh would check the wrong file"; fi
+
+  local kiem=(env BACKUP_MIN_ARCHIVE_BYTES=1 "$ROOT/scripts/verify-backup.sh" "$tep")
+  "${kiem[@]}" >/dev/null || fail "verifier rejected a good backup with the _he_thong companion"
+
+  # Nạp: tệp kèm đi SAU bản public, trong cùng luồng psql (một giao dịch).
+  stdin="$TMP_ROOT/he-thong-stdin.sql"; out="$TMP_ROOT/he-thong-out.txt"
+  local nap=(env HOME="$TEST_HOME" PATH="$FAKE_BIN:/usr/bin:/bin" ALLOW_CUSTOM_RESTORE=1
+    FAKE_PSQL_STDIN="$stdin")
+  printf 'RESTORE TEST\n' | "${nap[@]}" "$ROOT/scripts/restore-db.sh" "$tep" "$TEST_ENV" >"$out" 2>&1 || \
+    fail "restore failed with the _he_thong companion"
+  awk '/^CREATE TABLE public\.appointment/ { p = NR } /^COPY supabase_migrations/ { s = NR }
+       /schema_migrations\) <> 2 / { d = NR } END { exit !(p && s > p && d > s) }' "$stdin" || \
+    fail "restore did not load _he_thong after public, or does not check the ledger count"
+
+  # Đích đã có sẵn schema → dừng trước khi nạp.
+  if printf 'RESTORE TEST\n' | "${nap[@]}" FAKE_CO_SAN_HE_THONG=1 "$ROOT/scripts/restore-db.sh" "$tep" "$TEST_ENV" >"$out" 2>&1; then
+    fail "restore accepted a target that already has a migration ledger"
+  fi
+
+  # Tệp kèm hỏng/mất mà manifest có nhắc → kiểm và nạp đều phải kêu.
+  cp "$kem" "$TMP_ROOT/kem-tot"; printf 'RAC' >> "$kem"
+  if "${kiem[@]}" >/dev/null 2>&1; then fail "verifier accepted a corrupted _he_thong companion"; fi
+  rm -f "$kem"
+  if "${kiem[@]}" >/dev/null 2>&1; then fail "verifier accepted a missing _he_thong companion"; fi
+  if printf 'RESTORE TEST\n' | "${nap[@]}" "$ROOT/scripts/restore-db.sh" "$tep" "$TEST_ENV" >"$out" 2>&1; then
+    fail "restore silently went on without the _he_thong companion"
+  fi
+  grep -q 'thiếu tệp sổ migration' "$out" || fail "restore did not say which companion is missing"
+  printf 'RESTORE TEST\n' | "${nap[@]}" RESTORE_BO_QUA_HE_THONG=1 "$ROOT/scripts/restore-db.sh" "$tep" "$TEST_ENV" >"$out" 2>&1 || \
+    fail "restore has no way forward when the companion is truly lost"
+  grep -q 'KHÔNG CÓ SỔ MIGRATION' "$out" || fail "restore without the ledger did not warn"
+
+  # Bản sao lưu CŨ (manifest không nhắc tới) vẫn kiểm được, nạp được, và có cảnh báo.
+  grep -v '^he_thong_' "$tep.manifest" > "$TMP_ROOT/m-cu"; mv "$TMP_ROOT/m-cu" "$tep.manifest"
+  "${kiem[@]}" >/dev/null 2>"$out" || fail "verifier rejected a pre-_he_thong backup"
+  grep -q 'KHÔNG có sổ migration' "$out" || fail "verifier did not flag a pre-_he_thong backup"
+  printf 'RESTORE TEST\n' | "${nap[@]}" "$ROOT/scripts/restore-db.sh" "$tep" "$TEST_ENV" >"$out" 2>&1 || \
+    fail "restore rejected a pre-_he_thong backup"
+  grep -q 'KHÔNG CÓ SỔ MIGRATION' "$out" || fail "restore of a pre-_he_thong backup did not warn"
+  rm -rf "$dir"
 }
 
 test_uptime_kuma_setup_is_fail_closed() {
@@ -1175,6 +1273,7 @@ test_backup_command_preflight_is_explicit
 test_backup_rejects_small_archive_before_publish
 test_backup_lock_rejects_a_concurrent_publisher
 test_restore_is_atomic_and_explicit
+test_backup_kem_so_migration_va_app_private
 test_uptime_kuma_setup_is_fail_closed
 test_backup_verifier_rejects_stale_and_small_artifacts
 test_compose_requires_explicit_runtime_env

@@ -134,4 +134,24 @@ if [ "$MEDIA_NAME" != "none" ]; then
     MEDIA_VERIFIED="${MEDIA_IN_TAR} media file(s)"
 fi
 
-echo "Backup verified: $(basename "$BACKUP_FILE") (${ARCHIVE_BYTES} bytes, ${AGE_SECONDS}s old, ${MEDIA_VERIFIED})"
+# ---- sổ migration + app_private (tệp _he_thong) -----------------------------
+# Bản trước khi có tệp này: manifest không nhắc tới → vẫn đạt, nhưng nói rõ.
+HE_THONG_NAME=$(grep -E '^he_thong_artifact=' "$MANIFEST_FILE" | head -n 1 | cut -d= -f2- || true)
+if [ -z "$HE_THONG_NAME" ]; then
+    echo "WARNING: bản sao lưu kiểu cũ — KHÔNG có sổ migration và app_private" >&2
+    HE_THONG_VERIFIED="KHÔNG có sổ migration"
+else
+    HE_THONG_PATH="$(dirname "$BACKUP_FILE")/${HE_THONG_NAME}"
+    [ -f "$HE_THONG_PATH" ] || fail "manifest names a migration-ledger artifact that is not there: $HE_THONG_NAME"
+    HE_THONG_EXPECTED=$(grep -E '^he_thong_sha256=' "$MANIFEST_FILE" | head -n 1 | cut -d= -f2- || true)
+    if [ "$SHA_COMMAND" = "shasum" ]; then
+        HE_THONG_ACTUAL=$(shasum -a 256 "$HE_THONG_PATH" | awk '{print $1}')
+    else
+        HE_THONG_ACTUAL=$(sha256sum "$HE_THONG_PATH" | awk '{print $1}')
+    fi
+    [ -n "$HE_THONG_EXPECTED" ] && [ "$HE_THONG_EXPECTED" = "$HE_THONG_ACTUAL" ] || \
+        fail "migration-ledger artifact checksum does not match its manifest"
+    HE_THONG_VERIFIED="$(grep -E '^he_thong_so_migration=' "$MANIFEST_FILE" | head -n 1 | cut -d= -f2-) migration trong sổ"
+fi
+
+echo "Backup verified: $(basename "$BACKUP_FILE") (${ARCHIVE_BYTES} bytes, ${AGE_SECONDS}s old, ${MEDIA_VERIFIED}, ${HE_THONG_VERIFIED})"

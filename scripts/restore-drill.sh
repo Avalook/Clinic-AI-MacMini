@@ -207,6 +207,35 @@ else
     exit 1
 fi
 
+# ---- sổ migration + app_private (tệp _he_thong), nạp SAU public --------------
+# Không có nó thì "phòng khám về đủ dữ liệu" nhưng không áp tiếp migration được
+# và nhập kho thuốc hỏng. Bản sao lưu cũ không có tệp này: NOTE, không phải lỗi.
+HE_THONG_FILE="${BACKUP_FILE%.sql.gz}_he_thong.sql.gz"
+if [ -f "$HE_THONG_FILE" ]; then
+    if gzip -cd "$HE_THONG_FILE" | docker exec -i "$CONTAINER" \
+            psql -q -v ON_ERROR_STOP=1 --single-transaction -U postgres -d postgres \
+            >/tmp/drill_restore.log 2>&1; then
+        check "migration ledger + app_private restore without error" ok
+    else
+        check "migration ledger + app_private restore without error" \
+              "$(tail -3 /tmp/drill_restore.log | tr '\n' ' ')"
+    fi
+    mong=$(grep -E '^he_thong_so_migration=' "${BACKUP_FILE}.manifest" 2>/dev/null | head -1 | cut -d= -f2- || true)
+    got=$(q "SELECT count(*) FROM supabase_migrations.schema_migrations" || echo 0)
+    if [ "${got:-0}" -gt 0 ] && { [ -z "$mong" ] || [ "$got" = "$mong" ]; }; then
+        check "migration ledger is complete ($got rows)" ok
+    else
+        check "migration ledger is complete" "restored ${got:-0}, manifest says ${mong:-?}"
+    fi
+    got=$(q "SELECT to_regclass('app_private.pharmacy_inventory_request') IS NOT NULL" || true)
+    [ "$got" = "t" ] && check "table app_private.pharmacy_inventory_request exists" ok || \
+        check "table app_private.pharmacy_inventory_request exists" "missing"
+elif grep -q '^he_thong_artifact=' "${BACKUP_FILE}.manifest" 2>/dev/null; then
+    check "migration ledger artifact exists" "missing $(basename "$HE_THONG_FILE")"
+else
+    printf '  NOTE  %s\n' "bản sao lưu kiểu cũ — KHÔNG có sổ migration và app_private"
+fi
+
 # ---- what came back ---------------------------------------------------------
 # Tables the clinic cannot operate without. A restore that loses any of these is
 # not a restore, however clean the log looked.
@@ -287,7 +316,7 @@ fi
 fi
 
 echo
-echo "  NOTE: restore order is auth-then-public. Sessions, MFA state and Supabase"
+echo "  NOTE: restore order is auth, public, then _he_thong. Sessions, MFA state and Supabase"
 echo "        platform configuration are still outside this backup — GoTrue"
 echo "        rebuilds the first, the platform's own PITR covers the last."
 echo

@@ -73,7 +73,7 @@ noi "Đã nối. PostgreSQL $PHIEN_BAN"
 CREATE TABLE IF NOT EXISTS clinicai_sao_luu (
     id          bigserial PRIMARY KEY,
     ten_tep     text        NOT NULL,
-    loai        text        NOT NULL CHECK (loai IN ('public', 'auth', 'media')),
+    loai        text        NOT NULL CHECK (loai IN ('public', 'auth', 'media', 'he_thong')),
     tao_luc     timestamptz NOT NULL DEFAULT now(),
     so_byte     bigint      NOT NULL,
     sha256      text        NOT NULL,
@@ -93,12 +93,12 @@ BEGIN
         SELECT 1 FROM pg_constraint
          WHERE conrelid = 'clinicai_sao_luu'::regclass
            AND contype = 'c'
-           AND pg_get_constraintdef(oid) NOT LIKE '%media%'
+           AND pg_get_constraintdef(oid) NOT LIKE '%he_thong%'
            AND pg_get_constraintdef(oid) LIKE '%loai%'
     ) THEN
         ALTER TABLE clinicai_sao_luu DROP CONSTRAINT clinicai_sao_luu_loai_check;
         ALTER TABLE clinicai_sao_luu ADD CONSTRAINT clinicai_sao_luu_loai_check
-            CHECK (loai IN ('public', 'auth', 'media'));
+            CHECK (loai IN ('public', 'auth', 'media', 'he_thong'));
     END IF;
 END $$;
 
@@ -163,6 +163,10 @@ AUTH="${MOI_NHAT%.sql.gz}_auth.sql.gz"
 noi "Đẩy cặp mới nhất:"
 day_len "$MOI_NHAT" public
 day_len "$AUTH" auth
+# Sổ migration + app_private. Thiếu thì vẫn đẩy phần còn lại, nhưng phải nói ra.
+HE_THONG="${MOI_NHAT%.sql.gz}_he_thong.sql.gz"
+if [ -f "$HE_THONG" ]; then day_len "$HE_THONG" he_thong
+else noi "  CẢNH BÁO: THIẾU $(basename "$HE_THONG") — bản này nạp lại sẽ không có sổ migration và app_private."; fi
 
 # ── Tệp media ──────────────────────────────────────────────────────────────
 #

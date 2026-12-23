@@ -58,6 +58,7 @@ def test_ra_tep_chinh_khi_tep_notion_ghi_sau_cung(tmp_path: Path) -> None:
             f"{cu}_lich_su_notion.sql.gz",
             f"{moi}.sql.gz",
             f"{moi}_auth.sql.gz",
+            f"{moi}_he_thong.sql.gz",
             f"{moi}_lich_su_notion.sql.gz",
         ]
     ):

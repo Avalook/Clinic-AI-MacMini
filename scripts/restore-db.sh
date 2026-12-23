@@ -170,6 +170,37 @@ gzip -cd "$BACKUP_FILE" | awk '
     END { exit !(seen_header && seen_complete) }
 ' || { echo "ERROR: dump completeness markers are missing" >&2; exit 1; }
 
+# Tệp đi kèm `_he_thong` (sổ migration + app_private), nạp SAU bản public trong
+# CÙNG giao dịch. Manifest không nhắc tới = bản kiểu cũ: vẫn nạp, nhưng nói rõ
+# thiếu gì. Manifest có nhắc mà tệp không thấy/sai mã: dừng, trừ khi người chạy
+# nói rõ là chấp nhận thiếu.
+HE_THONG_NAME=$(grep -E '^he_thong_artifact=' "$MANIFEST_FILE" | head -1 | cut -d= -f2- || true)
+HE_THONG_PATH=""
+SO_MIGRATION_MONG=""
+if [ -n "$HE_THONG_NAME" ] && [ "${RESTORE_BO_QUA_HE_THONG:-0}" != "1" ]; then
+    HE_THONG_PATH="$(dirname "$BACKUP_FILE")/${HE_THONG_NAME}"
+    HE_THONG_SHA=$(grep -E '^he_thong_sha256=' "$MANIFEST_FILE" | head -1 | cut -d= -f2- || true)
+    SO_MIGRATION_MONG=$(grep -E '^he_thong_so_migration=' "$MANIFEST_FILE" | head -1 | cut -d= -f2- || true)
+    [ -f "$HE_THONG_PATH" ] || {
+        echo "ERROR: thiếu tệp sổ migration + app_private: $HE_THONG_PATH" >&2
+        echo "       Tìm lại tệp đó. Thật sự không còn thì chạy lại với RESTORE_BO_QUA_HE_THONG=1." >&2
+        exit 1
+    }
+    [ -n "$HE_THONG_SHA" ] && [ "$(sha256_file "$HE_THONG_PATH")" = "$HE_THONG_SHA" ] || {
+        echo "ERROR: tệp $HE_THONG_NAME sai mã sha256 so với manifest" >&2
+        exit 1
+    }
+    case "$SO_MIGRATION_MONG" in
+        ''|*[!0-9]*) echo "ERROR: manifest thiếu số dòng sổ migration" >&2; exit 1 ;;
+    esac
+fi
+canh_bao_thieu_he_thong() {
+    echo "⚠️  KHÔNG CÓ SỔ MIGRATION VÀ app_private trong lần nạp này." >&2
+    echo "    ĐỪNG chạy apply-pending-migrations.sh --apply: nó sẽ tưởng chưa áp migration nào." >&2
+    echo "    Nhập/điều chỉnh/huỷ kho thuốc sẽ hỏng tới khi dựng lại app_private" >&2
+    echo "    (supabase/migrations/20261019110000_pharmacy_inventory_p1_guards.sql)." >&2
+}
+
 # Verify connectivity and require an empty target. This dump intentionally lacks
 # destructive DROP statements, so an overwrite mode would be unsafe/misleading.
 # The restore itself rolls back completely on the first SQL error.
@@ -184,6 +215,15 @@ if [ "$EXISTING_TABLES" -gt 0 ]; then
     echo "Restore this plain SQL backup only into a fresh database." >&2
     exit 1
 fi
+if [ -n "$HE_THONG_PATH" ]; then
+    # `apply-pending-migrations.sh` tạo sổ rỗng ngay cả khi chạy thử khô.
+    CO_SAN=$(psql -X -v ON_ERROR_STOP=1 -Atqc \
+        "SELECT count(*) FROM pg_namespace WHERE nspname IN ('app_private', 'supabase_migrations');")
+    [ "$CO_SAN" = "0" ] || {
+        echo "ERROR: đích đã có schema app_private hoặc supabase_migrations — chỉ nạp vào database trống." >&2
+        exit 1
+    }
+fi
 
 # Show backup info.
 SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
@@ -194,9 +234,14 @@ echo "║  Backup file: $(basename "$BACKUP_FILE")"
 echo "║  File size:   $SIZE"
 echo "║  Target env:  $TARGET_LABEL ($ENV_FILE)"
 echo "║  Target DB:   $TARGET_DB"
-echo "║  Scope:       public schema only (source: $SOURCE_APP_ENV)"
+if [ -n "$HE_THONG_PATH" ]; then
+    echo "║  Scope:       public + sổ migration ($SO_MIGRATION_MONG) + app_private (source: $SOURCE_APP_ENV)"
+else
+    echo "║  Scope:       public schema only (source: $SOURCE_APP_ENV)"
+fi
 echo "╚══════════════════════════════════════════════════════════════╝"
 echo ""
+[ -n "$HE_THONG_PATH" ] || canh_bao_thieu_he_thong
 read -r -p "Type 'RESTORE $TARGET_LABEL' to confirm: " CONFIRM
 
 if [ "$CONFIRM" != "RESTORE $TARGET_LABEL" ]; then
@@ -219,7 +264,11 @@ if { gzip -cd "$BACKUP_FILE" | awk '
         next
     }
     { print }
-'; printf '%s\n' \
+'; if [ -n "$HE_THONG_PATH" ]; then
+    gzip -cd "$HE_THONG_PATH"
+    printf '%s\n' \
+        "DO \$so\$ BEGIN IF (SELECT count(*) FROM supabase_migrations.schema_migrations) <> $SO_MIGRATION_MONG THEN RAISE EXCEPTION 'migration ledger count mismatch'; END IF; END \$so\$;"
+fi; printf '%s\n' \
     "DO \$verify\$ BEGIN IF to_regclass('public.patient') IS NULL OR to_regclass('public.appointment') IS NULL THEN RAISE EXCEPTION 'core-table validation failed'; END IF; END \$verify\$;"; } | \
     psql -X -v ON_ERROR_STOP=1 --single-transaction --quiet; then
     CORE_TABLES=$(psql -X -v ON_ERROR_STOP=1 -Atqc \
@@ -229,6 +278,11 @@ if { gzip -cd "$BACKUP_FILE" | awk '
         exit 1
     fi
     echo "✅ Restore complete and validated."
+    if [ -n "$HE_THONG_PATH" ]; then
+        echo "✅ Sổ migration: $SO_MIGRATION_MONG dòng; app_private đã nạp."
+    else
+        canh_bao_thieu_he_thong
+    fi
 else
     echo "❌ Restore failed; ON_ERROR_STOP + single transaction rolled back all changes." >&2
     exit 1

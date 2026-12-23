@@ -7830,7 +7830,7 @@ cả ổ. Đặt trước bước xác minh thì lần rollback ngay sau đó ph
 
 | Script | Vai trò |
 |---|---|
-| `backup-db.sh` | `pg_dump` schema `public` → gzip → `~/backups/clinicai/`, giữ 7 bản, tuỳ chọn đẩy lên R2 qua rclone. **Kèm một tệp thứ hai** chứa `auth.users` + `auth.identities` |
+| `backup-db.sh` | `pg_dump` schema `public` → gzip → `~/backups/clinicai/`, giữ 7 bản, tuỳ chọn đẩy lên R2 qua rclone. **Kèm một tệp thứ hai** chứa `auth.users` + `auth.identities`, và tệp `_he_thong` chứa sổ migration (`supabase_migrations`) + `app_private` — dump trước, nạp sau `public` |
 | `verify-backup.sh` | Kiểm file còn mới và nguyên vẹn |
 | `restore-drill.sh` | **Khôi phục thật** vào một database dùng-một-lần rồi khẳng định hình dạng dữ liệu |
 
