@@ -13,7 +13,8 @@ def disposable_database_name(dsn: str) -> str:
     target = urlsplit(dsn)
     database = unquote(target.path.lstrip("/"))
     allowed_name = re.fullmatch(r"tam_[0-9]+_[a-zA-Z0-9_]+|ci_gw[0-9]+", database)
-    known_ci = database == "postgres" and target.port in {55433, 55530}
+    # 55530 / 55540 = DB test của ci-may làn 1 / làn 2 (scripts/ci-may.sh).
+    known_ci = database == "postgres" and target.port in {55433, 55530, 55540}
     if (
         target.scheme != "postgresql"
         or target.hostname not in {"localhost", "127.0.0.1"}

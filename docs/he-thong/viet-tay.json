@@ -15,7 +15,7 @@
     },
     {
      "ten": "CI chạy trên máy",
-     "chu": "Chạy lần lượt 5 nhóm kiểm (lint, kiểu, test, migration, giao diện), có khoá xếp hàng; xanh mới được merge.",
+     "chu": "Chạy song song 5 nhóm kiểm (lint, kiểu, test, migration, giao diện); cả máy có 2 làn, hết làn thì xếp hàng chờ; xanh mới được merge.",
      "nguon": "scripts/ci-may.sh --bao-github"
     },
     {
