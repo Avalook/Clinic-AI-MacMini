@@ -2,8 +2,9 @@
 
 Phần tiền mặt khách đưa lúc lập phiếu do người lập cầm. Tiền mặt nhận thêm sau đó
 (khách không chuyển khoản mà trả nốt tiền mặt, phiếu đổi hình thức) do người xác minh
-cầm. Khi tiền mặt giảm (đổi sang chuyển khoản, huỷ phiếu) thì trừ phần người xác minh
-trước, rồi mới tới phần người lập — số của mỗi người không bao giờ xuống dưới 0.
+cầm. Đổi sang chuyển khoản thì trừ phần người xác minh trước, rồi mới tới phần người
+lập. Huỷ phiếu thì không ai còn cầm (``sau`` = 0): người lập trả hết phần của mình,
+người xác minh trả phần còn lại. Số của mỗi người không bao giờ xuống dưới 0.
 """
 
 from __future__ import annotations

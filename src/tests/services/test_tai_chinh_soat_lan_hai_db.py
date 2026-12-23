@@ -37,6 +37,7 @@ from tests.services.test_tai_chinh_kb_dich_vu_db import _ca, _luot, _xac_minh
 from tests.services.test_tai_chinh_sua_loi_2312_db import TRON, K, _doi_gia, _dt, _so
 from tests.services.test_thu_mot_phan_db import _con_no, _tra
 from tests.services.test_thu_tien_xep_phong_mang_sang_db import Ca
+from tests.services.test_tra_bang_vi_db import _luot_moi, _tra_vi, _vi_1080
 from tests.services.test_xu_ly_no_db import _quan_ly
 from tests.tai_chinh_kb import _gio
 
@@ -306,7 +307,11 @@ async def test_chuyen_khoan_ve_hom_sau_dong_khop_o_tong(pool: asyncpg.Pool) -> N
         }
         kq = await QuayThuService(pool).lich_su(**loc)
         gd = await CashierBoardService(pool).giao_dich(**loc)
-        assert cid in {x["id"] for x in gd["giao_dich"]}
+        assert [
+            (x["so_tien"], x["phan_ngoai_khung"])
+            for x in gd["giao_dich"]
+            if x["id"] == cid
+        ] == [(1000 * K, ngoai)]
         if ai:  # người thu này chỉ có đúng một phiếu
             assert gd["thuc_thu"] == trong
         (g,) = [k for k in kq["khach"] if k["visit_id"] == v]
@@ -316,7 +321,57 @@ async def test_chuyen_khoan_ve_hom_sau_dong_khop_o_tong(pool: asyncpg.Pool) -> N
             trong,
             ngoai,
         )
-        assert datetime.fromisoformat(d["luc"]).astimezone(CLINIC_TZ).date() == ngay
+        for luc in (d["luc"], g["dau"], g["cuoi"]):
+            assert datetime.fromisoformat(luc).astimezone(CLINIC_TZ).date() == ngay
+
+
+async def test_phieu_tra_bang_vi_giu_so_tren_dong(pool: asyncpg.Pool) -> None:
+    """Trả bằng ví không phải tiền thật: ô tổng 0, nhưng dòng vẫn ghi đủ số của phiếu
+    và không nói tiền nằm ở ca khác."""
+    ca, ma, _v1, so = await _vi_1080(pool, sb=600)
+    v, _o = await _luot_moi(pool, ca, so.pid, ma["sb"])
+    cid = await _tra_vi(pool, ca, v)
+    kq = await QuayThuService(pool).lich_su(identity=_ql(ca), tu=None, den=None)
+    (g,) = [k for k in kq["khach"] if k["visit_id"] == v]
+    (d,) = g["su_kien"]
+    assert (g["tong_goc"], d["so_tien"]) == (0, 600 * K)
+    assert "phan_ngoai_khung" not in d
+    gd = await CashierBoardService(pool).giao_dich(identity=_ql(ca), tu=None, den=None)
+    (x,) = [x for x in gd["giao_dich"] if x["id"] == cid]
+    assert (x["so_tien"], x["phan_ngoai_khung"]) == (600 * K, None)
+
+
+async def test_nguoi_khac_xac_minh_hom_sau_dong_0_dong_dung_ngay(
+    pool: asyncpg.Pool,
+) -> None:
+    """Thu ngân lập chuyển khoản hôm qua, người khác xác minh hôm nay: sổ hôm qua của
+    thu ngân hiện dòng 0 đồng, mang giờ lập phiếu chứ không phải giờ hôm nay."""
+    ca, ma = await _ca(pool, a=1000)
+    v, _o, _s = await _luot(pool, ca, ma, "dong_tien")
+    cid = await _tra(pool, ca, v, method="TRANSFER")
+    await _xac_minh(pool, replace(ca, thu_ngan=await _quan_ly(pool, ca)), v, cid)
+    async with pool.acquire() as c, c.transaction():
+        await c.execute("SET LOCAL session_replication_role = replica")
+        await c.execute(
+            "UPDATE payment_cycle SET created_at = created_at - interval '1 day'"
+            " WHERE payment_cycle_id = $1::uuid",
+            cid,
+        )
+    ngay = datetime.now(CLINIC_TZ).date() - timedelta(days=1)
+    dau = datetime.combine(ngay, time.min, CLINIC_TZ)
+    kq = await QuayThuService(pool).lich_su(
+        identity=_ql(ca),
+        tu=ngay.isoformat(),
+        den=ngay.isoformat(),
+        scope_starts=[dau],
+        scope_ends=[dau + timedelta(days=1)],
+        scope_actor=ca.thu_ngan.staff_id,
+    )
+    (g,) = [k for k in kq["khach"] if k["visit_id"] == v]
+    (d,) = g["su_kien"]
+    assert (d["so_tien"], d["phan_ngoai_khung"]) == (0, 1000 * K)
+    for luc in (d["luc"], g["cuoi"]):
+        assert datetime.fromisoformat(luc).astimezone(CLINIC_TZ).date() == ngay
 
 
 async def test_cong_tai_chinh_theo_gia_luc_xong(pool: asyncpg.Pool) -> None:

@@ -595,6 +595,7 @@ class CashierBoardService:
                     "loai": r["kind"],
                     "trang_thai": r["status"],
                     "so_tien": float(r["amount"]) if r["amount"] is not None else None,
+                    "phan_ngoai_khung": tong["ngoai_khung"].get(r["id"]),
                     "luc": (r["paid_at"] or r["created_at"]).isoformat(),
                     "tao_luc": r["created_at"].isoformat(),
                     "nguoi_thu": r["nguoi_xac_nhan"] or r["nguoi_tao"],

@@ -45,6 +45,7 @@ from clinicai.services.lan_bac_si import ten_bac_si
 from clinicai.services.phan_thu import (
     HINH_THUC_THU,
     TEN_HINH_THUC,
+    TRA_VI,
     cac_hinh_thuc,
     chuan_hinh_thuc,
     doc_phan_db,
@@ -52,7 +53,7 @@ from clinicai.services.phan_thu import (
     phan_mot_hinh_thuc,
     tra_lai,
 )
-from clinicai.services.quay_thu_tong import ap_tien_lich_su
+from clinicai.services.quay_thu_tong import ap_tien_lich_su, xep_su_kien
 from clinicai.services.tai_chinh.doc.lan_thu_trong_khung import LAN_THU_TRONG_KHUNG
 from clinicai.services.tai_chinh.doc.tien_da_nhan import (
     phan_da_nhan,
@@ -552,9 +553,7 @@ def gom_theo_khach(
                 "loai_kham": k.get("loai_kham"),
                 "su_kien": [],
                 "phieu": [],
-                "tong_goc": 0,
-                "tong_hoan": 0,
-                "con_lai": 0,
+                **dict.fromkeys(("tong_goc", "tong_hoan", "con_lai"), 0),
             }
         return nhom[vid]
 
@@ -609,6 +608,7 @@ def gom_theo_khach(
                 "ma": ma,
                 "so_tien": nhan,
                 "cho_ck": tien_cho_ve(c, phan),
+                "bang_vi": c.get("method") == TRA_VI,
                 **giam,
                 "hinh_thuc": ht,
                 "phan": phan,
@@ -664,11 +664,9 @@ def gom_theo_khach(
 
     out: list[dict[str, Any]] = []
     for g in nhom.values():
-        g["su_kien"].sort(key=lambda s: s["luc"] or "")
+        xep_su_kien(g)
         g["phieu"].sort(key=lambda p: p["luc"] or "")
         thu = [s for s in g["su_kien"] if s["loai"] == "thu"]
-        g["dau"] = g["su_kien"][0]["luc"] if g["su_kien"] else None
-        g["cuoi"] = g["su_kien"][-1]["luc"] if g["su_kien"] else None
         g["so_phieu"] = len(thu)
         g["ma_phieu_dau"] = thu[0]["ma"] if thu else None
         g["phieu_cuoi_id"] = thu[-1]["id"] if thu else None

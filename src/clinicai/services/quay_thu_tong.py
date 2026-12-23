@@ -49,12 +49,37 @@ def _dong_thu_trong_khung(e: dict[str, Any], thu: Sequence[SuViecTien]) -> None:
     kia để ở ``phan_ngoai_khung``; không thì cộng dòng ra khác ô tổng. Trả bằng ví
     không phải tiền thật nên giữ nguyên số trên phiếu."""
     trong = sum(s.so_tien for s in thu)
-    if e.get("hinh_thuc") == TRA_VI or trong >= e["so_tien"]:
+    if e.get("bang_vi") or trong >= e["so_tien"]:
         return
     e["phan_ngoai_khung"] = e["so_tien"] - trong
     e["so_tien"] = trong
-    if thu:
-        e["luc"] = min(s.luc for s in thu).isoformat()
+    # Không đồng nào thuộc khung: phiếu hiện vì được LẬP trong khung.
+    e["luc"] = min(s.luc for s in thu).isoformat() if thu else e.get("tao_luc")
+
+
+def xep_su_kien(g: dict[str, Any]) -> None:
+    """Xếp các việc của một khách theo giờ, ghi giờ đầu và giờ cuối. Thuần."""
+    g["su_kien"].sort(key=lambda s: s["luc"] or "")
+    g["dau"] = g["su_kien"][0]["luc"] if g["su_kien"] else None
+    g["cuoi"] = g["su_kien"][-1]["luc"] if g["su_kien"] else None
+
+
+def _ngoai_khung(
+    rows: Iterable[Mapping[str, Any]], ds: Iterable[SuViecTien]
+) -> dict[str, int]:
+    """Phiếu ĐÃ THU mà một phần tiền thuộc ca, ngày hoặc người thu khác → số ấy.
+    Phiếu trả bằng ví không phải tiền thật nên không có ở đây. Thuần."""
+    trong: dict[str, int] = {}
+    for s in ds:
+        if s.loai == "THU":
+            co = trong.get(s.payment_cycle_id, 0)
+            trong[s.payment_cycle_id] = co + s.so_tien
+    ra = {
+        str(r["id"]): int(r["amount"] or 0) - trong.get(str(r["id"]), 0)
+        for r in rows
+        if r["status"] == "PAID" and r["method"] != TRA_VI
+    }
+    return {k: v for k, v in ra.items() if v > 0}
 
 
 def ap_tien_lich_su(
@@ -98,6 +123,8 @@ def ap_tien_lich_su(
             elif _trong_khung(e.get("luc"), khung):
                 # Huỷ trong khung mà không có tiền rời két: đã hoàn đủ trước đó.
                 e["so_tien"] = 0
+        xep_su_kien(g)  # giờ của dòng thu vừa đổi theo khung
+    khach.sort(key=lambda g: g["cuoi"] or "", reverse=True)
     tong = gom(thay)
     ht = gom_theo(thay, lambda s: s.hinh_thuc)
     return {
@@ -174,7 +201,9 @@ async def tong_giao_dich(
     phiếu của ngày trước (Tuyền 22/12 — trước đó tiền rời két hôm nay mà không tab
     nào trừ). ``nguoi``: người chỉ xem sổ của mình → chỉ khoản chính họ chi.
 
-    Trả ``thuc_thu`` (đã trừ) và ``hoan_phieu_truoc`` (từng khoản, để giải thích số)."""
+    Trả ``thuc_thu`` (đã trừ), ``hoan_phieu_truoc`` (từng khoản, để giải thích số) và
+    ``ngoai_khung``: phiếu → phần tiền không thuộc khung đang xem."""
+    rows = list(rows)
     # Không lọc cơ sở ở bước đọc dòng tiền: ``rows`` (phiếu đang hiện) đã lọc cơ
     # sở / quầy / người; khoản hoàn phiếu cũ thì lọc ngay dưới, cùng luật của tab
     # (lượt chưa gắn cơ sở vẫn hiện).
@@ -202,5 +231,6 @@ async def tong_giao_dich(
     return {
         "thuc_thu": thuc_thu_cua_phieu(ds, hien, kinds) - tong_truoc,
         "hoan_phieu_truoc": truoc,
+        "ngoai_khung": _ngoai_khung(rows, ds),
         "tong_hoan_phieu_truoc": tong_truoc,
     }
