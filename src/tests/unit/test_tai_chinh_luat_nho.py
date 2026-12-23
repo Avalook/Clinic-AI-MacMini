@@ -18,6 +18,7 @@ from clinicai.services.report_access_service import (
 from clinicai.services.tai_chinh.doc.da_ve_con_cho import _dong_cho_man
 from clinicai.services.tai_chinh.doc.tong_hop import khung_ky
 from clinicai.services.tai_chinh.thu_mot_phan import gui_lai_dung_so
+from clinicai.services.tien_thua_service import gom_theo_hinh_thuc
 
 
 @pytest.mark.parametrize(
@@ -66,6 +67,15 @@ def test_ngay_rac_khong_nem(vao: object, ra: date | None) -> None:
     assert tu_luc < den_luc
     a, b = doc_khoang_ngay(vao, vao)
     assert a - timedelta(days=1) < b + timedelta(days=1)  # nơi gọi cộng trừ thêm ngày
+
+
+def test_nut_hoan_ghi_dung_hinh_thuc_se_hoan() -> None:
+    """Món trả bằng ví thì máy chủ hoàn TIỀN MẶT: nút không được ghi "Ví"."""
+    dong = [
+        {"hinh_thuc": h, "so_tien": n}
+        for h, n in [("VI", 3), ("CASH", 2), ("QR", 5), ("TRANSFER", 1), (None, 4)]
+    ]
+    assert gom_theo_hinh_thuc(dong) == {"CASH": 9, "TRANSFER": 6}
 
 
 def _r(room_id: str | None) -> dict[str, Any]:

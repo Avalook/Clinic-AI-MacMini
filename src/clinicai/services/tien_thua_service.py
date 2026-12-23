@@ -27,6 +27,7 @@ from uuid import UUID
 
 import asyncpg
 
+from clinicai.services.phan_thu import chuan_hinh_thuc
 from clinicai.services.tai_chinh.doc.nghia_vu import vi_theo_luot
 from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import la_phieu_cu
 
@@ -247,10 +248,11 @@ async def dong_tien_thua(
 
 def gom_theo_hinh_thuc(dong: list[dict[str, Any]]) -> dict[str, int]:
     """Hoàn mặc định theo hình thức khách đã trả (G4d, R6): nút ghi rõ "hoàn X tiền
-    mặt · Y chuyển khoản" trước khi bấm. Hàm thuần."""
+    mặt · Y chuyển khoản" trước khi bấm. Món trả bằng ví thì hoàn tiền mặt, đúng như
+    ``hoan_tien_thua``. Hàm thuần."""
     out: dict[str, int] = {}
     for d in dong:
-        ht = str(d.get("hinh_thuc") or "CASH")
+        ht = chuan_hinh_thuc(d.get("hinh_thuc")) or "CASH"
         out[ht] = out.get(ht, 0) + int(d["so_tien"])
     return out
 

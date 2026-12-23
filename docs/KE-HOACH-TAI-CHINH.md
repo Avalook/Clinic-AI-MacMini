@@ -585,7 +585,9 @@ dòng gọi sang module mới. Mỗi PR có bảng số cũ/mới.
   - Hoàn tay trên phiếu phần đã bù nợ, trong khi ví còn dương nhờ lượt khác: phần bù nhả ra, nợ hiện
     lại ở quầy (không mất tiền).
   - Ô "Tiền thừa" ở quầy tính theo từng dòng hoá đơn, chưa trừ phần ví đã tiêu: có thể hiện 300k khi
-    Nợ và ví ghi 50k; bấm hoàn thì máy chủ chặn 409.
+    Nợ và ví ghi 50k; bấm hoàn thì máy chủ chặn 409. Nút "Hoàn cho khách" sau khi bỏ món cũng vậy.
+  - Số trên nút "Hoàn cho khách" là số lúc vừa bỏ món; người khác bỏ hoặc hoàn tiếp trong lúc hộp còn mở
+    thì nút chưa đổi theo (đường này chưa gửi `da_thay` như hoàn ví; không bao giờ quá số đã thu).
   - Bỏ liền hai món: hộp kết quả chỉ giữ món sau, món trước mất nút Hoàn tác tại chỗ.
   - Hoàn tiền thừa cho dịch vụ mang sang qua nhiều lượt khoá lượt thứ hai sau khoá ví: hai nhân viên bấm
     đúng lúc thì một người phải bấm lại (giao dịch huỷ trọn, không sai tiền).

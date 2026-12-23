@@ -51,7 +51,7 @@ export default function NutHoanTienThua({
     ? `${tien(tong)} ${NHAN[hinhThuc]}`
     : theoGoc.length > 0
       ? theoGoc.map(([k, v]) => `${tien(v)} ${NHAN[k] ?? k}`).join(" · ")
-      : `${tien(tong)} theo hình thức khách đã trả`;
+      : `${tien(tong)} như khách đã trả`;
   const coChuyenKhoan = hinhThuc
     ? hinhThuc !== "CASH"
     : theoGoc.length === 0 || theoGoc.some(([k]) => k !== "CASH");

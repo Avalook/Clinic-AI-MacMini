@@ -91,7 +91,8 @@ export default function NoVaVi() {
       const moi = await docNoVaVi();
       apDung(moi);
       if (typeof moi !== "string") {
-        setLenh(l => l?.loai !== "hoan_vi" ? l : { ...l, dong: moi.vi.find(v => v.visit_id === l.dong.visit_id) ?? l.dong });
+        const dong = lenh?.loai === "hoan_vi" ? moi.vi.find(v => v.visit_id === lenh.dong.visit_id) : undefined;
+        if (dong) { setLenh({ loai: "hoan_vi", dong }); setSoHoan(dong.hoan_toi_da.toLocaleString("vi-VN")); }
       }
     }
     if (!r.ok) return typeof d.error === "string" ? d.error : "Máy chủ chưa lưu được — thử lại.";
