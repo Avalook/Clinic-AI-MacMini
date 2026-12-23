@@ -55,9 +55,10 @@ def test_dieu_chinh_huy_khach_tra_vao_cot_khac_de_dong_luon_khop() -> None:
     assert d["dau"] + d["nhap"] - d["xuat"] + d["khac"] == d["cuoi"]
 
 
-def test_lo_khong_ton_khong_phat_sinh_bi_bo() -> None:
+def test_lo_da_ve_0_van_co_dong_o_ca_ba_bang() -> None:
     kq = ba_bang([_hang("KHO"), _hang("QUAY")])
-    assert kq == {"kho": [], "quay": [], "tong": []}
+    for bang in ("kho", "quay", "tong"):
+        assert [_so(d) for d in kq[bang]] == [(0, 0, 0, 0, 0)]
 
 
 def test_khac_lo_khac_dong_va_xep_theo_ten_roi_han_khong_han_cuoi() -> None:

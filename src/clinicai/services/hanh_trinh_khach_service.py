@@ -23,7 +23,7 @@ Thiếu mốc thì để trống, không bịa.
 Check-out (`visit.closed_at`) = khách XONG BUỔI (Tuyền 29/09: "ấn checkout là
 phải xong"); việc đối tác chờ kết quả vẫn ghi đúng là chờ kết quả (không giữ
 khách). Thanh đoạn của dạng gọn đọc thẳng các bước của dạng đầy đủ
-(`doan_tu_buoc`, 02/10) — hai dạng luôn cùng màu, kể cả sau check-out.
+(`doan_hanh_trinh.dong_gon_doan`, 02/10) — hai dạng luôn cùng màu, kể cả sau check-out.
 """
 
 from __future__ import annotations
@@ -50,22 +50,20 @@ from clinicai.phieu_kham.hanh_trinh import (
     dung_moc,
     dung_tung_dich_vu,
 )
+from clinicai.services.doan_hanh_trinh import (
+    CHO,
+    CHUA,
+    DANG,
+    DOI_TAC,
+    DV_DOI_TAC,
+    KHONG,
+    XONG,
+    dong_gon_doan,
+)
 from clinicai.services.lan_bac_si import noi_lam
 from clinicai.services.lich_su_phong import lich_su_phong_cua_luot
 from clinicai.services.so_sua_chi_dinh_service import doc_so
 from clinicai.services.xem_luot_service import goi_duoc
-
-#: Trạng thái một bước / một đoạn thanh (giao diện map sang màu token).
-XONG, DANG, CHO, DOI_TAC, CHUA, KHONG = (
-    "xong",
-    "dang",
-    "cho",
-    "doi_tac",
-    "chua",
-    "khong",
-)
-#: Thẻ dịch vụ: thêm DOI_TAC (đối tác đã nhận mẫu, chờ kết quả — không giữ khách).
-DV_DOI_TAC = "DOI_TAC"
 
 #: Trần số lượt một lần hỏi dạng gọn (cùng trần bảng trạng thái trang chủ).
 TRAN_LUOT = 300
@@ -920,8 +918,6 @@ def dung_hanh_trinh_khach(
                 )
 
     # ── DẠNG GỌN ───────────────────────────────────────────────────────────
-    doan = doan_tu_buoc(buoc)
-
     con_cho: list[str] = []
     for t in the:
         if t["trang_thai"] in (CHO_LAM, CHO_THU) and t["noi"] != o["noi"]:
@@ -941,9 +937,8 @@ def dung_hanh_trinh_khach(
             {"ten": t["ten"], "lan": t["so_lan"]} for t in the if t["so_lan"] >= 2
         ],
         "xong_buoi": xong_buoi,
-        "doan": doan,
-        # Song song `doan`: đoạn nào là bước / thẻ "bấm dồn?" (09/10/2026).
-        "doan_bam_don": doan_bam_don(buoc),
+        # Màu, tên, cờ "bấm dồn?" + lý do của từng đoạn — bốn danh sách song song.
+        **dong_gon_doan(buoc),
         # Dịch vụ làm thêm tại quầy (01/10/2026) — dòng gọn ghi riêng.
         "lam_them": [t["ten"] for t in the if t.get("lam_them")],
         "dv_xong": sum(1 for t in the if t["trang_thai"] == DA_XONG),
@@ -988,50 +983,10 @@ def _bo_gio_ho_so_cu(kq: dict[str, Any]) -> dict[str, Any]:
     kq["gon"].update(
         do_lai=[],
         con_cho=[c for c in kq["gon"]["con_cho"] if c != "Thu tiền"],
-        doan_bam_don=[False] * len(kq["gon"]["doan"]),
+        **dong_gon_doan(kq["buoc"]),
     )
     kq["ho_so_cu"] = True
     return kq
-
-
-#: Thẻ dịch vụ → màu đoạn (cùng màu viền thẻ ở khung đầy đủ).
-_DOAN_THE = {
-    DA_XONG: XONG,
-    DANG_LAM: DANG,
-    CHO_LAM: CHO,
-    CHO_THU: CHO,
-    DV_DOI_TAC: DOI_TAC,
-}
-
-
-def doan_tu_buoc(buoc: list[dict[str, Any]]) -> list[str]:
-    """Thanh đoạn màu của dòng gọn — ĐỌC THẲNG dòng thời gian, không luật riêng
-    (Tuyền 02/10/2026: "bên trong cái nào cam thì ngoài cũng cam").
-
-    Mỗi bước một đoạn, cùng trạng thái với chấm của bước đó; riêng "Làm dịch
-    vụ" mỗi thẻ dịch vụ một đoạn, cùng màu viền thẻ. Trước đây thanh bỏ bước
-    "Thuốc — nếu có đơn" (số đoạn lệch số chấm) và ép xanh hết khi check-out
-    (bên trong vẫn xám / cam) — nay bỏ cả hai: khách về mà còn việc dở thì
-    thanh cũng thấy."""
-    doan: list[str] = []
-    for b in buoc:
-        if b["ma"] == "LAM_DV" and b.get("dich_vu"):
-            doan.extend(_DOAN_THE.get(t["trang_thai"], CHUA) for t in b["dich_vu"])
-        else:
-            doan.append(b["trang_thai"])
-    return doan
-
-
-def doan_bam_don(buoc: list[dict[str, Any]]) -> list[bool]:
-    """Cờ "bấm dồn?" của từng đoạn — CÙNG thứ tự với `doan_tu_buoc` (trong
-    khung là viền khác thì thanh ngoài cũng khác)."""
-    ra: list[bool] = []
-    for b in buoc:
-        if b["ma"] == "LAM_DV" and b.get("dich_vu"):
-            ra.extend(bool(t.get("bam_don")) for t in b["dich_vu"])
-        else:
-            ra.append(bool(b.get("bam_don")))
-    return ra
 
 
 # ── ĐỌC DB ──────────────────────────────────────────────────────────────────

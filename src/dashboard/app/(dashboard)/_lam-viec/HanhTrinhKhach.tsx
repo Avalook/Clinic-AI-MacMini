@@ -3,8 +3,7 @@
 // HÀNH TRÌNH KHÁCH — MỘT khung cho mọi màn (Tuyền chốt 29/09/2026, bản mẫu
 // demo-di-phong/hanh-trinh.html).
 //
-//   · `DongHanhTrinhGon`   — mỗi khách một dòng: "Đang ở / Đang chờ / Đã về" +
-//                            TÊN PHÒNG + chip giờ + thanh đoạn màu + x/y dịch vụ.
+//   · dạng GỌN (mỗi khách một dòng) nằm ở `HanhTrinhGon.tsx`.
 //   · `KhungHanhTrinh`     — khung đầy đủ: ĐANG Ở + TIẾP THEO, dòng thời gian dọc,
 //                            dịch vụ song song mỗi chỉ định một thẻ.
 //   · `PopupHanhTrinhKhach`— khung đầy đủ trong hộp thoại (trang chủ, Hành trình,
@@ -26,11 +25,9 @@ import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import { doctorName } from "@/lib/doctor-name";
 import {
-  chipGon,
   demThe,
   dongDoSinhHieu,
   dongLanLam,
-  dongPhuGon,
   ghiChuKham,
   gio,
   nhanBamDon,
@@ -41,7 +38,6 @@ import {
   type BuocHanhTrinh,
   type CoBamDon,
   type DongLichSuPhong,
-  type HanhTrinhGon,
   type HanhTrinhKhach,
   type TheDichVu,
   type TrangThaiBuoc,
@@ -50,6 +46,7 @@ import {
 import { khoang } from "@/lib/hanh-trinh";
 
 import { useNgheBang } from "../dung-nghe-bang";
+import { DongHanhTrinhGon } from "./HanhTrinhGon";
 import { DanhSachSoSua } from "./SoSuaChiDinh";
 import { docBang } from "./api";
 
@@ -64,33 +61,10 @@ const BANG_NGHE = [
   "so_sua_chi_dinh",
 ] as const;
 
-const MAU_DOAN: Record<TrangThaiBuoc, string> = {
-  xong: "bg-success",
-  dang: "bg-status-in-progress",
-  cho: "bg-warning",
-  doi_tac: "bg-status-dang-o",
-  chua: "bg-surface-sunken",
-  khong: "bg-surface-sunken",
-};
-
-/** Đoạn / chấm / viền của bước XONG mà máy chủ gắn "bấm dồn?" — xanh nhạt,
- *  khác xanh đặc "xong" thật. */
-const MAU_DOAN_BAM_DON = "bg-success/40";
+/** Chấm / viền của bước XONG mà máy chủ gắn "bấm dồn?" — khác xanh đặc "xong"
+ *  thật (đoạn trên thanh: xanh nhạt, `HanhTrinhGon.tsx`). */
 const CHAM_BAM_DON = "border-success bg-surface";
 const VIEN_THE_BAM_DON = "border-l-success/40";
-
-/** Thanh đoạn màu — mỗi bước / mỗi dịch vụ một đoạn, ĐÚNG thứ tự và màu chấm /
- *  viền thẻ của khung đầy đủ (máy chủ `doan_tu_buoc`, `doan_bam_don`). */
-export function ThanhDoan({ doan, bamDon }: { doan: TrangThaiBuoc[]; bamDon?: boolean[] }) {
-  if (doan.length === 0) return null;
-  return (
-    <div className="mt-1.5 flex gap-1" aria-hidden="true">
-      {doan.map((d, i) => (
-        <span key={i} className={`h-1.5 flex-1 rounded-chip ${bamDon?.[i] ? MAU_DOAN_BAM_DON : MAU_DOAN[d]}`} />
-      ))}
-    </div>
-  );
-}
 
 /** Nhãn "bấm dồn?" — rê chuột / chạm giữ đọc lý do máy chủ ghi. */
 function ChipBamDon({ x }: { x: CoBamDon }) {
@@ -114,28 +88,7 @@ export function useBayGio(): number {
   return bayGio;
 }
 
-/** Dòng gọn: "Đang ở  Phòng siêu âm 1  [đang làm từ 10:58 · 6′]" + thanh + dòng phụ. */
-export function DongHanhTrinhGon({ gon, bayGio }: { gon: HanhTrinhGon; bayGio: number }) {
-  const chip = chipGon(gon, bayGio);
-  const phu = dongPhuGon(gon);
-  return (
-    <div className="min-w-0">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-meta text-ink-muted">{gon.nhan}</span>
-        <span className="text-emph font-semibold text-ink">{noiGon(gon)}</span>
-        {chip ? (
-          <Chip tone={chip.tone} className="tabular-nums">
-            {chip.nhan}
-          </Chip>
-        ) : null}
-      </p>
-      <ThanhDoan doan={gon.doan} bamDon={gon.doan_bam_don} />
-      {phu ? <p className="mt-1 text-meta text-ink-muted">{phu}</p> : null}
-    </div>
-  );
-}
-
-// Chấm tô ĐẶC đúng màu đoạn cùng bước trên dòng gọn (`MAU_DOAN`) — Tuyền
+// Chấm tô ĐẶC đúng màu đoạn cùng bước trên dòng gọn (`HanhTrinhGon.tsx`) — Tuyền
 // 02/10/2026: trong cam thì ngoài cam, trong xanh thì ngoài xanh.
 const CHAM: Record<TrangThaiBuoc, string> = {
   xong: "border-success bg-success",

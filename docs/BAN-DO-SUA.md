@@ -158,7 +158,7 @@ FT: `D/tests/kiem-ke-ca-boundary.test.mts`.
 `api/v1/routers/bao_cao_kho_tong_hop.py` → `S/thuoc/bao_cao_tong_hop.py` (`bao_cao_tong_hop` đọc sổ theo hàng lô, `ba_bang`
 thuần chia bảng; nhãn cột + cột "Khác" ở `COT_BANG` / `_bang_ra`). **Sổ cộng theo lô là MỘT CTE `S/thuoc/so_kho_theo_lo.py`
 `SO_THEO_LO`, dùng chung với `kho_thuoc_service.xuat_nhap_ton`** (tab Báo cáo kho đã xoá 09/12 — hàm còn làm đối
-chứng cho test) — đổi cách tính nhập / xuất / tồn thì sửa ở đó, test DB đối chiếu hai cách tính. Điều chỉnh / huỷ / khách trả / nhập thẳng quầy vào cột "Khác" để dòng luôn khớp. Test: `T/unit/test_bao_cao_kho_tong_hop.py`,
+chứng cho test) — đổi cách tính nhập / xuất / tồn thì sửa ở đó, test DB đối chiếu hai cách tính. Điều chỉnh / huỷ / khách trả / nhập thẳng quầy vào cột "Khác" để dòng luôn khớp. Lô đã về 0 VẪN hiện ở cả ba bảng và ở tab "Thuốc tại quầy" (`KhoThuoc.tsx` `loQuay`), giống tab kho (23/12); lô nhập sau khoảng ngày đang xem thì không vẽ. Test: `T/unit/test_bao_cao_kho_tong_hop.py`,
 `T/services/test_bao_cao_kho_tong_hop_db.py`.
 
 **Báo cáo kho (tab XNT + Lệch kiểm kê + sửa số sau cùng) — ĐÃ XOÁ 09/12 (Tuyền).** Màn, proxy, cửa
@@ -788,7 +788,9 @@ Test: `T/unit/test_trang_thai_hien_thi.py`, `T/services/test_thu_thuat_nhu_kham_
 (`test_check_out_moi_man_cung_noi_da_ve`), `T/services/test_dong_bo_hai_cot_trang_thai_db.py`.
 
 **Hành trình khách (đang ở / tiếp theo / dòng thời gian)** — màn `/hanh-trinh`,
-popup `D/_lam-viec/HanhTrinhKhach.tsx`; máy chủ `S/hanh_trinh_khach_service.py`,
+popup `D/_lam-viec/HanhTrinhKhach.tsx`; dòng gọn + thanh đoạn `D/_lam-viec/HanhTrinhGon.tsx`
+(`ThanhDoanCoTen` có tên: chỉ `/hanh-trinh`; `ThanhDoan` không tên: `/home`, Xem lượt), tên và
+màu từng đoạn ở `S/doan_hanh_trinh.py` (`TEN_NGAN`; test `T/unit/test_doan_hanh_trinh.py`); máy chủ `S/hanh_trinh_khach_service.py`,
 `S/bang_hanh_trinh_service.py`; luật THỨ TỰ khách đi = consumer
 `src/clinicai/events/consumers/hanh_trinh.py`. Test: `T/services/test_hanh_trinh_khach_db.py`,
 `T/services/test_hanh_trinh_db.py`, `npm run test:hanh-trinh`.
