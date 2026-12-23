@@ -13,8 +13,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from clinicai.services.doan_hanh_trinh import dong_gon_doan
 from clinicai.services.hanh_trinh_khach_service import (
-    doan_bam_don,
     dung_hanh_trinh_khach,
     ly_do_bam_don,
     vao_hang_that,
@@ -244,7 +244,7 @@ def test_the_khong_co_gio_bat_dau_lay_gio_vao_phong_bu() -> None:
     assert t["bam_don"] is True and "giờ vào phòng" in t["bam_don_ly_do"]
     # Thanh đoạn dòng gọn: cùng độ dài, đoạn của thẻ này mang cờ.
     gon = kq["gon"]
-    assert gon["doan_bam_don"] == doan_bam_don(kq["buoc"])
+    assert gon["doan_bam_don"] == dong_gon_doan(kq["buoc"])["doan_bam_don"]
     assert len(gon["doan_bam_don"]) == len(gon["doan"])
     assert [d for d, c in zip(gon["doan"], gon["doan_bam_don"], strict=True) if c] == [
         "xong"
