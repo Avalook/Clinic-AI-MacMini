@@ -32,6 +32,8 @@ interface GiaoDichDong {
   loai: string;
   trang_thai: string;
   so_tien: number | null;
+  /** Phần của phiếu thuộc ca, ngày hoặc người thu khác khung đang xem. */
+  phan_ngoai_khung?: number | null;
   luc: string | null;
   tao_luc?: string | null;
   nguoi_thu: string | null;
@@ -216,6 +218,11 @@ export default function GiaoDich({
                     (g.phuong_thuc ? tenHinhThuc(g.phuong_thuc) : g.legacy ? "không rõ (phiếu cũ)" : "—")}
                   {g.ma_giao_dich ? ` · mã GD ${g.ma_giao_dich}` : ""}
                 </p>
+                {g.phan_ngoai_khung ? (
+                  <p className="text-xs text-ink-muted">
+                    Trong đó {g.phan_ngoai_khung.toLocaleString("vi-VN")} đ tính cho ca, ngày hoặc người thu khác.
+                  </p>
+                ) : null}
                 {g.can_doi_soat ? (
                   // Tiền THẬT đã nhận theo ảnh chụp hoá đơn lúc chờ; hoá đơn hiện
                   // tại đã khác → cần xử lý tài chính, không phải "chưa trả".
