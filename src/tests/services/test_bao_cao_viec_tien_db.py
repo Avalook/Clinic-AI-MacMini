@@ -7,10 +7,11 @@ import uuid
 import asyncpg
 import pytest
 
+from clinicai.events.catalogue import SO_NGHIA_VU
 from clinicai.services.bao_cao_cuoi_ngay_service import BaoCaoCuoiNgayService
 from clinicai.services.bao_cao_viec_tien_service import doc_viec_tien
 from clinicai.services.hoan_tien_service import HoanTienService
-from clinicai.services.tien_thua_service import TienThuaService
+from tests.chay_nguoi_dua_tin import chay_ben_nhan
 from tests.services.test_doi_tac_tu_thu_db import _nguoi_vai
 from tests.services.test_tien_thua_phan_e_db import _da_thu_roi_bo
 from tests.services.test_tien_thuoc_cp1_db import tao_quay
@@ -85,9 +86,11 @@ async def test_hoan_cho_khong_tru_thuc_thu_va_xac_nhan_het_cho(
         assert sau["hoan_cho"]["so_tien"] == bc["hoan_cho"]["so_tien"] - 300000
 
 
-async def test_tien_thua_luot_cu_va_giu_lai(pool: asyncpg.Pool) -> None:
+async def test_tien_thua_luot_cu(pool: asyncpg.Pool) -> None:
     q = await tao_quay(pool)
     await _da_thu_roi_bo(q, 300000)
+    # Tiền thừa nay đọc VÍ ở sổ nghĩa vụ (chặng 4) — bên nhận phải chạy.
+    await chay_ben_nhan(pool, SO_NGHIA_VU)
     await pool.execute(
         "UPDATE visit SET created_at = now() - interval '10 days',"
         " checked_in_at = now() - interval '10 days' WHERE visit_id = $1::uuid",
@@ -97,11 +100,3 @@ async def test_tien_thua_luot_cu_va_giu_lai(pool: asyncpg.Pool) -> None:
         bc = await doc_viec_tien(conn, q.thu_ngan.clinic_id, co_so=None, loai=None)
         row = next(r for r in bc["tien_thua"]["ds"] if r["visit_id"] == q.visit_id)
         assert row["so_tien"] == 300000
-    await TienThuaService(pool).giu_lai(
-        identity=q.thu_ngan,
-        visit_id=q.visit_id,
-        ly_do="Khách gửi lại",
-    )
-    async with pool.acquire() as conn:
-        sau = await doc_viec_tien(conn, q.thu_ngan.clinic_id, co_so=None, loai=None)
-        assert q.visit_id not in {r["visit_id"] for r in sau["tien_thua"]["ds"]}

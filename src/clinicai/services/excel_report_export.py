@@ -5,11 +5,11 @@ from typing import Any
 
 from clinicai.services.bao_cao_cuoi_ngay_service import (
     TEN_HINH_THUC,
-    TEN_LOAI,
     TEN_TRANG_THAI_THUOC,
     TIEU_DE_CO_TON,
     dong_co_ton,
 )
+from clinicai.services.tai_chinh.doc.tien_bao_cao import TEN_LOAI
 
 
 def xlsx_hang_hoa(bc: Mapping[str, Any], loai: Any) -> bytes:
@@ -68,6 +68,7 @@ def dong_tien_rows(dt: Mapping[str, Any]) -> list[list[Any]]:
         *tm_ck("Trả lại tiền khách hàng", dt.get("tra_lai") or {}),
         ["Nợ", dt.get("no")],
         ["Giảm giá", dt.get("giam_gia")],
+        ["  Trong đó miễn phí cả phiếu", (dt.get("mien_phi") or {}).get("so_tien")],
         *tm_ck("Nợ thu được", dt.get("no_thu_duoc") or {}),
         *tm_ck("Thực thu", dt.get("thuc_thu") or {}),
         ["Doanh thu thuần", dt.get("doanh_thu_thuan")],
@@ -101,8 +102,27 @@ def xlsx_tom_tat(bc: Mapping[str, Any], day_du: bool = False) -> bytes:
     ]
     if day_du and bc.get("tai_chinh"):
         rows.extend(dong_tien_rows(bc["tai_chinh"].get("dong_tien") or {}))
+    can_hoan = (bc.get("can_xu_ly") or {}).get("hoan_cho")
+    if day_du and can_hoan:
+        rows.append(["Tiền cần hoàn khách (tới hiện tại)", can_hoan["so_tien"]])
     rows.append(["Phiếu thu", bc["tong"]["so_phieu_thu"]])
-    return excel_table([("Tóm tắt", ["Mục", "Giá trị"], rows)])
+    return excel_table([("Tóm tắt", ["Mục", "Giá trị"], rows), *thu_ngan_sheets(bc)])
+
+
+def thu_ngan_sheets(bc: Mapping[str, Any]) -> list[tuple[str, list[str], list[Any]]]:
+    """Một bảng dài: người thu × hình thức / tài khoản × đã thu, hoàn huỷ, thực thu.
+    Báo cáo đã chốt trước 22/12 không có khối này → không thêm trang. Thuần."""
+    rows = [
+        [b["ten"], d["ten"], ", ".join(d["vi_tri"]), c["ten"]]
+        + [o[k][x] for k in ("thu", "ra", "thuc_thu") for x in ("so_tien", "so_luong")]
+        for b in bc.get("theo_thu_ngan") or []
+        for d in b["dong"]
+        for c, o in zip(b["cot"], d["o"], strict=True)
+        if any(o[k]["so_tien"] for k in ("thu", "ra", "thuc_thu"))
+    ]
+    cot = ["Loại tiền", "Người thu", "Vị trí", "Hình thức / tài khoản"]
+    cot += ["Đã thu", "Số khách thu", "Hoàn, huỷ", "Số khách hoàn, huỷ"]
+    return [("Theo thu ngân", [*cot, "Thực thu", "Số khách"], rows)] if rows else []
 
 
 def xlsx_bao_cao(bc: Mapping[str, Any]) -> bytes:
@@ -372,4 +392,4 @@ def xlsx_bao_cao(bc: Mapping[str, Any]) -> bytes:
             ],
         )
     )
-    return excel_table(sheets)
+    return excel_table([*sheets, *thu_ngan_sheets(bc)])

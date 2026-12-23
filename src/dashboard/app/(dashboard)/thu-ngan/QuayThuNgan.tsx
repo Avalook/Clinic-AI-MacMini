@@ -1,15 +1,11 @@
 "use client";
 
-// Quầy thu ngân: ai đang chờ, họ dùng gì, hết bao nhiêu, bấm một nút là xong.
-// Không đối soát (Tuyền 16/09): hiện dịch vụ khách khám ra và tính tiền là xong.
+// Quầy thu ngân: ai đang chờ, dùng gì, hết bao nhiêu, bấm một nút là xong (không đối soát).
 //
-// TIỀN DO MÁY CHỦ TÍNH (contract tiền–thuốc C3): màn KHÔNG tự cộng — hiện `hoa_don`
-// máy chủ dựng (số lượng × đơn giá, tổng, lý do chưa thu được) và gửi lại `revision`
-// của đúng hoá đơn ấy. Bản trước cộng đơn giá thuốc mà quên nhân số lượng.
+// TIỀN DO MÁY CHỦ TÍNH: màn KHÔNG tự cộng — hiện `hoa_don` máy chủ dựng, gửi lại `revision`
+// của đúng hoá đơn ấy (bản trước cộng đơn giá thuốc mà quên nhân số lượng).
 //
-// GIÁ TRỐNG PHẢI HIỆN RA LÀ TRỐNG, không được hiện thành 0đ: "0đ" trông như miễn
-// phí; "chưa có giá" trông như thiếu dữ liệu — chỉ cái sau là sự thật, và chỉ cái
-// sau khiến có người đi hỏi.
+// GIÁ TRỐNG HIỆN LÀ TRỐNG, không 0đ: "0đ" trông như miễn phí; "chưa có giá" khiến người đi hỏi.
 
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -19,7 +15,9 @@ import NutXemLuot from "../_lam-viec/NutXemLuot";
 import NutCheckOut from "../_lam-viec/NutCheckOut";
 import ChinhDonQuay from "./ChinhDonQuay";
 import ChonDichVu, { type ChoKhachQuyet } from "./ChonDichVu";
-import XepPhongDaThu, { type DaTraChoPhong } from "./XepPhongDaThu";
+import DaThuChoPhong, { ViecChuaLam } from "./DaThuChoPhong";
+import KetQuaKhongLam, { type KetQuaBo } from "./KetQuaKhongLam";
+import type { DaTraChoPhong } from "./XepPhongDaThu";
 import NutInPhieu from "@/components/ui/NutInPhieu";
 import ChonDichVuKham from "../_lam-viec/ChonDichVuKham";
 import VatTuQuay from "./VatTuQuay";
@@ -85,10 +83,12 @@ interface Luot {
   hoa_don?: { dich_vu?: HoaDon; thuoc?: HoaDon };
   /** Công ty trong hồ sơ khách — ô tick "xuất hoá đơn về công ty" (16/10/2026). */
   cong_ty?: CongTyThu[];
+  vi?: number; // ví khách còn (3c — máy chủ tính, cùng số với lệnh thu)
   /** Chỉ định còn chờ khách quyết làm hay không (máy chủ tính). */
   chon_dich_vu?: ChoKhachQuyet | null;
   /** Đã trả, chưa bắt đầu — xếp / đổi phòng sau khi thu (máy chủ tính). */
   xep_phong?: DaTraChoPhong[];
+  con_dv_da_tra?: boolean; // máy chủ: còn dịch vụ đã trả tiền mà chưa làm
   /** Quầy một hoá đơn (27/09): hoá đơn dịch vụ dựng sẵn ở máy chủ. */
   quay_thu?: QuayThu | null;
   loai_kham?: string | null;
@@ -124,12 +124,15 @@ interface DaBoChiDinh {
 
 interface TienThua {
   tong: number;
+  dang_thua: number;
+  theo_hinh_thuc?: Record<string, number>;
+  ly_do_khong_hoan?: string | null;
   dong: {
     order_id: string | null;
     line_id?: string;
     ten: string | null;
     so_tien: number;
-    loai: "BO_CHI_DINH" | "KHONG_LAM" | "BO_DICH_VU_KHAM";
+    loai: "BO_CHI_DINH" | "KHONG_LAM" | "BO_DICH_VU_KHAM" | "GUI_VI";
     ly_do: string | null;
   }[];
 }
@@ -169,16 +172,18 @@ export interface ChoXacMinh {
 }
 
 /** Hình thức chính (có phần chuyển khoản → chuyển khoản). QR đã gộp vào CK. */
-export type PhuongThuc = "CASH" | "TRANSFER";
+export type PhuongThuc = "CASH" | "TRANSFER" | "VI";
 
 export const TEN_PT: Record<PhuongThuc, string> = {
   CASH: "Tiền mặt",
   TRANSFER: "Chuyển khoản",
+  VI: "Ví",
 };
 
 /** Câu "(Tiền mặt)" / "(Tiền mặt 500.000đ + Chuyển khoản 200.000đ)" cho lời báo. */
 function nhanChia(c: KetQuaChia | null): string {
   if (!c) return "Miễn phí";
+  if (c.vi) return "Ví";
   return nhanPhan(c.phan.map((p) => ({ ...p })));
 }
 
@@ -261,6 +266,11 @@ export default function QuayThuNgan({
   // Lần thu vừa ghi (đã thu HOẶC chờ xác minh) — nút "Hoàn tác lần thu" ngay dưới
   // câu báo (Tuyền 01/10/2026: làm lại thao tác sai ngay tại chỗ).
   const [lanVuaGhi, setLanVuaGhi] = useState<{ cycleId: string } | null>(null);
+  // Lượt đang chọn trả bằng Ví. Giữ ở đây vì HoaDonMot dựng lại mỗi khi hoá đơn đổi
+  // hay máy khác chen vào — mất lựa chọn là ô thu tự về Tiền mặt (23/12/2026).
+  const [viDangChon, setViDangChon] = useState<string | null>(null);
+  /** Vừa ghi "khách không làm" — giữ ở đây vì lượt có thể rời mọi danh sách ngay. */
+  const [vuaBo, setVuaBo] = useState<KetQuaBo | null>(null);
 
   const doc = useCallback(async () => {
     try {
@@ -332,8 +342,8 @@ export default function QuayThuNgan({
       "service_order",
       "visit",
       "queue_entry",
-      "payment",
       "payment_cycle",
+      "payment_refund", // hoàn ví ở màn khác → số ví ở quầy giảm ngay
       "prescription",
       "luot_vat_tu",
       // Sổ sửa chỉ định: xoá / hoàn tác → dòng "đã xoá" đổi ngay. Phí khám
@@ -412,7 +422,7 @@ export default function QuayThuNgan({
           }
           setXong(
             d?.status === "PENDING_VERIFICATION"
-              ? "Đã ghi CHỜ XÁC MINH — chưa tính là đã thu cho tới khi nhập mã giao dịch."
+              ? "Đã ghi CHỜ XÁC MINH — phần chuyển khoản chưa tính là đã thu. Bấm “Đã nhận tiền” khi tiền về."
               : `${xongCau}${d?.cong_ty?.gan ? " Hoá đơn xuất về công ty." : ""}`,
           );
           // Tiền đã ghi nhưng công ty chưa gắn: báo rõ (sống sót qua lần tải lại).
@@ -440,7 +450,7 @@ export default function QuayThuNgan({
       giam?: GiamGiaResult,
       congTyId?: string | null,
     ) => {
-      const pt: PhuongThuc = chia?.coChuyenKhoan ? "TRANSFER" : "CASH";
+      const pt: PhuongThuc = chia?.vi ? "VI" : chia?.coChuyenKhoan ? "TRANSFER" : "CASH";
       // Số xem trước do GiamGia tính; máy chủ tính lại và quyết số thật.
       const discount = giam?.params ?? undefined;
       const tongSauGiam = discount ? giam!.tongSauGiam : hd.tong;
@@ -460,7 +470,7 @@ export default function QuayThuNgan({
           // rồi tự trừ giảm giá.
           amount: hd.tong,
           method: mienPhi ? "CASH" : pt,
-          phan: mienPhi ? undefined : chia?.phan,
+          phan: mienPhi || chia?.vi ? undefined : chia?.phan,
           ...(discount
             ? {
                 discount_type: discount.discount_type,
@@ -476,7 +486,7 @@ export default function QuayThuNgan({
           l.visit_id,
           kind,
           hd.revision,
-          JSON.stringify(mienPhi ? null : chia?.phan),
+          JSON.stringify(mienPhi ? null : chia?.vi ? "VI" : chia?.phan),
           String(hd.tong),
           discount ? `${discount.discount_type}:${discount.discount_value}` : "",
           congTyId ?? "",
@@ -497,7 +507,7 @@ export default function QuayThuNgan({
           ? `Đã chốt dịch vụ của ${l.full_name ?? "khách"} (không có khoản thu tại quầy).`
           : mienPhi
             ? `Đã ghi nhận miễn phí (${l.full_name ?? "khách"}).`
-            : `Đã thu ${tien(p.tongSauGiam ?? p.tong)} (${nhanPhan(p.phan ?? [])}) của ${l.full_name ?? "khách"}.`;
+            : `Đã thu ${tien(p.thucThu ?? p.tongSauGiam ?? p.tong)} (${nhanPhan(p.phan) || tenHinhThuc(p.method)}) của ${l.full_name ?? "khách"}.`;
       const ok = await gui(
         `${l.visit_id}:dich_vu`,
         {
@@ -509,14 +519,9 @@ export default function QuayThuNgan({
           amount: p.amount,
           method: p.method,
           chon: p.chon,
+          thucThu: p.thucThu,
           ...(p.phan ? { phan: p.phan } : {}),
-          ...(p.discount
-            ? {
-                discount_type: p.discount.discount_type,
-                discount_value: p.discount.discount_value,
-                discount_reason: p.discount.discount_reason,
-              }
-            : {}),
+          ...(p.discount ?? {}),
           ...(p.congTyId ? { congTyId: p.congTyId } : {}),
         },
         cau,
@@ -616,12 +621,10 @@ export default function QuayThuNgan({
       (quay !== "thuoc" &&
         ((l.services.length > 0 && !daThuCua(l.visit_id, "dich_vu")) ||
           choQuyet(l) ||
-          // Đã thu đủ nhưng còn TIỀN THỪA (bỏ chỉ định sau khi thu — Khối 2,
-          // 06/10/2026): máy chủ xếp lượt vào hàng chờ xử lý (`ds_cho_thu`);
-          // thiếu vế này thì khối "Tiền thừa" không bao giờ hiện ở quầy.
+          // Đã thu đủ nhưng còn TIỀN THỪA (bỏ chỉ định sau khi thu): thiếu vế
+          // này thì khối "Tiền thừa" không bao giờ hiện ở quầy.
           (l.tien_thua?.tong ?? 0) > 0 ||
-          // Máy chủ nói lượt còn khoản chờ thu (vd CHỈ có dòng trả trước liệu
-          // trình, 08/10/2026 — không có dịch vụ nào trong `services`).
+          // Máy chủ nói lượt còn khoản chờ thu (vd CHỈ có trả trước liệu trình).
           Boolean(l.cho_thu))) ||
       (quay !== "dich_vu" && l.drugs.length > 0 && !daThuCua(l.visit_id, "thuoc")),
   );
@@ -646,7 +649,7 @@ export default function QuayThuNgan({
   const daThuChoPhong =
     quay === "thuoc"
       ? []
-      : ds.filter((l) => !conCho.includes(l) && (l.xep_phong?.length ?? 0) > 0);
+      : ds.filter((l) => !conCho.includes(l) && ((l.xep_phong?.length ?? 0) > 0 || l.con_dv_da_tra));
   // Khách bỏ hết dịch vụ (không còn gì để thu) nhưng chưa về — máy chủ quyết
   // (`tick_lai`); tick lại ở đây là lượt về hàng chờ thu.
   const daBoTickLai =
@@ -738,6 +741,10 @@ export default function QuayThuNgan({
             />
           ) : null}
         </div>
+      ) : null}
+
+      {vuaBo ? (
+        <KetQuaKhongLam key={vuaBo.soSuaId ?? vuaBo.visitId} kq={vuaBo} onXong={() => (setVuaBo(null), void tai())} />
       ) : null}
 
       {conCho.length === 0 ? (
@@ -866,6 +873,9 @@ export default function QuayThuNgan({
                 visitId={l.visit_id}
                 lamTruoc={l.lam_truoc}
                 congTy={l.cong_ty}
+                vi={l.vi}
+                dangVi={viDangChon === l.visit_id}
+                onChonVi={(v) => setViDangChon(v ? l.visit_id : null)}
                 qt={l.quay_thu}
                 dangThu={dangThu === `${l.visit_id}:dich_vu`}
                 dangLuuVatTu={vatTuDangLuu.has(l.visit_id)}
@@ -877,9 +887,8 @@ export default function QuayThuNgan({
             <>
             {quay !== "thuoc" && l.chon_dich_vu ? (
               <ChonDichVu
-                // Danh sách chỉ định đổi thì dựng lại ô để lấy mặc định mới. KHÔNG
-                // gắn revision: mỗi lần tick là một lần lưu (revision tăng) — dựng
-                // lại sẽ thu gọn ô giữa lúc lễ tân đang bỏ tick tiếp.
+                // Chỉ định đổi thì dựng lại ô. KHÔNG gắn revision: mỗi tick là một lần
+                // lưu — dựng lại sẽ thu gọn ô giữa lúc lễ tân đang bỏ tick tiếp.
                 key={`${l.visit_id}:${l.chon_dich_vu.chi_dinh.map((c) => c.id).join(",")}`}
                 visitId={l.visit_id}
                 cho={l.chon_dich_vu}
@@ -898,6 +907,7 @@ export default function QuayThuNgan({
                 tieu_de="Tiền dịch vụ"
                 hd={l.hoa_don?.dich_vu}
                 congTy={l.cong_ty}
+                vi={l.vi}
                 daThu={daThuCua(l.visit_id, "dich_vu")}
                 cho={choCua(l.visit_id, "dich_vu")}
                 dangThu={dangThu === `${l.visit_id}:dich_vu`}
@@ -921,11 +931,7 @@ export default function QuayThuNgan({
             {quay !== "thuoc" && l.da_bo_chi_dinh?.length ? <DaBoChiDinhKhoi ds={l.da_bo_chi_dinh} /> : null}
 
             {quay !== "thuoc" ? (
-              <XepPhongDaThu
-                ds={l.xep_phong ?? []}
-                onDoi={() => void tai()}
-                visitId={l.visit_id}
-              />
+              <ViecChuaLam l={l} onDoi={() => void tai()} onBo={(kq) => (setVuaBo(kq), void tai())} />
             ) : null}
 
             {/* CHỈNH ĐƠN BÁN trước khi thu (Tuyền 24/09/2026): tích / bỏ tick, số lượng, lấy
@@ -959,6 +965,7 @@ export default function QuayThuNgan({
                 tieu_de="Thuốc đã kê"
                 hd={l.hoa_don?.thuoc}
                 congTy={l.cong_ty}
+                vi={l.vi}
                 daThu={daThuCua(l.visit_id, "thuoc")}
                 cho={choCua(l.visit_id, "thuoc")}
                 dangThu={dangThu === `${l.visit_id}:thuoc`}
@@ -978,36 +985,7 @@ export default function QuayThuNgan({
 
       {/* Thu đủ rồi thì lượt rời danh sách chờ thu — nhưng khách chưa vào phòng
           vẫn cần chỗ để xếp / đổi phòng (Tuyền 24/09/2026). */}
-      {daThuChoPhong.length > 0 ? (
-        <div className="space-y-3">
-          <p className="text-body font-semibold text-ink">
-            Đã thu — chờ vào phòng ({daThuChoPhong.length})
-          </p>
-          {daThuChoPhong.map((l) => (
-            <article
-              key={l.visit_id}
-              className="rounded-card border border-line bg-surface shadow-card"
-            >
-              <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3">
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-1.5 text-body font-semibold text-ink">
-                    {l.full_name ?? "—"}
-                    {sdtDoc(l.phone) ? <span className="font-normal tabular-nums text-ink-muted">{sdtDoc(l.phone)}</span> : null}
-                    <SoLuot booking={l.so_booking} checkin={l.so_tiep_don} />
-                  </p>
-                  <p className="text-meta text-ink-muted">{l.patient_code ?? ""}</p>
-                </div>
-                <NutXemLuot visitId={l.visit_id} nhan="Xem hành trình" />
-              </header>
-              <XepPhongDaThu
-                ds={l.xep_phong ?? []}
-                onDoi={() => void tai()}
-                visitId={l.visit_id}
-              />
-            </article>
-          ))}
-        </div>
-      ) : null}
+      <DaThuChoPhong ds={daThuChoPhong} onDoi={() => void tai()} onBo={(kq) => (setVuaBo(kq), void tai())} />
 
       {/* Bỏ tick ở quầy phải hoàn tác được (08/10/2026): lượt Điều trị không có
           phí khám, bỏ dịch vụ duy nhất thì lượt rời hàng chờ — khách đổi ý vẫn
@@ -1057,10 +1035,8 @@ export default function QuayThuNgan({
   );
 }
 
-/** TIỀN THỪA (hoàn tác chỉ định đã thu, 01/10/2026): khoản đã thu cho dịch vụ
- *  nay đã bỏ / không làm. Quầy KHÔNG tự trả: hoàn cho khách (Hoàn tiền / Huỷ
- *  phiếu ở tab "Đã thanh toán hôm nay") hoặc trừ vào dịch vụ khác khi thu. Số
- *  tiền máy chủ tính, màn chỉ vẽ. */
+/** TIỀN THỪA: khoản đã thu cho dịch vụ nay đã bỏ / không làm, không quá ví còn.
+ *  Số tiền máy chủ tính, màn chỉ vẽ. */
 function TienThuaKhoi({
   tt,
   visitId,
@@ -1088,7 +1064,9 @@ function TienThuaKhoi({
                   ? "Đã bỏ chỉ định"
                   : d.loai === "BO_DICH_VU_KHAM"
                     ? "Đã bỏ dịch vụ khám"
-                    : "Không làm"}
+                    : d.loai === "GUI_VI"
+                      ? "Khách gửi vào ví"
+                      : "Không làm"}
               </Chip>
               {d.ly_do ? <span className="text-meta text-ink-muted">{d.ly_do}</span> : null}
             </span>
@@ -1099,11 +1077,11 @@ function TienThuaKhoi({
       <div className="mt-2">
         {/* HOÀN TIỀN THỪA (E2b; G4d R6): máy hoàn ĐÚNG số còn thừa, mặc định
             theo hình thức khách đã trả, đổi được. Máy chủ kiểm lego lại. */}
-        <NutHoanTienThua visitId={visitId} tong={tt.tong} nhan="Hoàn tiền thừa" onDoi={onDoi} />
+        <NutHoanTienThua visitId={visitId} tong={tt.tong} dangThua={tt.dang_thua} theoHinhThuc={tt.theo_hinh_thuc} nhan="Hoàn tiền thừa" lyDoKhong={tt.ly_do_khong_hoan} onDoi={onDoi} />
       </div>
       <p className="mt-1 text-meta text-ink-muted">
-        Máy hoàn đúng số còn thừa của từng dòng. Khách không lấy lại: lúc check-out chọn “Giữ lại” và ghi lý do. Máy không tự trừ tiền
-        thừa vào dịch vụ khác — thu dịch vụ mới đủ số, rồi hoàn khoản thừa.
+        Máy hoàn đúng số còn thừa của từng dòng. Khách không lấy lại: tiền nằm trong ví khách, lần sau
+        chọn “Ví” khi thu.
       </p>
     </div>
   );
@@ -1178,6 +1156,7 @@ export function NhomThu({
   tieu_de,
   hd,
   congTy,
+  vi,
   daThu,
   cho,
   dangThu,
@@ -1199,6 +1178,7 @@ export function NhomThu({
   hd: HoaDon | undefined;
   /** Công ty trong hồ sơ khách — ô tick "xuất hoá đơn về công ty" (theo lượt thu). */
   congTy?: CongTyThu[];
+  vi?: number;
   daThu: boolean;
   cho: ChoXacMinh | undefined;
   dangThu: boolean;
@@ -1226,9 +1206,8 @@ export function NhomThu({
   const tongSauGiam = giamGia ? giamGia.tongSauGiam : tongGoc;
   const mienPhi = tongSauGiam === 0 && !!giamGia?.params;
   if (cho) {
-    // CHỜ XÁC MINH: bấm "Đã nhận tiền" là xong. Mã giao dịch TUỲ CHỌN (Tuyền
-    // 24/09/2026: "không được bắt buộc điền mã mới cho thanh toán xong, open đi").
-    // Số ngân hàng thật nhận BẮT XÁC NHẬN (Tuyền chốt C 14/10): điền sẵn.
+    // CHỜ XÁC MINH: bấm "Đã nhận tiền" là xong. Mã giao dịch TUỲ CHỌN (Tuyền 24/09);
+    // số ngân hàng thật nhận BẮT XÁC NHẬN (Tuyền chốt C 14/10): điền sẵn.
     const soNhanHien = soNhan ?? String(cho.so_tien_chuyen_khoan ?? cho.so_tien);
     return (
       <div className="border-b border-line px-4 py-3 last:border-b-0">
@@ -1236,8 +1215,8 @@ export function NhomThu({
           {tieu_de}
         </p>
         <p className="mt-2 text-body text-warning">
-          {nhanPhan(cho.phan) || tenHinhThuc(cho.phuong_thuc)} · tổng {tien(cho.so_tien)} — CHỜ XÁC
-          MINH chuyển khoản, chưa tính là đã thu.
+          {nhanPhan(cho.phan) || tenHinhThuc(cho.phuong_thuc)} · tổng {tien(cho.so_tien)} — CHỜ XÁC MINH
+          chuyển khoản, phần chuyển khoản chưa tính là đã thu.
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <input
@@ -1338,7 +1317,7 @@ export function NhomThu({
 
       {hd && hd.thu_duoc && !daThu && !hd.chi_doi_tac_thu && !mienPhi ? (
         <div className="mt-3 border-t border-line pt-3">
-          <ChiaHinhThuc key={`${hd.revision}:${tongSauGiam}`} tong={tongSauGiam} visitId={visitId} onDoi={setChia} />
+          <ChiaHinhThuc key={`${hd.revision}:${tongSauGiam}`} tong={tongSauGiam} visitId={visitId} vi={vi} dangVi={chia?.vi} onDoi={setChia} />
         </div>
       ) : null}
 
@@ -1379,7 +1358,7 @@ export function NhomThu({
           </button>
         )}
       </div>
-      {!daThu && !mienPhi && chia?.coChuyenKhoan ? <p className="mt-2 text-meta text-warning">Tạo bill chuyển khoản: chờ xác minh khi tiền về, chưa tính là đã thu.</p> : null}
+      {!daThu && !mienPhi && chia?.coChuyenKhoan ? <p className="mt-2 text-meta text-warning">Tạo bill chuyển khoản: chờ xác minh khi tiền về, phần chuyển khoản chưa tính là đã thu.</p> : null}
     </div>
   );
 }

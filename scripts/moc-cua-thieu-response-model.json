@@ -17,7 +17,7 @@
     "src/clinicai/api/v1/routers/console.py": 1,
     "src/clinicai/api/v1/routers/cskh.py": 38,
     "src/clinicai/api/v1/routers/day_noi.py": 9,
-    "src/clinicai/api/v1/routers/dispatch.py": 28,
+    "src/clinicai/api/v1/routers/dispatch.py": 26,
     "src/clinicai/api/v1/routers/display.py": 2,
     "src/clinicai/api/v1/routers/doi_tac.py": 15,
     "src/clinicai/api/v1/routers/don_du_lieu_thu.py": 3,

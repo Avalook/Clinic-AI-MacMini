@@ -24,13 +24,16 @@ import {
 const doc = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
 // ── 1. Đọc danh mục lego từ Python ─────────────────────────────────────────
-const catalogue = doc("../../clinicai/permissions/catalogue.py");
+// catalogue.py đã quá trần kích thước: lego/quyền của khối tài chính nằm ở
+// quyen_tai_chinh.py và được nối vào MAN / QUYEN — đọc cả hai tệp.
+const taiChinh = doc("../../clinicai/permissions/quyen_tai_chinh.py");
+const catalogue = doc("../../clinicai/permissions/catalogue.py") + taiChinh;
 const khoiMan = catalogue.slice(
   catalogue.indexOf("MAN: dict[str, Man] = {"),
   catalogue.indexOf("LUON_BAT:"),
-);
+) + taiChinh;
 const LEGO = new Map<string, string[]>(
-  [...khoiMan.matchAll(/_lego\(\s*"(\w+)",\s*"[^"]*",\s*\[([^\]]*)\]/g)].map((m) => [
+  [...khoiMan.matchAll(/(?<!\w)_?lego\(\s*"(\w+)",\s*"[^"]*",\s*\[([^\]]*)\]/g)].map((m) => [
     m[1],
     [...m[2].matchAll(/"(\/[^"]*)"/g)].map((x) => x[1]),
   ]),
@@ -62,7 +65,7 @@ function trangCua(duong: string): string | null {
 }
 
 test("bộ đọc danh mục còn sống (chống xanh giả)", () => {
-  assert.equal(LEGO.size, 27, `đọc được ${LEGO.size} lego, danh mục chốt 27 (21 + Kế toán G5a + kho_vat_tu G8a − Việc cần xử lý 29/10 + Duyệt vật tư, Sửa giá thuốc 31/10 + Kho email G2b 09/11 + Xem bảng giá 11/11 + Thủ kho 08/12)`);
+  assert.equal(LEGO.size, 28, `đọc được ${LEGO.size} lego, danh mục chốt 28 (21 + Kế toán G5a + kho_vat_tu G8a − Việc cần xử lý 29/10 + Duyệt vật tư, Sửa giá thuốc 31/10 + Kho email G2b 09/11 + Xem bảng giá 11/11 + Thủ kho 08/12 + Nợ và ví khách 21/12)`);
   assert.ok(DUONG_LEGO.length >= 30, `chỉ đọc được ${DUONG_LEGO.length} màn lego`);
   assert.ok(QUYEN_DA_KHAI.size >= 40);
 });

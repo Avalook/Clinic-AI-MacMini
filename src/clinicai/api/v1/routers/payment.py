@@ -48,8 +48,8 @@ PaymentKind = Literal["thuoc", "dich_vu"]
 #: Quầy màn đang đứng (01/10/2026): thuốc và dịch vụ thu RIÊNG HẲN — khác loại
 #: tiền của lệnh thì 409 QUAY_KHAC_LOAI. Bỏ trống = lệnh không đi qua quầy.
 QuayThu = Literal["thuoc", "dich_vu"]
-#: QR vẫn NHẬN (client cũ không gãy) nhưng ghi là Chuyển khoản (01/10/2026).
-PaymentMethod = Literal["CASH", "TRANSFER", "QR"]
+#: QR vẫn NHẬN (client cũ không gãy) nhưng ghi là Chuyển khoản; VI = trả bằng ví.
+PaymentMethod = Literal["CASH", "TRANSFER", "QR", "VI"]
 
 
 class PhanThuRequest(BaseModel):
@@ -92,7 +92,9 @@ class PaymentRecordRequest(BaseModel):
     # Chia lần thu theo hình thức (Tiền mặt + Chuyển khoản) — 01/10/2026.
     phan: list[PhanThuRequest] | None = Field(default=None, max_length=5)
     quay: QuayThu | None = None
-    # Giảm giá (13/10/2026): loại + giá trị + lý do (bắt buộc).
+    # Khách trả lần này khi KHÁC hoá đơn dịch vụ: thiếu → còn thu tiếp, dư → vào ví.
+    thuc_thu: float | None = None
+    # Giảm giá: loại + giá trị + lý do (bắt buộc).
     discount_type: Literal["AMOUNT", "PERCENT"] | None = None
     discount_value: float | None = None
     discount_reason: str | None = Field(default=None, max_length=500)
@@ -120,8 +122,6 @@ class PaymentVoidRequest(BaseModel):
 @router.post("/payments")
 async def record_payment(
     body: PaymentRecordRequest,
-    # Resolve the stored target and active roster before any payment command;
-    # services still enforce the original money permissions and invariants.
     identity: StaffIdentity = Depends(get_current_identity),
     pool: asyncpg.Pool = Depends(get_db_pool),
     idem: IdempotencyGuard = Depends(idempotency_guard),
@@ -132,9 +132,8 @@ async def record_payment(
         pool, identity, visit_id=str(body.visit_id), kind=body.kind
     )
     if body.kind == "dich_vu":
-        # Lifecycle v1 Slice 3: tiền dịch vụ dùng BIÊN NHẬN TRONG CÙNG giao dịch
-        # (command_receipt) — một cơ chế chống trùng, khoá bắt buộc. Không đi
-        # qua IdempotencyGuard: biên nhận của nó lưu SAU giao dịch nghiệp vụ.
+        # Tiền dịch vụ dùng BIÊN NHẬN TRONG CÙNG giao dịch (command_receipt), khoá bắt
+        # buộc; không qua IdempotencyGuard (biên nhận của nó lưu SAU giao dịch).
         lan_thu = await PaymentService(pool).record_payment(
             visit_id=str(body.visit_id),
             kind=body.kind,
@@ -152,14 +151,15 @@ async def record_payment(
             discount_type=body.discount_type,
             discount_value=body.discount_value,
             discount_reason=body.discount_reason,
+            thuc_thu=body.thuc_thu,
         )
         return {
             "ok": True,
             **lan_thu,
             **await _gan_cong_ty(pool, identity, body, lan_thu),
         }
-    if body.chon is not None:
-        raise ValidationError("Lựa chọn dịch vụ chỉ đi kèm lần thu tiền dịch vụ.")
+    if body.chon is not None or body.thuc_thu is not None:
+        raise ValidationError("Lựa chọn dịch vụ / trả một phần chỉ có ở tiền dịch vụ.")
     idem = await idem.acquire(pool, actor_id=identity.auth_user_id)
     if idem.is_replay:
         return idem.cached_response  # type: ignore[return-value]
@@ -407,7 +407,7 @@ class HoanTienRequest(BaseModel):
     payment_cycle_id: UUID
     visit_id: UUID
     kind: PaymentKind
-    method: PaymentMethod
+    method: Literal["CASH", "TRANSFER", "QR"]  # hoàn luôn là tiền thật
     reason: str = Field(min_length=5, max_length=500)
     dong: list[DongHoanRequest] = Field(min_length=1)
     #: Hoàn chuyển khoản từ tài khoản nào (31/10/2026); bỏ trống = tài khoản đã
@@ -512,12 +512,12 @@ async def dong_khoan_hoan(
 
 # ── Hoàn tác lần thu (Tuyền 01/10/2026) ────────────────────────────────────
 # MỘT nút cho mọi lần thu: đã thu → huỷ phiếu; chuyển khoản chờ → huỷ lần chờ.
-# Ai giữ quyền thu đúng loại tiền ấy là làm được (service kiểm). Lý do tuỳ chọn.
+# Ai giữ quyền thu đúng loại tiền ấy là làm được (service kiểm). BẮT lý do (SKB v2).
 
 
 class HoanTacRequest(BaseModel):
     payment_cycle_id: UUID
-    ly_do: str | None = Field(default=None, max_length=500)
+    ly_do: str = Field(min_length=1, max_length=500, pattern=r"\S")
     quay: QuayThu | None = None
 
 

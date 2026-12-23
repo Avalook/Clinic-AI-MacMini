@@ -29,9 +29,8 @@ from __future__ import annotations
 import csv
 import io
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
 from typing import Any
 
 import asyncpg
@@ -41,6 +40,19 @@ from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import CLINIC_TZ, iso
 from clinicai.core.shifts import CAC_CA, NHAN_CA, ca_tu_settings, khung_chot_ca
 from clinicai.core.tran import canh_bao_neu_day
+from clinicai.services.bao_cao_hang_hoa import (
+    HANG_HOA_COT as _HANG_HOA_COT,
+)
+from clinicai.services.bao_cao_hang_hoa import (
+    HANG_HOA_JOIN as _HANG_HOA_JOIN,
+)
+from clinicai.services.bao_cao_hang_hoa import (
+    doanh_thu_hang_hoa,
+)
+from clinicai.services.bao_cao_hang_hoa import (
+    gom_hang_hoa as gom_hang_hoa,  # đưa lại ra ngoài: test cũ gọi qua module này
+)
+from clinicai.services.bao_cao_hang_hoa import so_tien as _tien
 from clinicai.services.bao_cao_thuoc_service import doc_thuoc_theo_khach
 from clinicai.services.cashier_board_service import doc_khoang_ngay
 from clinicai.services.chot_so_ca_service import (
@@ -55,29 +67,44 @@ from clinicai.services.co_so_bao_cao import (
     doc_co_so,
     doc_ds_co_so,
 )
+from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.phan_thu import (
     HINH_THUC_THU,
     chuan_hinh_thuc,
     doc_phan_db,
-    huy_rong_theo_phan,
     nhan_phan,
     phan_mot_hinh_thuc,
 )
-from clinicai.services.tai_khoan_nhan_service import (
-    CHUA_PHAN_LOAI,
-    ten_cac_tai_khoan,
+from clinicai.services.phan_thu import (
+    TEN_HINH_THUC as TEN_HINH_THUC_THU,
 )
+from clinicai.services.tai_chinh.doc.dong_tien import (
+    CO_TIEN_MAT,
+    SO_TIEN_MAT,
+    SuViecTien,
+)
+from clinicai.services.tai_chinh.doc.nghia_vu import khach_no_ky
+from clinicai.services.tai_chinh.doc.theo_nguoi_thu import bang_nguoi_thu, ten_nguoi_giu
+from clinicai.services.tai_chinh.doc.theo_thu_ngan import doc_bang_thu_ngan
+from clinicai.services.tai_chinh.doc.tien_bao_cao import (
+    TEN_LOAI,
+    huy_cua_phieu,
+    tien_bao_cao,
+)
+from clinicai.services.tai_chinh.doc.tong_dong_tien import (
+    khung_ngay,
+    su_viec_trong_khung,
+)
+from clinicai.services.tai_khoan_nhan_service import ten_cac_tai_khoan
+from clinicai.services.tien_thua_service import DAU_BU_NO, bao_cao_tien_thua
 from clinicai.services.xet_nghiem.thu_ho import doc_so_theo_ngay
 
 logger = structlog.get_logger(__name__)
 
-#: Hai hình thức (01/10/2026): QR cũ cộng vào Chuyển khoản. Một lần thu chia
-#: TM + CK cộng ĐÚNG từng phần vào từng dòng hình thức.
+#: Hai hình thức (QR cũ = CK); lần thu chia TM + CK cộng ĐÚNG từng phần vào dòng.
 HINH_THUC = HINH_THUC_THU
 TEN_HINH_THUC = {
-    "CASH": "Tiền mặt",
-    "TRANSFER": "Chuyển khoản",
-    "QR": "Chuyển khoản",
+    **TEN_HINH_THUC_THU,
     # Chỉ ở dòng thu hộ (sổ riêng, tham khảo).
     "MIXED": "Tiền mặt + Chuyển khoản",
     "HOAN": "Hoàn tiền",
@@ -102,7 +129,6 @@ def _nhan_doi(ma: object, tien_mat: object, chuyen_khoan: object) -> str:
     return TEN_HINH_THUC.get(str(ma), "")
 
 
-TEN_LOAI = {"dich_vu": "Dịch vụ", "thuoc": "Thuốc / vật tư"}
 _TRAN = 5000
 
 
@@ -133,43 +159,6 @@ def khung_ca(
     return goc + timedelta(minutes=lo), goc + timedelta(minutes=hi), nhan
 
 
-def _tien(v: Any) -> int:
-    if v is None:
-        return 0
-    if isinstance(v, (int, Decimal, float)):
-        return int(v)
-    try:
-        return int(Decimal(str(v)))
-    except Exception:  # noqa: BLE001 — số rác từ DB không làm sập báo cáo
-        return 0
-
-
-def _ngay_vn(v: Any) -> str | None:
-    if isinstance(v, datetime):
-        return v.astimezone(CLINIC_TZ).date().isoformat()
-    return None
-
-
-def _o_tien() -> dict[str, int]:
-    return {"thu": 0, "huy": 0, "hoan": 0, "thuc_thu": 0}
-
-
-def _chot(o: dict[str, int]) -> dict[str, int]:
-    o["thuc_thu"] = o["thu"] - o["huy"] - o["hoan"]
-    return o
-
-
-def _huy_rong(
-    so: int, phan: list[dict[str, Any]], c: Mapping[str, Any]
-) -> tuple[int, list[int]]:
-    return huy_rong_theo_phan(
-        so,
-        [{**p, "so_tien": _tien(p.get("so_tien"))} for p in phan],
-        _tien(c.get("da_hoan")),
-        _tien(c.get("da_hoan_tm")),
-    )
-
-
 def gom_bao_cao(
     *,
     tu: date,
@@ -182,30 +171,25 @@ def gom_bao_cao(
     doi_hinh_thuc: Iterable[Mapping[str, Any]] = (),
     so_luot_khong_chon_dich_vu_kham: int = 0,
     ten_tai_khoan: Mapping[str, str] | None = None,
+    dong_tien: Sequence[SuViecTien] = (),
+    ten_nguoi: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Gom mọi con số của báo cáo. Thuần — chỉ cộng những gì DB trả.
 
-    ``theo_tai_khoan`` (31/10/2026): phần CHUYỂN KHOẢN tách theo tài khoản nhận
-    (``tai_khoan_id`` của lần thu / khoản hoàn; không có → "Chưa phân loại").
-    Cộng các dòng = đúng dòng Chuyển khoản của ``theo_hinh_thuc``.
+    MỌI bảng tiền (tổng, hình thức, tài khoản, loại, người, ngày) = ``dong_tien``
+    (``su_viec_tien`` của khung đã lọc) qua ``tien_bao_cao`` (1b-E). Các dòng phiếu
+    chỉ còn làm DANH SÁCH: phiếu huỷ / hoàn, giảm giá, top dịch vụ, đếm lượt.
 
     ``lan_thu``: lần thu PAID/VOIDED có paid_at trong khoảng. ``hoan``: khoản
     hoàn PENDING/COMPLETED tạo trong khoảng. ``dong``: dòng hoá đơn (CLINIC) của
     các lần thu ấy, kèm ``cycle_id``. ``doi_tac``: ghi nhận đối tác đã thu còn
-    hiệu lực trong khoảng. ``doi_hinh_thuc``: các lần đổi hình thức ghi trong
-    khoảng (``method`` của ``lan_thu`` đã là hình thức hiệu lực).
+    hiệu lực trong khoảng. ``doi_hinh_thuc``: các lần đổi hình thức ghi trong khoảng.
     """
     lan_thu = list(lan_thu)
     hoan = list(hoan)
-    tong = _o_tien()
-    tong.update(
-        {"hoan_cho": 0, "so_phieu_thu": 0, "so_phieu_huy": 0, "so_phieu_hoan": 0}
-    )
-    theo_ht: dict[str, dict[str, int]] = {m: _o_tien() for m in (*HINH_THUC, "KHAC")}
-    theo_tk: dict[str | None, dict[str, int]] = {}
-    theo_loai: dict[str, dict[str, int]] = {k: _o_tien() for k in TEN_LOAI}
-    theo_nguoi: dict[str, dict[str, Any]] = {}
-    theo_ngay: dict[str, dict[str, int]] = {}
+    tien = tien_bao_cao(dong_tien, tu=tu, den=den, ten_tai_khoan=ten_tai_khoan)
+    huy_tien = huy_cua_phieu(dong_tien)
+    hoan_cho = 0
     ds_hoan_huy: list[dict[str, Any]] = []
     luot_da_thu: set[str] = set()
     luot_ban_le: set[str] = set()
@@ -213,56 +197,21 @@ def gom_bao_cao(
     cycle_paid: set[str] = set()
     dieu_chinh = {"so_phieu": 0, "tong": 0}
 
-    def ngay_o(n: str | None) -> dict[str, int] | None:
-        if n is None:
-            return None
-        if n not in theo_ngay:
-            theo_ngay[n] = {**_o_tien(), "so_phieu": 0}
-        return theo_ngay[n]
-
     for c in lan_thu:
-        so = _tien(c.get("amount"))
         phan = _phan(c)
         loai = c.get("kind") if c.get("kind") in TEN_LOAI else None
-        nguoi = str(c.get("nguoi_thu") or "Không rõ")
         # KHOÁ SỔ THEO CA (G4c): phiếu huỷ SAU khi ca của nó đã chốt → ở ca cũ
         # vẫn là đã thu (`huy_sau_chot`), phần huỷ là một dòng `chi_huy` riêng
         # theo GIỜ HUỶ ("điều chỉnh ca trước") — không trừ lùi số đã chốt.
         chi_huy = bool(c.get("chi_huy"))
-        huy = chi_huy or (c.get("status") == "VOIDED" and not c.get("huy_sau_chot"))
-        so_huy, huy_phan = _huy_rong(so, phan, c) if huy else (0, [])
+        # CANCELLED: lần trả trộn bị huỷ lúc chờ — tiền mặt đã cầm phải trả lại.
+        da_huy = c.get("status") in ("VOIDED", "CANCELLED")
+        huy = chi_huy or (da_huy and not c.get("huy_sau_chot"))
+        so_huy = huy_tien.get(str(c.get("id")), 0) if huy else 0
         if chi_huy:
             dieu_chinh["so_phieu"] += 1
             dieu_chinh["tong"] += so_huy
-        n = theo_nguoi.setdefault(nguoi, {"ten": nguoi, "so_phieu": 0, **_o_tien()})
-        d = ngay_o(_ngay_vn(c.get("closed_at" if chi_huy else "paid_at")))
-        for o in (tong, n, *([theo_loai[loai]] if loai else [])):
-            if not chi_huy:
-                o["thu"] += so
-            if huy:
-                o["huy"] += so_huy
-        # Theo hình thức: cộng TỪNG PHẦN (200k CK + 500k TM → hai dòng).
-        for i, p in enumerate(phan):
-            ht = chuan_hinh_thuc(p.get("hinh_thuc")) or "KHAC"
-            ds_o = [theo_ht[ht]]
-            if ht == "TRANSFER":
-                ds_o.append(theo_tk.setdefault(c.get("tai_khoan_id"), _o_tien()))
-            for o in ds_o:
-                if not chi_huy:
-                    o["thu"] += _tien(p.get("so_tien"))
-                if huy:
-                    o["huy"] += huy_phan[i]
-        if not chi_huy:
-            tong["so_phieu_thu"] += 1
-            n["so_phieu"] += 1
-        if d is not None:
-            if not chi_huy:
-                d["thu"] += so
-                d["so_phieu"] += 1
-            if huy:
-                d["huy"] += so_huy
         if huy:
-            tong["so_phieu_huy"] += 1
             ds_hoan_huy.append(
                 {
                     "loai": "huy",
@@ -298,20 +247,8 @@ def gom_bao_cao(
         so = _tien(r.get("amount"))
         xong = r.get("status") == "COMPLETED"
         loai = r.get("kind") if r.get("kind") in TEN_LOAI else None
-        ht = chuan_hinh_thuc(r.get("method")) or "KHAC"
-        if xong:
-            tong["hoan"] += so
-            tong["so_phieu_hoan"] += 1
-            theo_ht[ht]["hoan"] += so
-            if ht == "TRANSFER":
-                theo_tk.setdefault(r.get("tai_khoan_id"), _o_tien())["hoan"] += so
-            if loai:
-                theo_loai[loai]["hoan"] += so
-            d = ngay_o(_ngay_vn(r.get("completed_at") or r.get("created_at")))
-            if d is not None:
-                d["hoan"] += so
-        else:
-            tong["hoan_cho"] += so
+        if not xong:
+            hoan_cho += so
         ds_hoan_huy.append(
             {
                 "loai": "hoan",
@@ -337,7 +274,7 @@ def gom_bao_cao(
     for ln in dong:
         if str(ln.get("cycle_id")) not in cycle_paid:
             continue
-        if ln.get("source_type") == "prescription":
+        if ln.get("source_type") in ("prescription", "nap_vi"):
             continue
         ten = str(ln.get("ten") or "Không tên")
         t = top.setdefault(ten, {"ten": ten, "so_luong": 0.0, "doanh_thu": 0})
@@ -385,17 +322,7 @@ def gom_bao_cao(
         for r in doi_hinh_thuc
     ]
 
-    ngay_ds: list[dict[str, Any]] = []
-    if tu != den:
-        ngay = tu
-        while ngay <= den:
-            k = ngay.isoformat()
-            o = theo_ngay.get(k) or {**_o_tien(), "so_phieu": 0}
-            ngay_ds.append({"ngay": k, **_chot(o)})
-            ngay += timedelta(days=1)
-
     ds_hoan_huy.sort(key=lambda s: s["luc"] or "")
-    _chot(tong)
     giam_ds = [
         {
             "id": c.get("id"),
@@ -430,37 +357,11 @@ def gom_bao_cao(
     return {
         "tu": tu.isoformat(),
         "den": den.isoformat(),
-        "tong": tong,
+        **tien,
+        "tong": {**tien["tong"], "hoan_cho": hoan_cho},
         # G4c: huỷ phiếu của ca ĐÃ CHỐT, làm trong khoảng này (đã cộng vào huỷ).
         "dieu_chinh_ca_truoc": dieu_chinh,
-        "theo_hinh_thuc": [
-            {"ma": m, "ten": TEN_HINH_THUC.get(m, "Khác (dữ liệu cũ)"), **_chot(o)}
-            for m, o in theo_ht.items()
-            if m != "KHAC" or any(o.values())
-        ],
-        "theo_tai_khoan": [
-            {
-                "id": k,
-                "ten": (ten_tai_khoan or {}).get(k, "Tài khoản khác")
-                if k is not None
-                else CHUA_PHAN_LOAI,
-                **_chot(o),
-            }
-            for k, o in sorted(
-                theo_tk.items(),
-                key=lambda kv: (
-                    kv[0] is None,
-                    (ten_tai_khoan or {}).get(kv[0] or "", ""),
-                ),
-            )
-        ],
-        "theo_loai": [
-            {"ma": k, "ten": TEN_LOAI[k], **_chot(o)} for k, o in theo_loai.items()
-        ],
-        "theo_nguoi_thu": sorted(
-            (_chot(n) for n in theo_nguoi.values()),
-            key=lambda n: (-n["thuc_thu"], n["ten"]),
-        ),
+        "theo_nguoi_thu": bang_nguoi_thu(dong_tien, ten_nguoi),
         "hoan_huy": ds_hoan_huy,
         # Giảm giá (13/10/2026): chỉ lần thu còn hiệu lực. `thuc_thu` ở "tong" đã là
         # số thật sau giảm — khối này chỉ để thấy giảm bao nhiêu, vì sao, ai giảm.
@@ -493,7 +394,7 @@ def gom_bao_cao(
                 "gia_tri": c.get("discount_value"),
             }
             for c in lan_thu
-            if _tien(c.get("discount_amount")) > 0
+            if _tien(c.get("discount_amount")) > 0 and c.get("status") != "CANCELLED"
         ],
         "khach": {
             "so_luot_kham": int(so_luot_kham),
@@ -505,70 +406,7 @@ def gom_bao_cao(
         "doi_tac": {"tong": sum(d["so_tien"] for d in dt_ds), "dong": dt_ds},
         "doi_hinh_thuc": doi_ds,
         "top_dich_vu": top_ds,
-        "theo_ngay": ngay_ds,
     }
-
-
-def _so_luong(v: Any) -> float:
-    try:
-        return float(Decimal(str(v))) if v is not None else 0.0
-    except Exception:  # noqa: BLE001 — số rác từ DB không làm sập báo cáo
-        return 0.0
-
-
-def gom_hang_hoa(
-    ban: Iterable[Mapping[str, Any]], tra: Iterable[Mapping[str, Any]]
-) -> dict[str, dict[str, Any]]:
-    """ "Báo cáo cuối ngày về hàng hoá" (khuôn KiotViet), tách Thuốc / Dịch vụ.
-
-    ``ban``: dòng hoá đơn của lần thu PAID trong khoảng. ``tra``: dòng hoàn ĐÃ
-    XONG của khoản hoàn trong khoảng. Một mặt hàng = một ``hh_khoa``; doanh thu
-    thuần = doanh thu − giá trị trả; xếp doanh thu giảm dần như KiotViet. Thuần.
-    """
-    ra: dict[str, dict[str, dict[str, Any]]] = {k: {} for k in TEN_LOAI}
-
-    def o(r: Mapping[str, Any]) -> dict[str, Any] | None:
-        loai = r.get("kind")
-        if loai not in ra:
-            return None
-        khoa = str(r.get("hh_khoa") or r.get("hh_ten") or "?")
-        return ra[loai].setdefault(
-            khoa,
-            {"ma": r.get("hh_ma"), "ten": r.get("hh_ten") or "Không tên"}
-            | {"khoa": khoa}
-            | {"don_vi": r.get("hh_don_vi"), "sl_ban": 0.0, "doanh_thu": 0}
-            | {"sl_tra": 0.0, "gia_tri_tra": 0},
-        )
-
-    for r in ban:
-        if (m := o(r)) is not None:
-            m["sl_ban"] += _so_luong(r.get("so_luong"))
-            m["doanh_thu"] += _tien(r.get("thanh_tien"))
-    for r in tra:
-        if (m := o(r)) is not None:
-            m["sl_tra"] += _so_luong(r.get("so_luong"))
-            m["gia_tri_tra"] += _tien(r.get("thanh_tien"))
-    kq: dict[str, dict[str, Any]] = {}
-    for loai, mat_hang in ra.items():
-        dong = sorted(
-            (
-                {**m, "doanh_thu_thuan": m["doanh_thu"] - m["gia_tri_tra"]}
-                for m in mat_hang.values()
-            ),
-            key=lambda m: (-m["doanh_thu"], m["ten"]),
-        )
-        kq[loai] = {
-            "tong": {
-                "so_mat_hang": len(dong),
-                "sl_ban": sum(m["sl_ban"] for m in dong),
-                "doanh_thu": sum(m["doanh_thu"] for m in dong),
-                "sl_tra": sum(m["sl_tra"] for m in dong),
-                "gia_tri_tra": sum(m["gia_tri_tra"] for m in dong),
-                "doanh_thu_thuan": sum(m["doanh_thu_thuan"] for m in dong),
-            },
-            "dong": dong,
-        }
-    return kq
 
 
 def tach_theo_co_so(
@@ -584,6 +422,8 @@ def tach_theo_co_so(
     luot: Mapping[str | None, int],
     luot_khong_chon: Mapping[str | None, int],
     ten_tai_khoan: Mapping[str, str] | None = None,
+    dong_tien: Sequence[SuViecTien] = (),
+    ten_nguoi: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Báo cáo của TỪNG cơ sở — cùng khuôn ``gom_bao_cao``, cùng tập dòng DB.
 
@@ -603,6 +443,7 @@ def tach_theo_co_so(
     khoa: list[str | None] = list(ten)
     gap = {r.get("co_so") for r in (*lan_thu, *hoan, *doi_tac, *doi_hinh_thuc)}
     gap |= {k for k, n in (*luot.items(), *luot_khong_chon.items()) if n}
+    gap |= {s.co_so for s in dong_tien}
     # Cơ sở lạ (không còn trong danh mục) vẫn có phần riêng, rồi tới "chưa rõ".
     khoa += sorted(k for k in gap if k is not None and k not in ten)
     if None in gap:
@@ -626,6 +467,8 @@ def tach_theo_co_so(
             doi_hinh_thuc=cua(doi_hinh_thuc),
             so_luot_khong_chon_dich_vu_kham=int(luot_khong_chon.get(k, 0)),
             ten_tai_khoan=ten_tai_khoan,
+            dong_tien=[s for s in dong_tien if s.co_so == k],
+            ten_nguoi=ten_nguoi,
         )
         bc.pop("tu", None)
         bc.pop("den", None)
@@ -1032,6 +875,7 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
    AND ($5::timestamptz IS NULL OR pc.paid_at >= $5)
    AND ($6::timestamptz IS NULL OR pc.paid_at < $6)
    AND ($4::uuid IS NULL OR coalesce(v.location_id, ah.location_id) = $4::uuid)
+   AND pc.bill_revision IS DISTINCT FROM '{DAU_BU_NO}' -- tiền đã ở phiếu gốc
  ORDER BY pc.paid_at
  LIMIT 5000
 """
@@ -1047,19 +891,21 @@ assert _WHERE_THU in _LAN_THU_SQL, "_LAN_THU_SQL đổi dạng — sửa lại _
 #: của ngày / ca trước"); tiền thu ở lại ngày thu (``huy_sau_chot``).
 _HUY_SAU_CHOT_SQL = _LAN_THU_SQL.replace(
     _WHERE_THU,
-    f""" WHERE pc.clinic_id = $1::uuid AND pc.status = 'VOIDED'
-   AND pc.paid_at IS NOT NULL AND pc.closed_at IS NOT NULL
+    f""" WHERE pc.clinic_id = $1::uuid AND pc.closed_at IS NOT NULL
+   AND ((pc.status = 'VOIDED' AND pc.paid_at IS NOT NULL)
+        OR (pc.status = 'CANCELLED' AND {CO_TIEN_MAT}))
    AND (pc.closed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $2 AND $3
    AND ($5::timestamptz IS NULL OR pc.closed_at >= $5)
    AND ($6::timestamptz IS NULL OR pc.closed_at < $6)
    AND (NOT {_THU_TRONG_KHOANG} OR {_KHOA_LAN_THU})""",
 ).replace(" ORDER BY pc.paid_at", " ORDER BY pc.closed_at")
 
-#: Lần chờ chuyển khoản bị HUỶ trong khoảng (G4d, R1) — không phải tiền đã
-#: thu nên không cộng vào số nào; ghi chú riêng để kế toán đối chiếu sao kê
+#: Phần CHUYỂN KHOẢN của lần chờ bị HUỶ trong khoảng (G4d, R1) — không phải tiền
+#: đã thu nên không cộng vào số nào; ghi chú riêng để kế toán đối chiếu sao kê
 #: (huỷ nhầm khi tiền đã về thì sổ không còn dấu nào khác).
-_CK_HUY_SQL = """
-SELECT pc.kind, count(*) AS so_lan, coalesce(sum(pc.amount), 0) AS tong
+_CK_HUY_SQL = f"""
+SELECT pc.kind, count(*) AS so_lan,
+       coalesce(sum(pc.amount - {SO_TIEN_MAT}), 0) AS tong
   FROM payment_cycle pc
   LEFT JOIN visit v ON v.visit_id = pc.visit_id AND v.clinic_id = pc.clinic_id
   LEFT JOIN appointment ah
@@ -1100,38 +946,7 @@ SELECT r.refund_id::text AS refund_id, r.visit_id::text AS visit_id, r.kind,
  LIMIT 5000
 """
 
-#: Cột ``hh_*`` cho "Báo cáo cuối ngày về hàng hoá" (khuôn KiotViet): thuốc theo
-#: thuốc KHO (mã hàng = mã KiotViet), dịch vụ theo mã chỉ định nếu có. Thuốc bán
-#: theo đơn vị khác đơn vị gốc là một dòng riêng: 1 hộp + 3 gói không cộng thành 4.
-#: Dòng đơn vị gốc giữ khoá = mã thuốc, khối tồn kho gắn theo khoá đó.
-_HANG_HOA_COT = """
-       CASE WHEN bl.source_type = 'prescription' THEN c.ma_hang
-            WHEN bl.source_type = 'service_order' THEN so.service_code
-            ELSE kh.service_code END AS hh_ma,
-       coalesce(c.name_raw, bl.name_snapshot) AS hh_ten,
-       CASE WHEN _khac_goc THEN bl.unit ELSE coalesce(c.don_vi_ban, bl.unit) END
-           AS hh_don_vi,
-       coalesce(bl.drug_catalog_id::text
-                    || CASE WHEN _khac_goc THEN ':' || public.chuan_don_vi(bl.unit)
-                            ELSE '' END,
-                so.service_code, kh.service_code, bl.name_snapshot) AS hh_khoa
-""".replace(
-    "_khac_goc",
-    "(public.chuan_don_vi(bl.unit) <> ''"
-    " AND public.chuan_don_vi(c.don_vi_ban) <> ''"
-    " AND public.chuan_don_vi(bl.unit) <> public.chuan_don_vi(c.don_vi_ban))",
-)
-_HANG_HOA_JOIN = """
-  LEFT JOIN drug_catalog c ON c.id = bl.drug_catalog_id AND c.clinic_id = bl.clinic_id
-  LEFT JOIN service_order so
-    ON bl.source_type = 'service_order' AND so.id::text = bl.source_id
-   AND so.clinic_id = bl.clinic_id
-  -- Dòng khám: source_id "exam-<lượt>-selected-<service_price.id>".
-  LEFT JOIN service_price kh
-    ON bl.source_type = 'exam' AND kh.clinic_id = bl.clinic_id
-   AND kh.id::text = substring(bl.source_id from 'selected-(.*)$')
-"""
-
+#: Dòng hàng của các lần thu — cột hàng hoá ở ``bao_cao_hang_hoa``.
 _DONG_SQL = (
     """
 SELECT bl.payment_cycle_id::text AS cycle_id, bl.source_type, bl.kind,
@@ -1275,15 +1090,20 @@ class BaoCaoCuoiNgayService:
         async with self._pool.acquire() as conn:
             khung = None
             if a == b and ca:
-                khung = khung_ca(
-                    a,
-                    ca,
-                    await conn.fetchval(
-                        "SELECT settings FROM clinic WHERE id = $1::uuid", cid
-                    ),
-                )
+                khung = khung_ca(a, ca, await settings_ca_ngay(conn, cid, a))
             k5, k6 = (khung[0], khung[1]) if khung else (None, None)
             lan_thu = await conn.fetch(_LAN_THU_SQL, cid, a, b, cs, k5, k6)
+            # Tiền thật của khung (1b-E): một luật cho mọi bảng tiền.
+            dong_tien = [
+                s
+                for s in await su_viec_trong_khung(
+                    conn,
+                    clinic_id=cid,
+                    khung=khung_ngay(a, b, *(([k5], [k6]) if k5 and k6 else ())),
+                    co_so=cs,
+                )
+                if loai_loc is None or s.kind == loai_loc
+            ]
             huy_sau = await conn.fetch(_HUY_SAU_CHOT_SQL, cid, a, b, cs, k5, k6)
             hoan = await conn.fetch(_HOAN_SQL, cid, a, b, cs, k5, k6)
             # Xem ĐÚNG một ca đã chốt (một ngày, một ca, một cơ sở, cả hai loại
@@ -1331,13 +1151,12 @@ class BaoCaoCuoiNgayService:
                     _LUOT_KHONG_CHON_DICH_VU_KHAM_SQL, cid, a, b, cs, k5, k6
                 )
             }
-            # "Khách còn nợ: n — x đ" (01/10/2026): khoản đã ghi nợ lúc check-out
-            # còn CHƯA THU — tính tới hiện tại, không theo khoảng ngày.
+            # "Khách còn nợ": khoản CHƯA THU tính tới hiện tại, không theo khoảng ngày.
+            from clinicai.services.bao_cao_viec_tien_service import doc_viec_tien
             from clinicai.services.cong_no_service import doc_khach_con_no
+            from clinicai.services.tai_chinh.doc.dong_cuoi_ngay import dem_no_ky
 
             con_no = await doc_khach_con_no(conn, cid, location_id=cs)
-            from clinicai.services.bao_cao_viec_tien_service import doc_viec_tien
-
             can_xu_ly = await doc_viec_tien(
                 conn, cid, co_so=cs, loai=loai_loc, con_no=con_no
             )
@@ -1347,22 +1166,28 @@ class BaoCaoCuoiNgayService:
             # tính chung dịch vụ + thuốc nên báo cáo lọc một loại thì bỏ.
             from clinicai.services.so_no_service import doc_so_no_ky
 
+            luc = {
+                "tu_luc": k5 or datetime.combine(a, time(0), CLINIC_TZ),
+                "den_luc": k6
+                or datetime.combine(b + timedelta(days=1), time(0), CLINIC_TZ),
+            }
             so_no_ky = (
-                await doc_so_no_ky(
-                    conn,
-                    cid,
-                    tu_luc=k5 or datetime.combine(a, time(0), CLINIC_TZ),
-                    den_luc=k6
-                    or datetime.combine(b + timedelta(days=1), time(0), CLINIC_TZ),
-                    co_so=cs,
-                )
+                await doc_so_no_ky(conn, cid, **luc, co_so=cs)
                 if loai_loc is None
                 else None
             )
-            # Tiền thừa (06/10/2026, E2c): đã hoàn / giữ lại / còn treo — tiền
-            # DỊCH VỤ, báo cáo quầy thuốc không có.
-            from clinicai.services.tien_thua_service import bao_cao_tien_thua
-
+            dem_no = await dem_no_ky(conn, cid, **luc, co_so=cs) if so_no_ky else None
+            theo_thu_ngan = await doc_bang_thu_ngan(conn, cid, dong_tien, ten_tk)
+            ten_nguoi = await ten_nguoi_giu(conn, cid, dong_tien)
+            # H6 — khách còn nợ đầu / cuối kỳ (sổ nghĩa vụ; nợ chỉ có ở dịch vụ).
+            no_ky = (
+                await khach_no_ky(conn, cid, **luc, co_so=cs)
+                if loai_loc != "thuoc"
+                else None
+            )
+            # Doanh thu thuần theo mặt hàng: sổ doanh thu (tài chính chặng 4).
+            dt_hh = await doanh_thu_hang_hoa(conn, cid, **luc, co_so=cs)
+            # Tiền thừa: đã hoàn / giữ lại / còn treo — chỉ có ở tiền DỊCH VỤ.
             tien_thua = (
                 await bao_cao_tien_thua(conn, cid, a, b, co_so=cs)
                 if loai_loc != "thuoc"
@@ -1384,7 +1209,7 @@ class BaoCaoCuoiNgayService:
                 else None
             )
         lan_thu_ds = [dict(r) for r in lan_thu] + [
-            {**dict(r), "chi_huy": True} for r in huy_sau
+            {**dict(r), "chi_huy": r["status"] == "VOIDED"} for r in huy_sau
         ]
         hoan_ds = [dict(r) for r in hoan]
         doi_ht_ds = [dict(r) for r in doi_ht]
@@ -1407,9 +1232,12 @@ class BaoCaoCuoiNgayService:
             doi_hinh_thuc=doi_ht_ds,
             so_luot_khong_chon_dich_vu_kham=sum(luot_khong_chon.values()),
             ten_tai_khoan=ten_tk,
+            dong_tien=dong_tien,
+            ten_nguoi=ten_nguoi,
         )
-        bc["khach_con_no"] = con_no
-        bc["so_no_ky"] = so_no_ky
+        bc["khach_con_no"], bc["so_no_ky"] = con_no, so_no_ky
+        bc["theo_thu_ngan"], bc["dem_no"] = theo_thu_ngan, dem_no
+        bc["khach_no_ky"] = no_ky
         ck_huy_ds = [r for r in ck_huy if loai_loc is None or r["kind"] == loai_loc]
         bc["ck_cho_da_huy"] = {
             "so_lan": sum(int(r["so_lan"]) for r in ck_huy_ds),
@@ -1420,8 +1248,7 @@ class BaoCaoCuoiNgayService:
         bc["loai"] = loai_loc
         bc["ca"] = khung[2] if khung else None
         bc["thuoc_theo_khach"] = thuoc
-        # Hàng hoá chỉ của lần thu / khoản hoàn ĐÃ lọc loại (dong lấy theo mọi
-        # lần thu PAID, trước khi lọc loại).
+        # Hàng hoá chỉ của lần thu / khoản hoàn ĐÃ lọc loại (`dong` thì chưa lọc).
         da_thu = {
             r["id"]
             for r in lan_thu_ds
@@ -1432,6 +1259,7 @@ class BaoCaoCuoiNgayService:
         bc["hang_hoa"] = gom_hang_hoa(
             (r for r in dong_ds if r.get("cycle_id") in da_thu),
             (dict(r) for r in tra_hang if r["refund_id"] in da_hoan),
+            (r for r in dt_hh if loai_loc is None or r["kind"] == loai_loc),
         )
         if loai_loc != "dich_vu":
             # G6: khối `kho` (tồn đầu/nhập/giao/trả/cuối + kiểm kê) vào từng dòng
@@ -1485,6 +1313,8 @@ class BaoCaoCuoiNgayService:
                 luot=luot,
                 luot_khong_chon=luot_khong_chon,
                 ten_tai_khoan=ten_tk,
+                dong_tien=dong_tien,
+                ten_nguoi=ten_nguoi,
             )
         # KHOÁ SỔ THEO CA (G4c): ca đã chốt → đúng số lúc chốt + phần phát sinh
         # sau chốt (để không gì bị giấu). Ca chưa chốt: số sống như cũ.

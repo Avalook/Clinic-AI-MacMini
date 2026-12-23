@@ -76,8 +76,12 @@ class TestPhamViPhongKham:
 
 class TestGhiDeCaCum:
     def test_ghi_ca_cum_ca_lam_viec_chu_khong_va_tung_ca(self) -> None:
-        """`jsonb_set` vào `{ca_lam_viec}`, không vào `{ca_lam_viec,SANG}`."""
-        nguon = inspect.getsource(router_config.sua_ca_lam_viec)
+        """`jsonb_set` vào `{ca_lam_viec}`, không vào `{ca_lam_viec,SANG}`. Câu SQL
+        ghi nằm ở ``gio_ca_theo_ngay.luu_gio_ca`` (1c) — router chỉ gọi nó."""
+        from clinicai.services import gio_ca_theo_ngay
+
+        assert "luu_gio_ca(" in inspect.getsource(router_config.sua_ca_lam_viec)
+        nguon = inspect.getsource(gio_ca_theo_ngay.luu_gio_ca)
         assert "'{ca_lam_viec}'" in nguon
         for ma in ("{ca_lam_viec,SANG}", "{ca_lam_viec,CHIEU}", "{ca_lam_viec,TOI}"):
             assert ma not in nguon, "vá từng ca sẽ để ca cũ nằm im trong cấu hình"
@@ -168,6 +172,15 @@ def _ai() -> StaffIdentity:
     )
 
 
+def _ghi_settings_ca(conn: _Conn) -> list[tuple[Any, ...]]:
+    """Các lần ghi giờ ca vào ``clinic.settings`` (không tính ``gio_ca_hieu_luc``)."""
+    return [
+        a
+        for s, a in conn.da_ghi
+        if "UPDATE public.clinic" in s and "'{ca_lam_viec}'" in s
+    ]
+
+
 def _yeu_cau(**doi: dict[str, str]) -> CaLamViecRequest:
     cum = {**CA_DANG_DUNG, **doi}
     return CaLamViecRequest(
@@ -207,12 +220,14 @@ async def test_sua_hop_le_thi_ghi_dung_mot_lan_va_dung_cum() -> None:
         pool=_Pool(conn),
     )
     assert ra["ok"] is True
-    assert len(conn.da_ghi) == 1, "chỉ ghi một lần"
-    sql, args = conn.da_ghi[0]
-    assert "'{ca_lam_viec}'" in sql
-    ghi = json.loads(args[1])
+    ghi_settings = _ghi_settings_ca(conn)
+    assert len(ghi_settings) == 1, "chỉ ghi clinic.settings một lần"
+    ghi = json.loads(ghi_settings[0][1])
     assert ghi["TOI"] == {"bat_dau": "18:00", "ket_thuc": "21:00"}
     assert set(ghi) == {"SANG", "CHIEU", "TOI"}, "ghi đè CẢ CỤM"
+    # Tài chính 1c: cùng cụm ấy thành giờ ca "từ hôm nay" — ngày cũ giữ giờ cũ.
+    tu_nay = [a for s, a in conn.da_ghi if "VALUES" in s and "gio_ca_hieu_luc" in s]
+    assert len(tu_nay) == 1 and json.loads(tu_nay[0][2]) == ghi
 
 
 @pytest.mark.asyncio
@@ -281,7 +296,7 @@ async def test_ghi_ra_dang_nao_thi_doc_lai_dung_dang_ay() -> None:
         identity=_ai(),
         pool=_Pool(conn),
     )
-    _sql, args = conn.da_ghi[0]
+    args = _ghi_settings_ca(conn)[0]
 
     doc_lai = ca_tu_settings(json.dumps({"ca_lam_viec": json.loads(args[1])}))
     assert doc_lai == {

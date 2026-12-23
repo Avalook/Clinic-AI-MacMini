@@ -46,6 +46,7 @@ from tests.services.test_mo_phong_dong_tien_db import (  # noqa: F401
 )
 from tests.services.test_thu_tien_xep_phong_mang_sang_db import Ca, _dung
 from tests.services.test_tien_thuoc_cp1_db import tao_quay
+from tests.tien_mat_cho_ck import tien_mat_cho_ck, trong_khung
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 TEN_TIEN = ("thu", "huy", "hoan", "thuc_thu")
@@ -71,18 +72,22 @@ class So:
 
 
 async def doc_so(pool: asyncpg.Pool, clinic: str, tu: datetime, den: datetime) -> So:
-    bills = await pool.fetch(
-        "SELECT payment_cycle_id::text id, amount, status, paid_at, closed_at"
+    """Đáp án tính thẳng từ bảng gốc. Phiếu trả bằng ví vẫn là hoá đơn nhưng không vào
+    thu, huỷ (không phải tiền mới); tiền gửi vào ví vào két nhưng không lên hoá đơn."""
+    moi_phieu = await pool.fetch(
+        "SELECT payment_cycle_id::text id, amount, status, paid_at, closed_at, method"
         " FROM payment_cycle WHERE clinic_id = $1::uuid",
         clinic,
     )
+    bills = [b for b in moi_phieu if b["method"] != "VI"]  # phiếu có tiền thật
     refunds = await pool.fetch(
         "SELECT refund_id::text id, payment_cycle_id::text cycle_id, amount, status,"
-        " completed_at FROM payment_refund WHERE clinic_id = $1::uuid",
+        " completed_at FROM payment_refund WHERE clinic_id = $1::uuid"
+        " AND method IS DISTINCT FROM 'VI'",
         clinic,
     )
     lines = await pool.fetch(
-        "SELECT id::text, payment_cycle_id::text cycle_id, line_total"
+        "SELECT id::text, payment_cycle_id::text cycle_id, line_total, source_type"
         " FROM payment_bill_line WHERE clinic_id = $1::uuid"
         " AND billing_owner = 'CLINIC'",  # chỉ dòng phòng khám thu mới lên hoá đơn
         clinic,
@@ -93,14 +98,13 @@ async def doc_so(pool: asyncpg.Pool, clinic: str, tu: datetime, den: datetime) -
         clinic,
     )
 
-    def trong(t: Any) -> bool:
-        return isinstance(t, datetime) and tu <= t < den
-
-    thu = sum(int(b["amount"]) for b in bills if trong(b["paid_at"]))
+    trong = trong_khung(tu, den)
+    tm_vao, tm_ra = await tien_mat_cho_ck(pool, clinic, tu, den)
+    thu = tm_vao + sum(int(b["amount"]) for b in bills if trong(b["paid_at"]))
     hoan_xong = [r for r in refunds if r["status"] == "COMPLETED"]
     hoan = sum(int(r["amount"]) for r in hoan_xong if trong(r["completed_at"]))
     # Huỷ phiếu đã hoàn một phần chỉ trả lại phần còn trong két (đã hoàn nằm ở `hoan`).
-    huy = sum(
+    huy = tm_ra + sum(
         max(
             int(b["amount"])
             - sum(int(r["amount"]) for r in hoan_xong if r["cycle_id"] == b["id"]),
@@ -117,30 +121,26 @@ async def doc_so(pool: asyncpg.Pool, clinic: str, tu: datetime, den: datetime) -
             hoan_dong[x["line_id"]] = hoan_dong.get(x["line_id"], 0) + int(x["amount"])
     phieu: dict[str, tuple[int, str, int, int, int, bool]] = {}
     xuat: dict[str, int] = {}
-    for b in bills:
+    for b in moi_phieu:
         mine = [x for x in lines if x["cycle_id"] == b["id"]]
-        r_co = sum(
-            int(r["amount"])
-            for r in hoan_xong
-            if r["cycle_id"] == b["id"] and r["id"] in co_dong
-        )
-        r_khong = sum(
-            int(r["amount"])
-            for r in hoan_xong
-            if r["cycle_id"] == b["id"] and r["id"] not in co_dong
-        )
-        tong_dong = sum(int(x["line_total"]) for x in mine)
+        hoan_b = [r for r in hoan_xong if r["cycle_id"] == b["id"]]
+        r_co = sum(int(r["amount"]) for r in hoan_b if r["id"] in co_dong)
+        r_khong = sum(int(r["amount"]) for r in hoan_b) - r_co
         phieu[b["id"]] = (
             int(b["amount"]),
             b["status"],
-            tong_dong,
+            sum(int(x["line_total"]) for x in mine),
             r_co,
             r_khong,
             trong(b["paid_at"]),
         )
         xuat[b["id"]] = sum(
             t
-            for t in (int(x["line_total"]) - hoan_dong.get(x["id"], 0) for x in mine)
+            for t in (
+                int(x["line_total"]) - hoan_dong.get(x["id"], 0)
+                for x in mine
+                if x["source_type"] != "nap_vi"
+            )
             if t > 0
         )
     return So(thu, huy, hoan, phieu, xuat)

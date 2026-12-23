@@ -38,6 +38,7 @@ import asyncpg
 
 from clinicai.services.cashier_board_service import clean_name, norm_name
 from clinicai.services.dich_vu_ten import cac_khoa_ten, khoa_ten_chup
+from clinicai.services.tai_chinh import chinh_hoa_don as chinh
 
 CLINIC = "CLINIC"
 EXTERNAL = "EXTERNAL_PARTNER"
@@ -61,13 +62,12 @@ class DongHoaDon:
     # Vì sao dòng này chưa thu được (thiếu giá, mâu thuẫn giá, chưa xác định
     # thuốc kho, thiếu số lượng). Rỗng = thu được.
     van_de: str | None = None
-    # Dòng phụ thu / vật tư đi kèm chỉ định (Bio, G9): chỉ định dịch vụ cha. Cho
-    # quầy nối tick với lựa chọn của cha và cho luật nợ; source_id vẫn là ID
-    # dòng để ghi sổ.
+    # Phụ thu / vật tư đi kèm chỉ định (Bio, G9): chỉ định cha — quầy nối tick, luật nợ.
     order_id: str | None = None
-    # Thuốc bán theo đơn vị khác đơn vị gốc: hệ số về đơn vị gốc lúc này. Ảnh chụp
-    # giữ lại để giao / khách trả không đọc nhầm hệ số đã sửa ở danh mục. Không vào
-    # `revision`: đơn vị + đơn giá đã có ở đó, hệ số không đổi tiền.
+    # Dòng trả nốt: id dòng còn thiếu của lần thu trước (`tai_chinh/thu_mot_phan`).
+    tra_cho: str | None = None
+    # Thuốc bán theo đơn vị khác đơn vị gốc: hệ số về đơn vị gốc, chụp lại để giao /
+    # trả không đọc nhầm hệ số sửa sau. Không vào `revision`: không đổi tiền.
     he_so: Decimal | None = None
     # Thuốc chưa thu, quầy + kho thiếu: khoá; "Chỉ còn N" / hết hẳn (`hoa_don_thuoc`).
     ly_do_khoa: str | None = None
@@ -82,14 +82,14 @@ class HoaDon:
     dong: list[DongHoaDon] = field(default_factory=list)
     # Vấn đề của CẢ LƯỢT, không thuộc dòng nào (vd tiền cũ không truy được).
     van_de_luot: list[str] = field(default_factory=list)
-    # Cảnh báo chỉ để người thu biết, KHÔNG khoá hoá đơn (vd đang dùng giá mặc
-    # định vì chưa chọn dịch vụ khám con).
+    # Cảnh báo chỉ để người thu biết, KHÔNG khoá hoá đơn (vd đang dùng giá mặc định).
     canh_bao: list[str] = field(default_factory=list)
     # ĐỐI TÁC TỰ THU (Tuyền chốt 27/09/2026, Q1): dịch vụ khách trả TRỰC TIẾP
-    # cho đối tác. Quầy HIỆN (kèm giá tham khảo) nhưng không cộng, không vào
-    # dấu hoá đơn, không vào ảnh chụp lần thu — nó không phải khoản của phòng
-    # khám. Chỉ hoá đơn CÒN NỢ điền phần này.
+    # cho đối tác. Quầy HIỆN (kèm giá tham khảo) nhưng không cộng, không vào dấu
+    # hoá đơn, không vào ảnh chụp lần thu. Chỉ hoá đơn CÒN NỢ điền phần này.
     dong_doi_tac: list[DongHoaDon] = field(default_factory=list)
+    # Giá trước khi trừ nợ đã xoá (sổ doanh thu đọc) — ``tai_chinh/chinh_hoa_don``.
+    truoc_xoa: dict[tuple[str, str], int] = field(default_factory=dict)
     # Đối tác đã ghi nhận thu tiền cho chỉ định nào (source_id → ghi nhận).
     doi_tac_da_thu: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Dòng thuốc KHOÁ vì hết hàng (`thuoc.hoa_don_thuoc`): hiện, không cộng, không
@@ -629,17 +629,17 @@ _CON_TINH_TIEN = """
         IN ('PENDING', 'IN_PROGRESS', 'COMPLETED')
 """
 
-#: Buổi của LIỆU TRÌNH (08/10/2026, Q2): giá = đơn giá CHỐT của liệu trình,
-#: không phải bảng giá hiện hành; buổi dùng tiền trả trước (``lb.tra_truoc``)
-#: không vào hoá đơn còn nợ (điều kiện ở ``hoa_don_con_no``).
+#: Không theo bảng giá hiện hành: buổi LIỆU TRÌNH theo đơn giá CHỐT, việc làm xong
+#: theo giá LÚC XONG. Buổi dùng tiền trả trước (``lb.tra_truoc``) không vào hoá đơn
+#: còn nợ (điều kiện ở ``hoa_don_con_no``).
 _GIA_CHI_DINH = """
-SELECT o.id::text AS id, o.visit_id::text AS visit_id, o.service_name,
-       o.service_code,
-       CASE WHEN lt.id IS NOT NULL THEN ARRAY[lt.don_gia]
+SELECT o.id::text AS id, o.visit_id::text AS visit_id, o.service_name, o.service_code,
+       CASE WHEN coalesce(lt.don_gia, o.gia_luc_xong) IS NOT NULL
+            THEN ARRAY[coalesce(lt.don_gia, o.gia_luc_xong)]
             ELSE coalesce(array_agg(pr.unit_price)
                           FILTER (WHERE pr.unit_price IS NOT NULL), '{{}}')
        END AS gia,
-       CASE WHEN lt.id IS NOT NULL THEN ARRAY['CLINIC']::text[]
+       CASE WHEN coalesce(lt.don_gia, o.gia_luc_xong) IS NOT NULL THEN ARRAY['CLINIC']
             ELSE coalesce(array_agg(DISTINCT pr.billing_owner)
                           FILTER (WHERE pr.billing_owner IS NOT NULL), '{{}}')
        END AS ben_thu
@@ -788,8 +788,8 @@ SELECT vi.visit_id::text AS visit_id,
 """
 
 _PHI_KHAM_CHON_LO_SQL = """
-SELECT l.visit_id::text AS visit_id,
-       sp.id::text AS id, sp.name, sp.ten_cu, sp.unit_price, sp.billing_owner
+SELECT l.visit_id::text AS visit_id, coalesce(l.don_gia, sp.unit_price) AS unit_price,
+       sp.id::text AS id, sp.name, sp.ten_cu, sp.billing_owner
   FROM public.luot_phi_kham l
   JOIN public.service_price sp
     ON sp.id = l.service_price_id AND sp.clinic_id = l.clinic_id
@@ -1077,6 +1077,7 @@ async def hoa_don_con_no_lo(
         if v in unknown:
             hd.van_de_luot.append(THU_CU_KHONG_TRUY_DUOC)
         ket_qua[v] = hd
+    await chinh.chinh_hoa_don(conn, clinic_id, ket_qua, kham)  # M6, nợ đã xoá
     ids_doi_tac = [
         d.source_id
         for hd in ket_qua.values()
@@ -1236,7 +1237,7 @@ async def hoa_don_theo_anh_chup(
         legacy_line = _dong_kham_legacy(visit_id, kham or {})
         if legacy_line is not None:
             hd.dong.append(legacy_line)
-    return hd
+    return await chinh.chinh_theo_anh_chup(conn, clinic_id, hd, kham, cycle_id)
 
 
 async def tinh_hoa_don(

@@ -231,9 +231,10 @@ async def _thu(q: Quay, kind: str, **kw) -> None:  # type: ignore[no-untyped-def
 
 
 async def _phieu(q: Quay, kind: str) -> asyncpg.Record | None:
-    return await q.pool.fetchrow(
-        "SELECT id, amount, status, payment_cycle_id, bill_revision FROM payment"
-        " WHERE visit_id = $1::uuid AND kind = $2",
+    return await q.pool.fetchrow(  # lần thu PAID mới nhất của lượt + loại
+        "SELECT payment_cycle_id, amount, status, bill_revision FROM payment_cycle"
+        " WHERE visit_id = $1::uuid AND kind = $2 AND status = 'PAID'"
+        " ORDER BY paid_at DESC, created_at DESC LIMIT 1",
         q.visit_id,
         kind,
     )
@@ -492,8 +493,7 @@ async def _thu_kham(q: Quay) -> str:
 
 
 async def test_da_thu_a_gia_doi_roi_gui_lai_a_van_thanh_cong(q: Quay) -> None:
-    # "Gửi lại vì mất phản hồi" nhận ra bằng CÙNG Idempotency-Key (biên nhận trong
-    # giao dịch). Cùng khoá + cùng nội dung → trả đúng lần thu cũ.
+    # Gửi lại vì mất phản hồi = CÙNG Idempotency-Key + nội dung → trả lần thu cũ.
     khoa = f"test-{uuid.uuid4().hex}"
     rev_a = (await _hd(q, "dich_vu")).revision
     await _thu(q, "dich_vu", bill_revision=rev_a, key=khoa)
@@ -556,10 +556,11 @@ async def _giu_khoa_luot_roi_thu(q: Quay, lenh) -> None:  # type: ignore[no-unty
         await asyncio.sleep(0.4)
         assert not viec.done(), "lệnh đổi dòng thuốc không chờ khoá lượt"
         await conn.execute(
-            "INSERT INTO payment (clinic_id, visit_id, clinic_patient_id, kind,"
-            " status, amount, paid_by_staff_id, paid_at)"
-            " SELECT clinic_id, visit_id, clinic_patient_id, 'thuoc', 'PAID', 50000,"
-            " $2::uuid, now() FROM visit WHERE visit_id = $1::uuid",
+            "INSERT INTO payment_cycle (payment_cycle_id, clinic_id, visit_id, kind,"
+            " amount, bill_revision, method, status, created_by, paid_at,"
+            " confirmed_by) SELECT gen_random_uuid(), clinic_id, visit_id, 'thuoc',"
+            " 50000, 'test-giu-khoa', 'CASH', 'PAID', $2::uuid, now(), $2::uuid"
+            " FROM visit WHERE visit_id = $1::uuid",
             q.visit_id,
             q.thu_ngan.staff_id,
         )
@@ -618,9 +619,8 @@ async def test_thu_va_doi_thuoc_dong_thoi_khong_ra_hai_su_that(q: Quay) -> None:
         await ph.xac_dinh_thuoc(
             identity=q.duoc_si, prescription_id=rx, drug_catalog_id=a
         )
-        # CP3: lô chọn TRƯỚC khi thu (không phải trong lúc đua) — thu tiền thuốc
-        # đòi đủ lô. Đổi thuốc khi đã có lô thì bị từ chối; bất biến cần đo
-        # vẫn là ảnh chụp và dòng đơn cùng một thuốc.
+        # CP3: lô chọn TRƯỚC khi thu (thu thuốc đòi đủ lô; đổi thuốc khi đã có lô
+        # bị từ chối). Bất biến cần đo: ảnh chụp và dòng đơn cùng một thuốc.
         await _du_lo(q)
         await asyncio.gather(
             _thu(q, "thuoc", du_lo=False),

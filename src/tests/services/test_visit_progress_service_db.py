@@ -36,9 +36,9 @@ async def test_visit_progress_db_appointmentless_and_appointment(
     pool: asyncpg.Pool,
 ) -> None:
     """Kiểm tra query _PROGRESS_SQL thật trên DB:
-    - Visit 1 có appointment, payment PAID -> appointment_id và paid_kinds.
-    - Visit 2 không appointment (walk-in), payment PAID -> appointment_id None.
-    - Visit 3 có payment VOIDED -> không tính vào paid_kinds.
+    - Visit 1 có appointment, lần thu PAID -> appointment_id và paid_kinds.
+    - Visit 2 không appointment (walk-in), lần thu PAID -> appointment_id None.
+    - Visit 3 có lần thu VOIDED -> không tính vào paid_kinds.
     """
     svc = VisitProgressService(pool)
     hom_nay = datetime.now(_VN).date()
@@ -108,8 +108,8 @@ async def test_visit_progress_db_appointmentless_and_appointment(
         pid,
         aid1,
     )
-    # Payment PAID cho Visit 1
-    pay1_id = str(uuid.uuid4())
+    # Lần thu PAID cho Visit 1 (chỉ payment_cycle — bảng `payment` ngừng ghi
+    # 22/12/2026)
     cycle1_id = str(uuid.uuid4())
     await pool.execute(
         """
@@ -122,22 +122,6 @@ async def test_visit_progress_db_appointmentless_and_appointment(
         cycle1_id,
         CLINIC,
         vid1,
-    )
-    await pool.execute(
-        """
-        INSERT INTO payment (
-            id, clinic_id, visit_id, payment_cycle_id,
-            kind, amount, status, paid_at
-        )
-        VALUES (
-            $1::uuid, $2::uuid, $3::uuid, $4::uuid,
-            'dich_vu', 200000, 'PAID', now()
-        )
-        """,
-        pay1_id,
-        CLINIC,
-        vid1,
-        cycle1_id,
     )
 
     # 4. Tạo Visit 2 (walk-in, appointment_id = NULL)
@@ -154,8 +138,7 @@ async def test_visit_progress_db_appointmentless_and_appointment(
         CLINIC,
         pid,
     )
-    # Payment PAID cho Visit 2
-    pay2_id = str(uuid.uuid4())
+    # Lần thu PAID cho Visit 2
     cycle2_id = str(uuid.uuid4())
     await pool.execute(
         """
@@ -169,24 +152,8 @@ async def test_visit_progress_db_appointmentless_and_appointment(
         CLINIC,
         vid2,
     )
-    await pool.execute(
-        """
-        INSERT INTO payment (
-            id, clinic_id, visit_id, payment_cycle_id,
-            kind, amount, status, paid_at
-        )
-        VALUES (
-            $1::uuid, $2::uuid, $3::uuid, $4::uuid,
-            'dich_vu', 300000, 'PAID', now()
-        )
-        """,
-        pay2_id,
-        CLINIC,
-        vid2,
-        cycle2_id,
-    )
 
-    # 5. Tạo Visit 3 (walk-in, appointment_id = NULL) nhưng payment bị VOIDED
+    # 5. Tạo Visit 3 (walk-in, appointment_id = NULL) nhưng lần thu bị VOIDED
     vid3 = str(uuid.uuid4())
     await pool.execute(
         """
@@ -200,42 +167,21 @@ async def test_visit_progress_db_appointmentless_and_appointment(
         CLINIC,
         pid,
     )
-    pay3_id = str(uuid.uuid4())
     cycle3_id = str(uuid.uuid4())
     await pool.execute(
         """
         INSERT INTO payment_cycle (
             payment_cycle_id, clinic_id, visit_id,
-            kind, amount, status, legacy, paid_at, closed_at
+            kind, amount, status, legacy, paid_at, closed_at, close_reason
         )
         VALUES (
             $1::uuid, $2::uuid, $3::uuid,
-            'dich_vu', 150000, 'VOIDED', true, now(), now()
+            'dich_vu', 150000, 'VOIDED', true, now(), now(), 'Thu nhầm hoá đơn'
         )
         """,
         cycle3_id,
         CLINIC,
         vid3,
-    )
-    staff_id = await pool.fetchval("SELECT id FROM staff LIMIT 1")
-    await pool.execute(
-        """
-        INSERT INTO payment (
-            id, clinic_id, visit_id, payment_cycle_id,
-            kind, amount, status, paid_at, voided_at,
-            voided_by_staff_id, void_reason
-        )
-        VALUES (
-            $1::uuid, $2::uuid, $3::uuid, $4::uuid,
-            'dich_vu', 150000, 'VOIDED', now(), now(),
-            $5::uuid, 'Thu nhầm hoá đơn'
-        )
-        """,
-        pay3_id,
-        CLINIC,
-        vid3,
-        cycle3_id,
-        staff_id,
     )
 
     # 6. Chạy for_range

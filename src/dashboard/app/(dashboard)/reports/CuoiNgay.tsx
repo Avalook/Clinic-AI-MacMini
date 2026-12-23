@@ -105,13 +105,12 @@ interface BaoCao {
     ly_do: string | null;
   }[];
   top_dich_vu: { ten: string; so_luong: number; doanh_thu: number }[];
-  /** Tiền thừa của các lượt trong khoảng (06/10/2026): đã hoàn / giữ lại / còn
-   *  treo (chưa hoàn, chưa giữ lại). Báo cáo quầy thuốc: null. */
+  /** Tiền thừa của các lượt trong khoảng: đã hoàn / còn trong ví khách (sổ
+   *  nghĩa vụ). Báo cáo quầy thuốc: null. */
   tien_thua?: {
     da_hoan: number;
-    giu_lai: number;
-    con_treo: number;
-    so_luot_con_treo: number;
+    trong_vi: number;
+    so_luot_trong_vi: number;
   } | null;
   /** Khách còn nợ (01/10/2026): khoản ghi nợ lúc check-out còn CHƯA THU — tính
    *  tới hiện tại, không theo khoảng ngày. */
@@ -239,7 +238,7 @@ export default function CuoiNgay({ coSo = [], dayDu = false, access, ngay }: { n
     const doc = frame.contentDocument;
     if (!doc || !frame.contentWindow) { frame.remove(); return; }
     const style = doc.createElement("style");
-    style.textContent = "body{font:14px system-ui;padding:24px;color:#102a43}h1{font-size:20px}h3{background:#f5f8fb;padding:12px}dl{margin:0}dl>div{display:flex;justify-content:space-between;border-bottom:1px solid #e5e9f0;padding:12px}dd{margin:0}p{font-size:12px}";
+    style.textContent = "body{font:14px system-ui;padding:24px;color:#102a43}h1{font-size:20px}h3{background:#f5f8fb;padding:12px}dl{margin:0}dl>div{display:flex;justify-content:space-between;border-bottom:1px solid #e5e9f0;padding:12px}dd{margin:0;text-align:right}p{font-size:12px}button{all:unset}a{color:inherit;text-decoration:none}dl a[class*='print:hidden'],[role=tablist]{display:none}span[class*=block]{display:block;font-size:12px}ul{list-style:none;padding:0 12px}li{display:flex;justify-content:space-between}table{width:100%;border-collapse:collapse}th,td{padding:6px;border-bottom:1px solid #e5e9f0;text-align:right}th:first-child{text-align:left}";
     doc.head.appendChild(style);
     const titre = doc.createElement("h1"); titre.textContent = "Báo cáo cuối ngày";
     const meta = doc.createElement("p");

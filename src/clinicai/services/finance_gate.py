@@ -287,22 +287,22 @@ def derive_finance_state(f: OrderFinanceFacts) -> FinanceDecision:
 _FACTS_SQL = """
 WITH o AS (
     SELECT id, clinic_id, visit_id, selection_status, exec_status,
-           execution_status, service_code
+           execution_status, service_code, gia_luc_xong
       FROM public.service_order
      WHERE clinic_id = $1::uuid AND id = ANY($2::uuid[])
 ),
 gia AS (
-    -- Buổi liệu trình: đơn giá CHỐT của liệu trình (cùng luật hoá đơn).
-    SELECT o.id,
-           CASE WHEN lt.id IS NOT NULL THEN ARRAY[lt.don_gia]
+    -- Liệu trình: đơn giá CHỐT; việc đã xong: giá LÚC XONG (cùng luật hoá đơn).
+    SELECT o.id, CASE WHEN coalesce(lt.don_gia, o.gia_luc_xong) IS NOT NULL
+                THEN ARRAY[coalesce(lt.don_gia, o.gia_luc_xong)]
                 ELSE coalesce(array_agg(pr.unit_price)
                               FILTER (WHERE pr.unit_price IS NOT NULL), '{}')
            END AS gia,
-           CASE WHEN lt.id IS NOT NULL THEN ARRAY['CLINIC']::text[]
+           CASE WHEN coalesce(lt.don_gia, o.gia_luc_xong) IS NOT NULL
+                THEN ARRAY['CLINIC']::text[]
                 ELSE coalesce(array_agg(DISTINCT pr.billing_owner)
                               FILTER (WHERE pr.billing_owner IS NOT NULL), '{}')
-           END AS ben_thu,
-           coalesce(bool_or(lb.tra_truoc), false) AS phu
+           END AS ben_thu, coalesce(bool_or(lb.tra_truoc), false) AS phu
       FROM o
       LEFT JOIN public.lieu_trinh_buoi lb
         ON lb.clinic_id = o.clinic_id AND lb.service_order_id = o.id
@@ -312,7 +312,7 @@ gia AS (
       LEFT JOIN public.service_price pr
         ON pr.clinic_id = o.clinic_id AND pr.service_code = o.service_code
        AND pr.active AND pr."group" = 'dich_vu'
-     GROUP BY o.id, lt.id, lt.don_gia
+     GROUP BY o.id, o.gia_luc_xong, lt.id, lt.don_gia
 ),
 dau_vet AS (
     SELECT bl.source_id,
@@ -339,7 +339,7 @@ dau_vet AS (
      WHERE bl.clinic_id = $1::uuid
        AND bl.source_type = 'service_order'
        AND bl.source_id IN (SELECT id::text FROM o)
-       AND bl.billing_owner = 'CLINIC'
+       AND bl.billing_owner = 'CLINIC' AND bl.tra_cho IS NULL -- trả nốt: không phủ lại
        AND (c.status = 'PENDING_VERIFICATION' OR c.paid_at IS NOT NULL)
      GROUP BY bl.source_id
 ),

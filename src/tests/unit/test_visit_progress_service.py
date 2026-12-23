@@ -269,6 +269,6 @@ def test_regression_e_sql_excludes_voided_payments_and_anchors_visit() -> None:
     # Phải bắt đầu từ visit v, không phải appointment a
     assert "FROM visit v" in _PROGRESS_SQL
     assert "LEFT JOIN appointment a" in _PROGRESS_SQL
-    # Payment phải loại trừ voided_at
+    # Đọc lần thu (payment_cycle): chỉ PAID, lần đã huỷ (VOIDED) không tính
+    assert "FROM payment_cycle pm" in _PROGRESS_SQL
     assert "pm.status = 'PAID'" in _PROGRESS_SQL
-    assert "pm.voided_at IS NULL" in _PROGRESS_SQL

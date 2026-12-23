@@ -28,15 +28,22 @@ const tien = (n: number | null | undefined) =>
 export default function NutHoanTienThua({
   visitId,
   tong,
+  dangThua,
   theoHinhThuc,
-  nhan = "Đã hoàn cho khách — hoàn",
+  nhan ="Đã hoàn cho khách — hoàn",
+  lyDoKhong,
   onDoi,
 }: {
   visitId: string;
+  /** Số ghi trên nút — gửi kèm lệnh, máy chủ hoàn đúng số này. */
   tong: number;
+  /** Tổng tiền thừa máy chủ đếm lúc vẽ màn — gửi lại để máy chủ biết số có vừa đổi. */
+  dangThua: number;
   /** Số thừa theo hình thức khách đã trả (máy chủ tính); thiếu = chưa biết. */
   theoHinhThuc?: Record<string, number> | null;
   nhan?: string;
+  /** Máy chủ: vì sao người này không hoàn được (phiếu ngày cũ) — hiện thay nút. */
+  lyDoKhong?: string | null;
   onDoi: () => void;
 }) {
   const [hinhThuc, setHinhThuc] = useState<HinhThuc | "">("");
@@ -48,7 +55,7 @@ export default function NutHoanTienThua({
     ? `${tien(tong)} ${NHAN[hinhThuc]}`
     : theoGoc.length > 0
       ? theoGoc.map(([k, v]) => `${tien(v)} ${NHAN[k] ?? k}`).join(" · ")
-      : `${tien(tong)} theo hình thức khách đã trả`;
+      : `${tien(tong)} như khách đã trả`;
   const coChuyenKhoan = hinhThuc
     ? hinhThuc !== "CASH"
     : theoGoc.length === 0 || theoGoc.some(([k]) => k !== "CASH");
@@ -64,6 +71,8 @@ export default function NutHoanTienThua({
           hanh_dong: "hoan_tien_thua",
           visit_id: visitId,
           hinh_thuc: hinhThuc || null,
+          so_tien: tong,
+          da_thay: dangThua,
         }),
       });
       const d = (await r.json().catch(() => null)) as { ok?: boolean } | null;
@@ -76,6 +85,7 @@ export default function NutHoanTienThua({
     }
   }
 
+  if (lyDoKhong) return <p className="text-meta text-ink-muted">{lyDoKhong}</p>;
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">

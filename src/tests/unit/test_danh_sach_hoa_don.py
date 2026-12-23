@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from clinicai.services.danh_sach_hoa_don_service import gom_hoa_don
+from tests.unit.mau_dong_tien import gom_hoa_don_mau as gom_hoa_don
 
 
 def _o(ws: Any, nhan: str) -> Any:
@@ -426,12 +426,12 @@ def test_duong_xu_ly_theo_loai_viec_ton() -> None:
     mo = duong_xu_ly(dict(base, loai="CHUA_TRA_LAI", luot_con_mo=True))
     assert mo is not None and mo["href"] == "/reception/checkout?luot=v1"
     assert mo["lego"] == "reception.checkin.perform"
-    # Đã thu mà chưa làm: lượt còn mở → check-out; đã đóng → chỉ hướng dẫn.
+    # Chưa làm: lượt mở → check-out; đã về → "Dịch vụ đã về còn chờ" (Q4, 22/12/2026).
     lam_mo = duong_xu_ly(dict(base, loai="CHUA_LAM", luot_con_mo=True))
     assert lam_mo is not None and lam_mo["href"] == "/reception/checkout?luot=v1"
-    lam_dong = duong_xu_ly(dict(base, loai="CHUA_LAM"))
-    assert lam_dong is not None and "href" not in lam_dong
-    assert "không làm" in lam_dong["huong_dan"]
+    lam_dong = duong_xu_ly(dict(base, loai="CHUA_LAM")) or {}
+    assert lam_dong["href"] == "/hoa-don?tab=viec-ton#da-ve-con-cho"
+    assert lam_dong["lego"] == "payment.service.collect"
     # Hoàn tiền chưa xong: mở quầy đúng NGÀY THU của phiếu gốc.
     hoan = duong_xu_ly(
         dict(base, loai="HOAN_CHUA_XONG", kind="thuoc", ngay_thu="2026-10-13")
@@ -444,38 +444,16 @@ def test_duong_xu_ly_theo_loai_viec_ton() -> None:
     assert duong_xu_ly(dict(base, loai="LA_HOAC")) is None
 
 
-def test_mo_ta_chua_lam_noi_dung_trang_thai_luot() -> None:
-    """Bấm thật 14/10: việc tồn nói "lượt đã đóng" trong khi Check-out liệt kê
-    chính khách ấy là lượt hôm trước CÒN MỞ. Chữ phải theo trạng thái lượt."""
+def test_tien_thua_trong_vi_la_mot_viec_ton_cua_luot() -> None:
+    """3d (Tuyền 21/12): phòng khám nợ khách = tiền thừa trong ví — mỗi lượt một
+    dòng "Chưa trả lại khách", số = phần còn trong ví (sổ nghĩa vụ)."""
     from clinicai.services.hoa_don_projection import gom_viec_ton
 
-    dong = [dict(ten="Ghế điện từ trường", so_tien=3_000_000, loai="CHUA_LAM")]
-    mo = gom_viec_ton(
+    ton = gom_viec_ton(
         hoan=[],
         ck=[],
         no=[],
-        tien_thua={"v1": dict(tong=3_000_000, dong=dong)},
-        luot={
-            "v1": dict(
-                patient_id="p",
-                ten="A",
-                ma_bn="A1",
-                luc=_tg(12),
-                luot_tao_luc=_tg(12),
-                luot_dong_luc=None,
-            )
-        },
-    )
-    assert "lượt hôm trước (12/10) chưa đóng" in mo[0]["mo_ta"]
-    assert "đóng lượt hoặc làm tiếp" in mo[0]["mo_ta"]
-    assert "đã đóng, khách đã về" not in mo[0]["mo_ta"]
-    assert mo[0]["luot_con_mo"] is True and mo[0]["luot_ngay"] == "2026-10-12"
-    assert mo[0]["xu_ly"]["href"] == "/reception/checkout?luot=v1"
-    da_dong = gom_viec_ton(
-        hoan=[],
-        ck=[],
-        no=[],
-        tien_thua={"v1": dict(tong=3_000_000, dong=dong)},
+        tien_thua={"v1": dict(tong=480_000)},
         luot={
             "v1": dict(
                 patient_id="p",
@@ -487,17 +465,18 @@ def test_mo_ta_chua_lam_noi_dung_trang_thai_luot() -> None:
             )
         },
     )
-    assert "lượt đã đóng, khách đã về" in da_dong[0]["mo_ta"]
-    assert (
-        da_dong[0]["luot_con_mo"] is False and da_dong[0]["luot_ngay"] == "2026-10-13"
-    )
+    assert len(ton) == 1
+    assert ton[0]["loai"] == "CHUA_TRA_LAI" and ton[0]["so_tien"] == 480_000
+    assert ton[0]["kind"] == "dich_vu" and ton[0]["nhom_no"] == "no_phong_kham"
+    assert "ví khách" in ton[0]["mo_ta"]
+    assert ton[0]["luot_con_mo"] is False and ton[0]["luot_ngay"] == "2026-10-13"
 
 
 def test_luc_that_dau_ky_lay_ngay_that_cua_luot() -> None:
     """ "1 giờ" gây hiểu lầm: dòng DAU_KY có `luc` = mốc BẬT SỔ, không phải tuổi
     khoản nợ. Hiện ngày thật của lượt (đóng, không thì tạo)."""
-    from clinicai.services.danh_sach_hoa_don_service import luc_that, quay_cua_no
-    from clinicai.services.so_no_service import NHAN_LOAI
+    from clinicai.services.danh_sach_hoa_don_service import luc_that
+    from clinicai.services.tai_chinh.doc.nghia_vu import NHAN_NO as NHAN_LOAI
 
     bat_so = _tg(14, 8)
     dau_ky = dict(
@@ -509,13 +488,6 @@ def test_luc_that_dau_ky_lay_ngay_that_cua_luot() -> None:
     # Dòng sổ thường: giờ sự kiện sinh ra khoản ấy.
     assert luc_that(dict(dau_ky, loai="KHI_VE", luc=_tg(12))) == _tg(12)
     assert NHAN_LOAI["DAU_KY"] == "Nợ từ trước khi bật sổ"
-    # Quầy thu khoản nợ: chỉ toàn thuốc → thuốc; còn lại → dịch vụ.
-    assert quay_cua_no([dict(loai="prescription"), dict(loai="CK_CHO")]) == "thuoc"
-    assert (
-        quay_cua_no([dict(loai="prescription"), dict(loai="service_order")])
-        == "dich_vu"
-    )
-    assert quay_cua_no([]) == "dich_vu"
 
 
 def test_moi_sheet_co_ma_khach_deu_co_ten_khach() -> None:

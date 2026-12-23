@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date
 
 from clinicai.services.ban_le_service import chuan_tu_khoa, nam_sinh
-from clinicai.services.bao_cao_cuoi_ngay_service import gom_bao_cao
+from tests.unit.mau_dong_tien_bao_cao import gom_bao_cao_mau as gom_bao_cao
 
 
 def test_nam_sinh_rac_thanh_rong() -> None:

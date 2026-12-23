@@ -197,14 +197,7 @@ async def test_1_2_3_4_bac_si_ke_catalog_hoa_don_va_thanh_toan_cash(q: Quay) -> 
         assert cycle["status"] == "PAID"
         assert cycle["amount"] == 150_000
         assert cycle["paid_at"] is not None
-
-        pm = await conn.fetchrow(
-            "SELECT status, amount FROM payment WHERE payment_cycle_id = $1::uuid",
-            cycle_id,
-        )
-        assert pm is not None
-        assert pm["status"] == "PAID"
-        assert pm["amount"] == 150_000
+        # Bảng `payment` ngừng ghi 22/12/2026 — sự thật tiền là payment_cycle ở trên.
 
         lines = await conn.fetch(
             """

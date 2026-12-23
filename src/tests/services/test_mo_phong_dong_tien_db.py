@@ -27,20 +27,16 @@ import pytest
 import pytest_asyncio
 
 from clinicai.core.exceptions import ClinicAIBaseException
-from clinicai.events.catalogue import CONG_NO, SO_NO
+from clinicai.events.catalogue import CONG_NO, SO_NGHIA_VU, SO_NO
 from clinicai.services.checkout_service import CheckoutService
 from clinicai.services.cong_no_service import CongNoService, no_khi_ve
 from clinicai.services.danh_sach_hoa_don_service import DanhSachHoaDonService
 from clinicai.services.doi_hinh_thuc_service import DoiHinhThucService
-from clinicai.services.hoan_tac_service import HoanTacService, tien_da_thu_cua_chi_dinh
+from clinicai.services.hoan_tac_service import HoanTacService
 from clinicai.services.hoan_tien_service import HoanTienService
 from clinicai.services.payment_service import PaymentService
 from clinicai.services.service_execution_service import ServiceExecutionService
-from clinicai.services.tien_thua_service import (
-    TienThuaService,
-    dong_tien_thua,
-    tien_thua_khi_ve,
-)
+from clinicai.services.tien_thua_service import dong_tien_thua, tien_thua_khi_ve
 from tests.chay_nguoi_dua_tin import chay_ben_nhan, chay_hanh_trinh
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
@@ -170,26 +166,15 @@ async def _so_that(conn: asyncpg.Connection, visit: str) -> tuple[int, int]:
             visit,
         )
     )
+    # Phòng khám nợ khách = tiền THỪA (luật quầy) — nó nằm trong ví khách.
+    # Đã thu chưa làm là NHẬN TRƯỚC, không phải ví: không lên việc tồn (Tuyền chốt
+    # 21/12, tài chính 3d). Màn đọc ví từ sổ nghĩa vụ — hai đường tính độc lập.
     thua = (await dong_tien_thua(conn, CLINIC, [visit])).get(visit, [])
-    # Đã thu mà chưa làm khi khách đã về — cùng điều kiện `_CHUA_LAM` nhưng
-    # KHÔNG có hạn 90 ngày (nợ khách không tự hết hạn).
-    ids = [
-        str(r["id"])
-        for r in await conn.fetch(
-            "SELECT id::text AS id FROM service_order WHERE visit_id = $1::uuid"
-            " AND exec_status IN ('authorized', 'assigned')"
-            " AND selection_status IS DISTINCT FROM 'NOT_SELECTED'",
-            visit,
-        )
-    ]
-    tien = await tien_da_thu_cua_chi_dinh(conn, CLINIC, ids)
-    chua_lam = sum(max(0, t["da_thu"] - t["da_hoan"]) for t in tien.values())
-    return phai_thu, sum(int(d["so_tien"]) for d in thua) + chua_lam
+    return phai_thu, sum(int(d["so_tien"]) for d in thua)
 
 
 async def _so_hien(conn: asyncpg.Connection, visit: str) -> tuple[int, int]:
-    """Số nhân viên NHÌN THẤY ở "việc tồn" (mọi ngày). Tiền "giữ lại" vẫn nằm
-    trong mục "Chưa trả lại khách" — không cộng thêm lần nữa."""
+    """Số nhân viên NHÌN THẤY ở "việc tồn" (mọi ngày)."""
     ton = [
         t
         for t in await DanhSachHoaDonService._viec_ton(conn, CLINIC, None, None)
@@ -199,17 +184,15 @@ async def _so_hien(conn: asyncpg.Connection, visit: str) -> tuple[int, int]:
     # chuyển khoản đang chờ (CK_CHUA_VE).
     no = sum(int(t["so_tien"]) for t in ton if t["loai"] in ("GHI_NO", "CK_CHUA_VE"))
     tra = sum(
-        int(t["so_tien"])
-        for t in ton
-        if t["loai"] in ("CHUA_TRA_LAI", "CHUA_LAM", "HOAN_THAT_BAI")
+        int(t["so_tien"]) for t in ton if t["loai"] in ("CHUA_TRA_LAI", "HOAN_THAT_BAI")
     )
     return no, tra
 
 
 async def _lech(pool: asyncpg.Pool, visit: str) -> list[str]:  # noqa: F811
     """Các bất biến bị vỡ của lượt (rỗng = sổ khớp). Chỉ xét lượt ĐÃ VỀ."""
-    # Như worker thật: công nợ + sổ nợ chạy ngay sau mỗi bước.
-    await chay_ben_nhan(pool, CONG_NO, SO_NO)
+    # Như worker thật: công nợ + sổ nợ + sổ nghĩa vụ chạy ngay sau mỗi bước.
+    await chay_ben_nhan(pool, CONG_NO, SO_NO, SO_NGHIA_VU)
     async with pool.acquire() as conn:
         if (
             await conn.fetchval(
@@ -268,15 +251,13 @@ async def test_duong_chuan_va_ghi_no_khong_lech(pool: asyncpg.Pool) -> None:  # 
     assert await _lech(pool, v3) == []
 
 
-async def test_bo_chi_dinh_giu_lai_van_hien_la_no_khach(pool: asyncpg.Pool) -> None:  # noqa: F811
+async def test_bo_chi_dinh_khong_hoan_van_ve_duoc_tien_o_vi(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """3d (21/12): tiền thừa không chặn check-out — khách về luôn, tiền ở ví."""
     ca = await _dung(pool)
     v, o = await _luot(pool, ca)
     await _thu(pool, ca, v)
     await HoanTacService(pool).huy_chi_dinh(
         order_id=o, identity=ca.bac_si, xac_nhan=True, ly_do="Khách đổi ý"
-    )
-    await TienThuaService(pool).giu_lai(
-        identity=ca.thu_ngan, visit_id=v, ly_do="Khách để lại trừ lần sau"
     )
     await _ve(pool, ca, v)
     assert await _lech(pool, v) == []
@@ -342,22 +323,24 @@ async def test_r11_ck_cho_cho_ve_roi_huy_lan_cho(pool: asyncpg.Pool) -> None:  #
     assert await _lech(pool, v) == []
 
 
-async def test_r4_da_thu_chua_lam_qua_90_ngay(pool: asyncpg.Pool) -> None:  # noqa: F811
+async def test_r4_da_thu_chua_lam_khach_ve_la_nhan_truoc_khong_len_viec_ton(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """3d (21/12): đã thu chưa làm, khách về = nhận trước (còn làm được), không
+    phải ví → việc tồn không hiện; sổ nghĩa vụ giữ đủ 300k ở nhận trước."""
     ca = await _dung(pool)
-    v, o = await _luot(pool, ca)
+    v, _o = await _luot(pool, ca)
     await _thu(pool, ca, v)
     await _ve(pool, ca, v)
-    assert await _lech(pool, v) == []  # hôm nay còn hiện
-    # Giả lập 100 ngày trôi qua (chỉ đẩy lùi giờ, không đổi trạng thái).
-    await pool.execute(
-        "UPDATE service_order SET created_at = created_at - make_interval(days => $2)"
-        " WHERE id = $1::uuid",
-        o,
-        100,
-    )
-    # (Không lùi giờ phiếu thu: Postgres cấm sửa phiếu đã PAID — đúng luật.
-    # Hạn 90 ngày của "đã thu chưa làm" tính theo giờ tạo chỉ định.)
     assert await _lech(pool, v) == []
+    async with pool.acquire() as conn:
+        assert await _so_hien(conn, v) == (0, 0)
+        nt = await conn.fetchval(
+            "SELECT so_du_nhan_truoc FROM so_nghia_vu WHERE phan = $1"
+            " ORDER BY seq DESC LIMIT 1",
+            f"luot:{v}",
+        )
+    assert int(nt) == 300_000
 
 
 async def _ck_da_ve_roi_bo(pool: asyncpg.Pool, ca: Ca) -> str:  # noqa: F811
@@ -463,9 +446,6 @@ VIEC: dict[str, Viec] = {
     ),
     "hoan_tien_thua": lambda p, c, v, o: HoanTienService(p).hoan_tien_thua(
         identity=c.thu_ngan, visit_id=v
-    ),
-    "giu_lai": lambda p, c, v, o: TienThuaService(p).giu_lai(
-        identity=c.thu_ngan, visit_id=v, ly_do="Khách để lại"
     ),
     "ve": lambda p, c, v, o: _ve(p, c, v),
 }

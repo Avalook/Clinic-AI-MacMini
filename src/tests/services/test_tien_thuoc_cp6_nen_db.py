@@ -57,7 +57,11 @@ async def test_dong_hoa_don_khac_phong_kham_lan_thu_bi_chan(q: Quay) -> None:
     _, _, _ = await _san_sang(q)
     lan = (await _thu(q))["payment_cycle_id"]
     khac = await _phong_kham_khac(q.pool, q.duoi)
-    with pytest.raises(asyncpg.ForeignKeyViolationError, match="same_clinic"):
+    # Khoá ngoại dòng → lượt (payment_bill_line_visit_fk, 22/12/2026) có thể nổ
+    # trước khoá ngoại dòng → lần thu cùng phòng khám: cả hai đều là chặn đúng.
+    with pytest.raises(
+        asyncpg.ForeignKeyViolationError, match="same_clinic|payment_bill_line_visit_fk"
+    ):
         await q.pool.execute(
             "INSERT INTO payment_bill_line (clinic_id, payment_cycle_id, visit_id,"
             " kind, source_type, source_id, name_snapshot, quantity, unit_price,"

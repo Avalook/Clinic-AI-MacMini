@@ -9,24 +9,25 @@ from uuid import UUID
 import asyncpg
 
 from clinicai.api.identity import StaffIdentity
-from clinicai.core.clock import CLINIC_TZ, now_vn
+from clinicai.core.clock import CLINIC_TZ
 from clinicai.core.exceptions import SafetyGateError
 from clinicai.services.bao_cao_cuoi_ngay_service import khung_ca
 from clinicai.services.cashier_board_service import doc_khoang_ngay
 from clinicai.services.co_so_bao_cao import doc_co_so, doc_co_so_ngung, sql_loc_ton
+from clinicai.services.gio_ca_theo_ngay import settings_ca_ngay
 from clinicai.services.hoa_don_excel import xlsx_hoa_don as xlsx_hoa_don
 from clinicai.services.hoa_don_projection import gan_phong, gom_viec_ton
 from clinicai.services.hoa_don_projection import gom_hoa_don as gom_hoa_don
-from clinicai.services.hoan_tac_service import (
-    tien_da_thu_cua_chi_dinh,
-    tien_thua_cua_luot,
-)
+from clinicai.services.hoan_tac_service import tien_thua_cua_luot
 from clinicai.services.quay_thu_service import (
     _DONG_SQL,
     _PHONG_CHI_DINH_SQL,
     _phong_cua_dong,
 )
 from clinicai.services.report_access_service import ReportAccessService
+from clinicai.services.tai_chinh.doc.da_ve_con_cho import dich_vu_da_ve_con_cho
+from clinicai.services.tai_chinh.doc.dong_tien import CO_TIEN_MAT, SO_TIEN_MAT
+from clinicai.services.tai_chinh.doc.tong_dong_tien import su_viec_trong_khung
 
 
 def _ngay_vn(v: Any) -> str | None:
@@ -44,17 +45,7 @@ def luc_that(r: dict[str, Any]) -> Any:
     return r.get("luc")
 
 
-def quay_cua_no(chi_tiet: list[dict[str, Any]]) -> str:
-    """Quầy thu khoản nợ: chỉ toàn thuốc → ``thuoc``; còn lại → ``dich_vu``."""
-    khoan = [x for x in chi_tiet if x.get("loai") != "CK_CHO"]
-    return (
-        "thuoc"
-        if khoan and all(x.get("loai") == "prescription" for x in khoan)
-        else "dich_vu"
-    )
-
-
-_BILLS = """
+_BILLS = f"""
 SELECT pc.payment_cycle_id::text id, pc.visit_id::text visit_id, pc.kind,
  pc.amount, pc.status, pc.created_at, pc.paid_at, pc.closed_at, pc.close_reason,
  pc.original_amount, pc.discount_amount, pc.discount_type, pc.discount_value,
@@ -81,19 +72,18 @@ LEFT JOIN staff discount_staff ON discount_staff.id=pc.discount_by
 LEFT JOIN tai_khoan_nhan tk ON tk.id=pc.tai_khoan_nhan_id AND tk.clinic_id=pc.clinic_id
 -- Lần chờ chuyển khoản bị HUỶ (chưa từng thu) vẫn hiện (G4d, R1): huỷ nhầm
 -- khi tiền đã về thì sổ không còn dấu nào khác — kế toán đối chiếu sao kê ở đây.
+-- Trả trộn: tiền mặt vào két từ lúc lập, trước ngày chuyển khoản về.
 WHERE pc.clinic_id=$1::uuid
- AND (pc.paid_at IS NOT NULL OR pc.status='CANCELLED')
+ AND (pc.paid_at IS NOT NULL OR pc.status='CANCELLED' OR {CO_TIEN_MAT})
  AND ($4::uuid IS NULL OR coalesce(v.location_id,a.location_id)=$4::uuid)
  AND ($5::text IS NULL OR pc.kind=$5)
- AND ((pc.paid_at >= $2 AND pc.paid_at < $3)
-   OR (pc.closed_at >= $2 AND pc.closed_at < $3)
+ AND (tstzrange($2,$3) @> pc.paid_at OR tstzrange($2,$3) @> pc.closed_at
+   OR (tstzrange($2,$3) @> pc.created_at AND {CO_TIEN_MAT})
    OR EXISTS(SELECT 1 FROM payment_refund r WHERE r.clinic_id=pc.clinic_id
-     AND r.payment_cycle_id=pc.payment_cycle_id
-     AND ((r.status='COMPLETED' AND r.completed_at >= $2 AND r.completed_at < $3)
-       OR (r.status='PENDING' AND r.created_at >= $2 AND r.created_at < $3)
-       OR (r.status IN ('FAILED','CANCELLED')
-         AND r.closed_at >= $2 AND r.closed_at < $3))))
-ORDER BY coalesce(pc.paid_at,pc.closed_at) DESC,pc.payment_cycle_id
+     AND r.payment_cycle_id=pc.payment_cycle_id AND tstzrange($2,$3) @> (CASE r.status
+       WHEN 'COMPLETED' THEN r.completed_at WHEN 'PENDING' THEN r.created_at
+       ELSE r.closed_at END)))
+ORDER BY coalesce(pc.paid_at,pc.closed_at,pc.created_at) DESC,pc.payment_cycle_id
 """
 _REFUNDS = """
 SELECT r.refund_id::text id,r.payment_cycle_id::text cycle_id,r.amount,r.status,
@@ -194,32 +184,12 @@ WHERE r.clinic_id=$1::uuid AND r.status='PENDING' AND {_LOC}
 """
 _TON_CK = f"""
 SELECT pc.payment_cycle_id::text payment_cycle_id, pc.visit_id::text visit_id,
- pc.kind, pc.amount, pc.created_at, s.full_name nguoi,
+ pc.kind, pc.amount-{SO_TIEN_MAT} AS amount, pc.created_at, s.full_name nguoi,
  p.clinic_patient_id::text patient_id, p.full_name ten, p.patient_code ma_bn
 FROM payment_cycle pc {_KHACH_PC}
 LEFT JOIN staff s ON s.id=pc.created_by
 WHERE pc.clinic_id=$1::uuid AND pc.status='PENDING_VERIFICATION' AND {_LOC}
  AND ($3::text IS NULL OR pc.kind=$3)
-"""
-#: ĐÃ THU nhưng KHÁCH VỀ CHƯA LÀM (Tuyền 13/10, Khách 8763): dịch vụ đã thu vẫn
-#: ở trạng thái chờ / đã xếp / đang làm khi lượt đã đóng (check-out) hoặc là lượt
-#: của ngày trước. Không ai bấm "bỏ" / "không làm" nên tiền thừa không bắt được.
-#: Lượt đang mở hôm nay không tính (khách có thể còn đang chờ làm). Buổi liệu
-#: trình trả trước không có dòng thu theo chỉ định nên tự không lọt vào.
-_CHUA_LAM = f"""
-SELECT o.id::text order_id, o.visit_id::text visit_id, o.service_name ten_dv,
- coalesce(v.closed_at, o.updated_at) luc, p.clinic_patient_id::text patient_id,
- p.full_name ten, p.patient_code ma_bn
-FROM service_order o {_KHACH_CUA_LUOT.format(luot="o.visit_id", clinic="o.clinic_id")}
-WHERE o.clinic_id=$1::uuid
- AND o.exec_status IN ('authorized','assigned','in_progress')
- AND o.selection_status IS DISTINCT FROM 'NOT_SELECTED'
- AND (v.closed_at IS NOT NULL OR v.created_at < $4)
- AND o.created_at >= now() - interval '90 days'
- -- Gắn vào hoá đơn của kỳ (lịch sử) → KHÔNG bỏ cơ sở ngừng; chỉ lọc khi chọn cơ sở.
- AND ($2::uuid IS NULL OR {_CO_SO_LUOT}=$2::uuid)
- AND ($3::text IS NULL OR $3='dich_vu')
- AND ($5::text[] IS NULL OR o.visit_id::text = ANY($5::text[]))
 """
 
 
@@ -230,25 +200,22 @@ async def _chua_lam(
     loai: str | None,
     visit_ids: list[str] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    """(lượt → {tong, dong}, lượt → khách) của dịch vụ đã thu mà khách về chưa
-    làm. Số tiền = đã thu − đã hoàn của đúng chỉ định ấy (hàm dùng chung)."""
-    dau_hom_nay = datetime.combine(now_vn().date(), time.min, tzinfo=CLINIC_TZ)
-    rows = [
-        dict(r)
-        for r in await conn.fetch(
-            _CHUA_LAM, clinic_id, co_so, loai, dau_hom_nay, visit_ids
-        )
-    ]
-    tien = await tien_da_thu_cua_chi_dinh(
-        conn, clinic_id, [r["order_id"] for r in rows]
+    """(lượt → {tong, dong}, lượt → khách) của dịch vụ đã thu mà khách về chưa làm
+    — MỘT nguồn với Việc tồn (``da_ve_con_cho``, Q4). Hoá đơn của kỳ là lịch sử: giữ
+    cơ sở ngừng và dòng đã hẹn làm đợt sau (tiền vẫn đang giữ cho khách)."""
+    if loai == "thuoc":
+        return {}, {}
+    rows = await dich_vu_da_ve_con_cho(
+        conn,
+        clinic_id,
+        co_so=co_so,
+        visit_ids=visit_ids,
+        ca_co_so_ngung=True,
     )
     out: dict[str, dict[str, Any]] = {}
     luot: dict[str, dict[str, Any]] = {}
     for r in rows:
-        t = tien.get(r["order_id"])
-        con = (t["da_thu"] - t["da_hoan"]) if t else 0
-        if con <= 0:
-            continue
+        con = r["so_tien"]
         muc = out.setdefault(r["visit_id"], {"tong": 0, "dong": []})
         muc["tong"] += con
         muc["dong"].append(
@@ -318,23 +285,13 @@ class DanhSachHoaDonService:
         start = datetime.combine(a, time.min, tzinfo=CLINIC_TZ)
         end = datetime.combine(b + timedelta(days=1), time.min, tzinfo=CLINIC_TZ)
         async with self.pool.acquire() as conn:
-            settings = await conn.fetchval(
-                "SELECT settings FROM clinic WHERE id=$1::uuid", identity.clinic_id
-            )
+            settings = await settings_ca_ngay(conn, identity.clinic_id, a)
             shift = khung_ca(a, ca, settings) if a == b else None
             if shift:
                 start, end = shift[:2]
-            rows = [
-                dict(r)
-                for r in await conn.fetch(
-                    _BILLS,
-                    identity.clinic_id,
-                    start,
-                    end,
-                    doc_co_so(location),
-                    loai if loai in ("thuoc", "dich_vu") else None,
-                )
-            ]
+            cid, cs = identity.clinic_id, doc_co_so(location)
+            lo = loai if loai in ("thuoc", "dich_vu") else None
+            rows = [dict(r) for r in await conn.fetch(_BILLS, cid, start, end, cs, lo)]
             ids = [r["id"] for r in rows]
             refunds = [
                 dict(r)
@@ -357,18 +314,14 @@ class DanhSachHoaDonService:
                 dict(r)
                 for r in await conn.fetch(_DOI_HINH_THUC, identity.clinic_id, ids)
             ]
+            # Tiền thật của kỳ: dòng tiền một luật (1b-D); projection lọc phiếu.
+            dong_tien = await su_viec_trong_khung(
+                conn, clinic_id=cid, khung=[(start, end)]
+            )
             vids = sorted({r["visit_id"] for r in rows if r.get("visit_id")})
             tien_thua = _gop_thua(
-                await tien_thua_cua_luot(conn, identity.clinic_id, vids),
-                (
-                    await _chua_lam(
-                        conn,
-                        identity.clinic_id,
-                        doc_co_so(location),
-                        loai if loai in ("thuoc", "dich_vu") else None,
-                        vids,
-                    )
-                )[0],
+                await tien_thua_cua_luot(conn, cid, vids),
+                (await _chua_lam(conn, cid, cs, lo, vids))[0],
             )
             # Mỗi khoản "chưa trả lại" kèm NGÀY của lượt nó thuộc về (giờ VN) — màn
             # chi tiết ghi "lượt ngày dd/mm" để khoản của lượt khác ngày không mồ côi.
@@ -384,19 +337,10 @@ class DanhSachHoaDonService:
             for vid, muc in tien_thua.items():
                 for d in muc["dong"]:
                     d["luot_ngay"] = ngay_luot.get(vid)
-            ton = await self._viec_ton(
-                conn,
-                identity.clinic_id,
-                doc_co_so(location),
-                loai if loai in ("thuoc", "dich_vu") else None,
-            )
+            ton = await self._viec_ton(conn, cid, cs, lo)
             # Cơ sở đã ngừng KHÔNG tính vào việc tồn khi không chọn cơ sở — màn
             # ghi một dòng trung tính để không ai tưởng mất số.
-            ngung = (
-                await doc_co_so_ngung(conn, identity.clinic_id)
-                if doc_co_so(location) is None
-                else []
-            )
+            ngung = await doc_co_so_ngung(conn, cid) if cs is None else []
         return {
             "tu": a.isoformat(),
             "den": b.isoformat(),
@@ -417,6 +361,7 @@ class DanhSachHoaDonService:
                 doi_hinh_thuc=doi_ht,
                 tien_thua=tien_thua,
                 viec_ton=ton,
+                dong_tien=dong_tien,
             ),
         }
 
@@ -427,16 +372,10 @@ class DanhSachHoaDonService:
         """Việc còn tồn của mọi ngày: hoàn đang chờ, CK chưa về, khách còn nợ,
         phòng khám còn nợ khách. Quầy / CSKH xử lý bằng nút có sẵn thì tự hết.
 
-        Nợ hai chiều đọc từ SỔ NỢ (14/10/2026) — mọi lượt đã về còn số dư, không
-        hạn ngày, gồm cả nợ không ai bấm "Ghi nợ" (huỷ phiếu sau khi về, bấm Xong
-        muộn…). Phần chuyển khoản đang chờ đã có dòng "CK chưa về" riêng → dòng
-        nợ chỉ còn phần chưa chuyển (không hiện cùng một số hai lần)."""
-        from clinicai.services.so_no_service import (
-            PHAI_THU,
-            PHAI_TRA,
-            THUOC,
-            doc_so_du_mo,
-        )
+        Nợ hai chiều đọc từ SỔ NGHĨA VỤ (chặng 4) — mọi lượt đã về còn số dư,
+        không hạn ngày, gồm cả nợ không ai bấm "Ghi nợ" (huỷ phiếu sau khi về, bấm
+        Xong muộn…). CK đang chờ là đã trả (dòng "CK chưa về" riêng)."""
+        from clinicai.services.tai_chinh.doc.nghia_vu import no_luot_da_ve, vi_luot_mo
 
         args = (clinic_id, co_so, loai)
         hoan = [
@@ -446,46 +385,22 @@ class DanhSachHoaDonService:
         ]
         ck = [dict(r) for r in await conn.fetch(_TON_CK, *args)]
 
-        def hop_loai(x: dict[str, Any]) -> bool:
-            if loai is None:
-                return True
-            la_thuoc = x.get("loai") == "prescription"
-            return la_thuoc if loai == "thuoc" else not la_thuoc
-
-        no: list[dict[str, Any]] = []
-        for r in await doc_so_du_mo(conn, clinic_id, PHAI_THU, co_so):
-            # Phần CK đang chờ (đọc hiện tại) đã có dòng "CK chưa về" riêng.
-            con = r["so_du"] - r["dang_cho_ck"]
-            if loai is not None:
-                # Lọc một loại: tỉ lệ theo các khoản của dòng sổ cuối.
-                ds = [x for x in r["chi_tiet"] if x.get("loai") != "CK_CHO"]
-                tong = sum(int(x.get("so_tien") or 0) for x in ds)
-                hop = sum(int(x.get("so_tien") or 0) for x in ds if hop_loai(x))
-                con = con * hop // tong if tong > 0 else 0
-            if con > 0:
-                no.append(
-                    {
-                        **r,
-                        "id": r["cong_no_id"] or r["id"],
-                        "so_tien": con,
-                        "ghi_luc": luc_that(r),
-                        "quay": quay_cua_no(r["chi_tiet"]),
-                    }
-                )
-        tra: dict[str, dict[str, Any]] = {}
-        luot: dict[str, dict[str, Any]] = {}
-        # PHAI_TRA gồm cả thuốc (G4d · R3/T2: đã thu chưa giao, khách trả giữ
-        # lại, dòng đã thu bị đính chính) — lọc một loại thì chỉ giữ khoản của nó.
-        for r in await doc_so_du_mo(conn, clinic_id, PHAI_TRA, co_so):
-            dong = [
-                x
-                for x in r["chi_tiet"]
-                if loai is None or (x.get("loai") == THUOC) == (loai == "thuoc")
-            ]
-            if dong:
-                tra[r["visit_id"]] = {
-                    "tong": sum(int(x.get("so_tien") or 0) for x in dong),
-                    "dong": dong,
-                }
-                luot[r["visit_id"]] = {**r, "luc": luc_that(r)}
+        # Thuốc / vật tư ghi doanh thu lúc thu (T1, M3) → khách nợ chỉ là dịch vụ,
+        # quầy dịch vụ thu; lọc quầy thuốc thì không có dòng nào.
+        no_luot = [] if loai == "thuoc" else await no_luot_da_ve(conn, clinic_id, co_so)
+        no = [
+            {
+                **r,
+                "id": r["cong_no_id"] or r["visit_id"],
+                "ghi_luc": luc_that(r),
+                "quay": "dich_vu",
+            }
+            for r in no_luot
+        ]
+        # Phòng khám nợ khách = TIỀN THỪA TRONG VÍ (3d, Tuyền chốt 21/12): thuốc đã
+        # thu chưa giao là tiền nhận trước, không vào đây. Hoàn qua phiếu hoàn tiền
+        # thừa (quầy dịch vụ) → lọc quầy thuốc thì không có dòng nào.
+        vi = [] if loai == "thuoc" else await vi_luot_mo(conn, clinic_id, co_so)
+        tra = {r["visit_id"]: {"tong": r["so_tien"]} for r in vi}
+        luot = {r["visit_id"]: {**r, "luc": luc_that(r)} for r in vi}
         return gom_viec_ton(hoan=hoan, ck=ck, no=no, tien_thua=tra, luot=luot)

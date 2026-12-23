@@ -15,10 +15,8 @@
 // chọn, KHÔNG ghi sổ. Máy chủ xếp phòng ngay, khách đi làm; dòng đã chốt vẫn
 // nằm trong hoá đơn còn nợ, cuối buổi bấm [Thu] như thường.
 //
-// 30/09/2026 tối — "thu trước, trừ khi tick": dây `thu_truoc_khi_lam` BẬT thì
-// nút ấy nhường chỗ cho ô tick "Làm trước – thu sau" (`OLamTruocThuSau`, bật =
-// máy chủ chốt đúng lựa chọn đang tick ở đây). Lượt đã tick (hoặc dây tắt) vẫn
-// có [Chốt, thu sau] — cờ `chot_thu_sau_duoc` do máy chủ trả.
+// "Thu trước, trừ khi tick": dây `thu_truoc_khi_lam` BẬT thì nút ấy nhường chỗ cho
+// ô tick "Làm trước – thu sau" (`OLamTruocThuSau`); cờ `chot_thu_sau_duoc` do máy chủ trả.
 
 import { useState } from "react";
 
@@ -114,7 +112,7 @@ export interface QuayThu {
 }
 
 /** Hình thức chính của lần thu — có phần chuyển khoản thì là chuyển khoản. */
-export type PhuongThuc = "CASH" | "TRANSFER";
+export type PhuongThuc = "CASH" | "TRANSFER" | "VI";
 
 export interface LenhThuMot {
   amount: number | undefined;
@@ -128,6 +126,7 @@ export interface LenhThuMot {
     | { order_ids_seen: string[]; selected_order_ids: string[]; expected_selection_revision: number }
     | undefined;
   khoa: string;
+  thucThu?: number; // khách trả thiếu / dư so với hoá đơn
   tong: number;
   /** Giảm giá (13/10/2026): tham số gửi máy chủ + số phải thu xem trước. */
   discount?: GiamGiaParams;
@@ -152,6 +151,7 @@ export default function HoaDonMot({
   visitId,
   lamTruoc,
   congTy,
+  vi, dangVi, onChonVi,
   qt,
   dangThu,
   dangLuuVatTu,
@@ -164,6 +164,7 @@ export default function HoaDonMot({
   lamTruoc?: LamTruoc | null;
   /** Công ty trong hồ sơ khách (máy chủ báo trong bảng quầy). */
   congTy?: CongTyThu[];
+  vi?: number; dangVi?: boolean; onChonVi: (v: boolean) => void; // ví còn · cha giữ lựa chọn Ví khi khối này dựng lại
   qt: QuayThu;
   dangThu: boolean;
   dangLuuVatTu: boolean;
@@ -180,7 +181,7 @@ export default function HoaDonMot({
   const [chia, setChia] = useState<KetQuaChia | null>(null);
   const [giamGia, setGiamGia] = useState<GiamGiaResult | null>(null);
   const [congTyId, setCongTyId] = useState<string | null>(null);
-  const pt: PhuongThuc = chia?.coChuyenKhoan ? "TRANSFER" : "CASH";
+  const pt: PhuongThuc = chia?.vi ? "VI" : chia?.coChuyenKhoan ? "TRANSFER" : "CASH";
   const [loiPhong, setLoiPhong] = useState<string | null>(null);
   const orderIdsCoTheDoi = new Set(qt.lua_chon.order_ids_seen);
 
@@ -252,17 +253,16 @@ export default function HoaDonMot({
       amount: chiChot ? undefined : tong,
       billRevision: doi ? undefined : (qt.revision ?? undefined),
       method: mienPhi ? "CASH" : pt,
-      phan: chiChot || mienPhi ? undefined : chia?.phan,
+      phan: chiChot || mienPhi || chia?.vi ? undefined : chia?.phan,
       anh: chiChot || mienPhi ? null : (chia?.anh ?? null),
-      chon: seen.length
-        ? { order_ids_seen: seen, selected_order_ids: selected, expected_selection_revision: qt.lua_chon.revision }
-        : undefined,
+      thucThu: chiChot || mienPhi ? undefined : chia?.thucThu,
+      chon: seen.length ? luaChon() : undefined,
       khoa: [
         "thu-mot",
         qt.revision,
         String(qt.lua_chon.revision),
         selected.join(","),
-        JSON.stringify(chiChot || mienPhi ? null : chia?.phan),
+        JSON.stringify(chiChot || mienPhi ? null : [chia?.phan, chia?.thucThu]),
         String(tong),
         giamGia?.params ? `${giamGia.params.discount_type}:${giamGia.params.discount_value}` : "",
         congTyId ?? "",
@@ -400,7 +400,7 @@ export default function HoaDonMot({
 
       {!chiChot && !mienPhi ? (
         <div className="border-t border-line pt-3">
-          <ChiaHinhThuc tong={tongSauGiam} visitId={visitId} onDoi={setChia} />
+          <ChiaHinhThuc key={qt.revision} tong={tongSauGiam} visitId={visitId} vi={vi} dangVi={dangVi} choTraKhac onDoi={(k) => { setChia(k); onChonVi(!!k.vi); }} />
         </div>
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-3">

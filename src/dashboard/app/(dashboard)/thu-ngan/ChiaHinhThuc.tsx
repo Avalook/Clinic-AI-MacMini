@@ -18,8 +18,9 @@
 
 import { useEffect, useId, useState } from "react";
 
+import Button from "@/components/ui/Button";
 import ChipChon from "@/components/ui/ChipChon";
-import { docSoTien, tien, type PhanGui } from "@/lib/hinh-thuc-thu";
+import { docSoTien, tien, xemTraVi, type PhanGui } from "@/lib/hinh-thuc-thu";
 
 import { ChonTaiKhoan, useTaiKhoanNhan } from "./TaiKhoanNhan";
 
@@ -33,6 +34,10 @@ export interface KetQuaChia {
   anh: File | null;
   /** Có phần chuyển khoản → lần thu chờ xác minh. */
   coChuyenKhoan: boolean;
+  /** Trả cả lần bằng ví của khách (``VI``, 3c) — không phần, không tiền vào két. */
+  vi?: boolean;
+  /** Khách trả lần này khi KHÁC hoá đơn: thiếu → còn thu tiếp, dư → vào ví. */
+  thucThu?: number;
 }
 
 const O_SO =
@@ -87,18 +92,29 @@ export function tinhChia(
 }
 
 export default function ChiaHinhThuc({
-  tong,
+  tong: tongHoaDon,
   visitId,
+  vi = 0,
+  dangVi = false,
+  choTraKhac = false,
   onDoi,
 }: {
   tong: number;
+  /** Tiền dịch vụ: cho khách trả thiếu / dư so với hoá đơn (thuốc phải trả đủ). */
+  choTraKhac?: boolean;
   /** Lượt đang thu — để máy chủ trả tài khoản nhận của đúng cơ sở. */
   visitId?: string | null;
+  /** Ví khách còn (máy chủ tính); chip hiện khi > 0 hoặc đang chọn Ví. Máy chủ chặn ví âm (409). */
+  vi?: number;
+  /** Đang chọn Ví TRƯỚC khi hoá đơn đổi (khối này dựng lại theo `key`): giữ lựa
+   *  chọn, đừng tự về Tiền mặt. Cha đưa vào từ kết quả `onDoi` gần nhất. */
+  dangVi?: boolean;
   onDoi: (kq: KetQuaChia) => void;
 }) {
   const id = useId();
   const [tm, setTm] = useState(true);
   const [ck, setCk] = useState(false);
+  const [dungVi, setDungVi] = useState(dangVi);
   const [soCkChu, setSoCkChu] = useState("");
   const [khachDuaChu, setKhachDuaChu] = useState("");
   const [anh, setAnh] = useState<File | null>(null);
@@ -108,36 +124,52 @@ export default function ChiaHinhThuc({
   // Tài khoản thu ngân bấm > tài khoản máy chủ chọn sẵn.
   const tk = tkChon && tkNhan.dung.some((t) => t.id === tkChon) ? tkChon : tkNhan.macDinh;
 
+  // Số khách trả LẦN NÀY (để trống = trả đủ hoá đơn); mọi ô bên dưới chia số này.
+  const [traChu, setTraChu] = useState("");
+  const traSo = choTraKhac ? docSoTien(traChu) : null;
+  const tong = traSo != null && traSo > 0 ? traSo : tongHoaDon;
+  const lech = tong - tongHoaDon;
+
   const soCk = docSoTien(soCkChu);
   const khachDua = docSoTien(khachDuaChu);
-  const kq0 = tinhChia(tong, tm, ck, soCk, khachDua);
+  const kq0 = tinhChia(tong, tm && !dungVi, ck && !dungVi, soCk, khachDua);
   const thieuTk = kq0.hopLe && kq0.coChuyenKhoan && tkNhan.dung.length >= 2 && !tk;
-  const kq = {
-    ...kq0,
-    hopLe: kq0.hopLe && !thieuTk,
-    nhac: thieuTk ? "Chọn tài khoản nhận chuyển khoản." : kq0.nhac,
-    phan: kq0.phan.map((p) => (p.hinh_thuc === "TRANSFER" && tk ? { ...p, tai_khoan_id: tk } : p)),
-  };
+  const kq = dungVi
+    ? { phan: [], ...xemTraVi(vi, tong, lech), coChuyenKhoan: false, vi: true }
+    : {
+        ...kq0,
+        hopLe: kq0.hopLe && !thieuTk,
+        nhac: thieuTk ? "Chọn tài khoản nhận chuyển khoản." : kq0.nhac,
+        phan: kq0.phan.map((p) => (p.hinh_thuc === "TRANSFER" && tk ? { ...p, tai_khoan_id: tk } : p)),
+      };
   const phanTm = kq.phan.find((p) => p.hinh_thuc === "CASH")?.so_tien ?? (tm && !ck ? tong : null);
-  const traLai = tm && khachDua != null && phanTm != null && khachDua > phanTm ? khachDua - phanTm : null;
+  const traLai = tm && !dungVi && khachDua != null && phanTm != null && khachDua > phanTm ? khachDua - phanTm : null;
 
-  const dauVet = JSON.stringify(kq) + (anh ? `${anh.name}:${anh.size}` : "");
+  const thucThu = lech !== 0 ? tong : undefined;
+  const dauVet = JSON.stringify([kq, thucThu]) + (anh ? `${anh.name}:${anh.size}` : "");
   useEffect(() => {
-    onDoi({ ...kq, anh: ck ? anh : null });
+    onDoi({ ...kq, thucThu, anh: ck && !dungVi ? anh : null });
     // `dauVet` gói đủ mọi thứ cha cần — tránh gọi lại mỗi lần cha vẽ lại.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dauVet]);
 
-  const tmCa = tm && ck;
+  const tmCa = tm && ck && !dungVi;
+  const chonTm = tm && !dungVi;
+  const chonCk = ck && !dungVi;
   return (
     <div className="space-y-2" role="group" aria-label="Hình thức thu">
       <div className="flex flex-wrap items-center gap-2">
-        <ChipChon chon={tm} onDoi={() => setTm((v) => !v)}>
+        <ChipChon chon={chonTm} onDoi={() => (dungVi ? (setDungVi(false), setTm(true)) : setTm((v) => !v))}>
           Tiền mặt
         </ChipChon>
-        <ChipChon chon={ck} onDoi={() => setCk((v) => !v)}>
+        <ChipChon chon={chonCk} onDoi={() => (dungVi ? (setDungVi(false), setCk(true)) : setCk((v) => !v))}>
           Chuyển khoản
         </ChipChon>
+        {vi > 0 || dungVi ? (
+          <ChipChon chon={dungVi} onDoi={() => setDungVi((v) => !v)}>
+            Ví (còn {tien(vi)})
+          </ChipChon>
+        ) : null}
         {tmCa ? (
           <span className="text-meta text-ink-muted">khách trả bằng cả hai</span>
         ) : null}
@@ -173,7 +205,7 @@ export default function ChiaHinhThuc({
         </div>
       ) : null}
 
-      {tm ? (
+      {chonTm ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <label className="flex items-center gap-2 text-meta text-ink-soft" htmlFor={`${id}-dua`}>
             Khách đưa (tiền mặt)
@@ -189,12 +221,47 @@ export default function ChiaHinhThuc({
           {traLai != null ? (
             <span className="text-body font-semibold text-success">Trả lại khách {tien(traLai)}</span>
           ) : null}
+          {choTraKhac && traLai != null ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="soft"
+              onClick={() => {
+                setTraChu(String(tong + traLai));
+                setKhachDuaChu("");
+              }}
+            >
+              Giữ {tien(traLai)} vào ví khách
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
-      {ck ? <ChonTaiKhoan dung={tkNhan.dung} chon={tk} onChon={setTkChon} /> : null}
+      {choTraKhac ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <label className="flex items-center gap-2 text-meta text-ink-soft" htmlFor={`${id}-tra`}>
+            Khách trả lần này
+            <input
+              id={`${id}-tra`}
+              inputMode="numeric"
+              value={traChu}
+              onChange={(e) => setTraChu(e.target.value)}
+              placeholder="để trống = đủ"
+              className={O_SO}
+            />
+          </label>
+          {lech < 0 ? (
+            <span className="text-body font-semibold text-warning">Còn thiếu {tien(-lech)} — thu tiếp lần sau</span>
+          ) : null}
+          {lech > 0 ? (
+            <span className="text-body font-semibold text-success">Dư {tien(lech)} — vào ví khách</span>
+          ) : null}
+        </div>
+      ) : null}
 
-      {ck ? (
+      {chonCk ? <ChonTaiKhoan dung={tkNhan.dung} chon={tk} onChon={setTkChon} /> : null}
+
+      {chonCk ? (
         <label className="flex flex-wrap items-center gap-2 text-meta text-ink-soft">
           Ảnh chuyển khoản (không bắt buộc)
           <input

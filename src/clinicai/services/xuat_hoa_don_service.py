@@ -32,6 +32,7 @@ from clinicai.services.dia_chi_khach import dia_chi_khach
 from clinicai.services.hoa_don_cong_ty_service import doc_cong_ty_cho_phieu
 from clinicai.services.hoa_don_excel import HINH_THUC
 from clinicai.services.hoa_don_misa_doc import dau_van_tay
+from clinicai.services.hoa_don_tien_vi import loc_tien_vi
 from clinicai.services.thue_gtgt import (
     CHE_DO_MOT,
     CHE_DO_TACH,
@@ -158,10 +159,9 @@ def dung_hoa_don(
 ) -> list[dict[str, Any]]:
     """Phiếu thu trong kỳ → danh sách hoá đơn theo giờ thu. Hàm thuần.
 
-    Bỏ phiếu đã huỷ và phiếu thu ngoài kỳ (chỉ có hoàn / huỷ trong kỳ). Dòng
-    đã hoàn xong trừ đúng số tiền / số lượng hoàn; còn 0 thì bỏ dòng; phiếu
-    không còn dòng nào thì bỏ phiếu. Hoàn đang chờ chưa trừ — ghi chú để kế
-    toán xem lại.
+    Bỏ phiếu đã huỷ, phiếu thu ngoài kỳ (phiếu trả bằng ví: ``loc_tien_vi`` lọc tiếp).
+    Dòng hoàn xong trừ đúng số tiền / số lượng; còn 0 thì bỏ dòng, hết dòng thì
+    bỏ phiếu. Hoàn đang chờ chưa trừ — ghi chú để kế toán xem lại.
 
     Mỗi dòng mang `thue_suat` / `thue_nguon` (kế toán đặt: sửa tay dòng > mặt
     hàng > nhóm; rỗng = chưa đặt). Chưa đặt gì thì số tiền không đổi.
@@ -193,12 +193,12 @@ def dung_hoa_don(
         dong: list[dict[str, Any]] = []
         for d in p.get("dong") or []:
             tien = int(d["thanh_tien"]) - hoan_tien.get(d["id"], 0)
-            if tien <= 0:
+            them = them_dong.get(d["id"]) or {}
+            if tien <= 0 or them.get("source_type") == "nap_vi":  # gửi ví: không bán
                 continue
             sl = float(d["so_luong"]) - hoan_sl.get(d["id"], 0.0)
             if sl <= 0:
                 sl = float(d["so_luong"])
-            them = them_dong.get(d["id"]) or {}
             dvt = (them.get("unit") or "").strip()
             if not dvt and them.get("source_type") in _NGUON_DICH_VU:
                 dvt = DVT_DICH_VU
@@ -235,9 +235,9 @@ def dung_hoa_don(
                     "bs_thuc_hien": str(them.get("bs_thuc_hien") or ""),
                 }
             )
+        kh = them_khach.get(p["id"]) or {}
         if not dong:
             continue
-        kh = them_khach.get(p["id"]) or {}
         ct = (them_cong_ty or {}).get(p["id"]) or {}
         ghi_chu = []
         if hoan_khong_dong:
@@ -405,11 +405,11 @@ class XuatHoaDonService:
                 r["nhom"]: r["thue_suat_ma"]
                 for r in await conn.fetch(_THUE_NHOM, identity.clinic_id)
             }
-            them_cong_ty = await doc_cong_ty_cho_phieu(conn, identity.clinic_id, ids)
-        goc = dung_hoa_don(
-            data["khach"], them_dong, them_khach, thue_nhom, ghi_de, them_cong_ty
-        )
-        return data, goc
+            them_ct = await doc_cong_ty_cho_phieu(conn, identity.clinic_id, ids)
+            goc = dung_hoa_don(
+                data["khach"], them_dong, them_khach, thue_nhom, ghi_de, them_ct
+            )
+            return data, await loc_tien_vi(conn, identity.clinic_id, ids, goc)
 
     async def xem(
         self,

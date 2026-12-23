@@ -233,11 +233,10 @@ EVENT_LABELS: dict[str, str] = {
     # ── Dịch vụ & thu ngân ──────────────────────────────────────────────────
     "service_log.created": "Thêm dịch vụ đã dùng",
     "service_log.removed": "Bỏ dịch vụ đã ghi",
-    # Hai mã GHÉP bằng f-string ở service_log.py (bài kiểm đọc qua `_FSTRING`).
+    # Hai mã ghép lúc chạy bằng f-string ở service_log.py (bài kiểm: `_FSTRING`).
     "service_log.started": "Bắt đầu làm dịch vụ",
     "service_log.finished": "Xong dịch vụ",
-    # Tên cũ (trước 22/09/2026) — giữ để đọc lịch sử.
-    "payment.recorded": "Ghi nhận thanh toán",
+    "payment.recorded": "Ghi nhận thanh toán",  # tên cũ trước 22/09, đọc lịch sử
     "payment.confirmed": "Đã nhận tiền",
     "payment.pending_verification": "Ghi chuyển khoản/QR chờ xác minh",
     "payment.pending_cancelled": "Huỷ lần chuyển khoản/QR chờ xác minh",
@@ -254,7 +253,7 @@ EVENT_LABELS: dict[str, str] = {
     "payment.method_changed": "Đổi hình thức thu (Tiền mặt / Chuyển khoản)",
     "payment.receiving_account_changed": "Sửa tài khoản nhận chuyển khoản của phiếu",
     "config.receiving_account_saved": "Lưu tài khoản ngân hàng nhận chuyển khoản",
-    # Khoá sổ theo ca (G4c, 14/10/2026).
+    "cashier.shift_float_recorded": "Thu ngân ghi tiền lẻ đầu ca",
     "report.shift_closed": "Chốt sổ ca",
     "report.cash_drawer_float_saved": "Nhập / sửa quỹ tiền mặt đầu ca",
     "report.cash_drawer_counted": "Kiểm kê tiền mặt cuối ca",
@@ -461,8 +460,7 @@ SOURCE_PREFIXES: tuple[tuple[str, str], ...] = (
 )
 
 
-#: Loại đối tượng (`aggregate_type`) → tên tiếng Việt. Cái chip ở đầu ô chi tiết
-#: đang in tên BẢNG trong database: "roster tuần" hiện ra là "roster_week".
+#: Loại đối tượng (`aggregate_type`) → tên tiếng Việt cho chip đầu ô chi tiết.
 AGGREGATE_LABELS: dict[str, str] = {
     "tep_ket_qua": "Tệp kết quả",
     "appointment": "Lịch hẹn",
@@ -504,6 +502,8 @@ AGGREGATE_LABELS: dict[str, str] = {
     "khach_cong_ty": "Công ty của khách",
     "hoa_don_misa_xuat": "Lần xuất hoá đơn sang MISA",
     "cong_no": "Khoản ghi nợ",
+    "xoa_no": "Lần xoá nợ",
+    "hen_lam_dot_sau": "Hẹn làm dịch vụ đợt sau",
     "payment_refund": "Hoàn tiền",
     "service_log": "Dịch vụ đã dùng",
     "clinical_record": "Bệnh án",

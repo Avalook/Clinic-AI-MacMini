@@ -143,9 +143,12 @@ test("CP5: màn hoàn tiền không tự tính tiền và chỉ hiện nút khi 
   // Số tiền hoàn do máy chủ tính theo đơn giá ảnh chụp — màn không nhân.
   assert.doesNotMatch(hoan, /don_gia/);
   assert.doesNotMatch(hoan, /\*\s*Number|Number\([^)]*\)\s*\*/);
-  // Nút ghi chỉ khi máy chủ báo có quyền hoàn (tạm thời chỉ Quản lý, HOLD J4).
-  assert.match(hoan, /coQuyenHoan && k\.status === "PENDING"/);
-  assert.match(hoan, /coQuyenHoan && conHoan\.length > 0/);
+  // Nút ghi chỉ khi máy chủ cho, theo TỪNG phiếu (22/12: phiếu ngày cũ chỉ Quản lý hoàn).
+  assert.match(hoan, /const choHoanMoi = thaoTac && hoan\.duoc_hoan_moi && conHoan\.length > 0;/);
+  assert.match(hoan, /const choXuLy = thaoTac && hoan\.duoc_xu_ly;/);
+  assert.match(hoan, /\{choXuLy && k\.status === "PENDING" \?/);
+  assert.match(hoan, /\{choHoanMoi \? \(/);
+  assert.doesNotMatch(hoan, /MANAGEMENT|CASHIER/);
   assert.doesNotMatch(hoan, /window\.confirm/);
   for (const a of ["hoan-tien", "hoan-tien-xac-nhan", "hoan-tien-dong"]) {
     assert.match(payProxy, new RegExp(`p\\.action === "${a}"`));

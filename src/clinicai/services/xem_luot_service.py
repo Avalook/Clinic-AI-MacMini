@@ -312,12 +312,12 @@ class XemLuotService:
               (SELECT f.vitals_status FROM encounter_flow f
                 WHERE f.clinic_id = $1::uuid AND f.visit_id = $2::uuid)
                                                              AS vitals_status,
-              EXISTS (SELECT 1 FROM payment pm WHERE pm.clinic_id = $1::uuid
+              EXISTS (SELECT 1 FROM payment_cycle pm WHERE pm.clinic_id = $1::uuid
                        AND pm.visit_id = $2::uuid AND pm.kind = 'dich_vu'
-                       AND pm.status = 'PAID' AND pm.voided_at IS NULL) AS da_thu_dv,
-              EXISTS (SELECT 1 FROM payment pm WHERE pm.clinic_id = $1::uuid
+                       AND pm.status = 'PAID') AS da_thu_dv,
+              EXISTS (SELECT 1 FROM payment_cycle pm WHERE pm.clinic_id = $1::uuid
                        AND pm.visit_id = $2::uuid AND pm.kind = 'thuoc'
-                       AND pm.status = 'PAID' AND pm.voided_at IS NULL) AS da_thu_thuoc,
+                       AND pm.status = 'PAID') AS da_thu_thuoc,
               (SELECT min(a.slot_start) FROM appointment a
                 WHERE a.clinic_id = $1::uuid AND a.clinic_patient_id = $3::uuid
                   AND a.slot_start > now()
@@ -726,13 +726,13 @@ class XemLuotService:
     ) -> list[dict[str, Any]]:
         rows = await conn.fetch(
             """
-            SELECT pm.id::text AS id, pm.kind, pm.status, pm.amount, pm.paid_at,
-                   pm.voided_at, pm.void_reason, s.full_name AS nguoi_thu,
-                   vb.full_name AS nguoi_huy, pm.paid_by_text
-              FROM payment pm
-              LEFT JOIN staff s ON s.id = pm.paid_by_staff_id
-              LEFT JOIN staff vb ON vb.id = pm.voided_by_staff_id
+            SELECT pm.payment_cycle_id::text AS id, pm.kind, pm.status, pm.amount,
+                   pm.paid_at, pm.closed_at AS voided_at, pm.close_reason
+                   AS void_reason, s.full_name AS nguoi_thu, vb.full_name AS nguoi_huy
+              FROM payment_cycle pm LEFT JOIN staff s ON s.id = pm.confirmed_by
+              LEFT JOIN staff vb ON vb.id = pm.closed_by
              WHERE pm.clinic_id = $1::uuid AND pm.visit_id = $2::uuid
+               AND pm.status IN ('PAID', 'VOIDED')
              ORDER BY pm.paid_at NULLS LAST, pm.created_at
             """,
             cid,
@@ -745,7 +745,7 @@ class XemLuotService:
                 "trang_thai": r["status"],
                 "so_tien": _so(r["amount"]),
                 "luc": iso(r["paid_at"]),
-                "nguoi_thu": r["nguoi_thu"] or r["paid_by_text"],
+                "nguoi_thu": r["nguoi_thu"],
                 "huy_luc": iso(r["voided_at"]),
                 "nguoi_huy": r["nguoi_huy"],
                 "ly_do_huy": r["void_reason"],

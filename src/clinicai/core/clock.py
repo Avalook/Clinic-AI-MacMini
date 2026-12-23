@@ -60,6 +60,8 @@ def hom_nay_vn() -> date:
 
 #: Mốc sớm nhất một màn "xem ngày cũ" nhận — trước đó hệ thống chưa có dữ liệu.
 NGAY_XEM_SOM_NHAT = date(2020, 1, 1)
+#: Xa hơn thì kéo về mốc này: nơi gọi cộng thêm ngày, 9999-12-31 sẽ tràn (500).
+NGAY_XEM_MUON_NHAT = date(2999, 12, 31)
 
 # Chỉ nhận dạng có gạch, đủ hai chữ số: ``fromisoformat`` 3.11+ còn nhận
 # "20260929" và "2026-W40-1" — hai dạng không màn nào gửi, trước đây lọt qua
@@ -128,7 +130,12 @@ def doc_ngay_xem(value: object) -> date | None:
     ngay = doc_ngay(value)
     if ngay is None or ngay < NGAY_XEM_SOM_NHAT:
         return None
-    return ngay
+    return kep_ngay_xem(ngay)
+
+
+def kep_ngay_xem(ngay: date) -> date:
+    """Kéo ngày rác (0001, 9999) về hai mốc xem, để cộng trừ thêm ngày không tràn."""
+    return max(NGAY_XEM_SOM_NHAT, min(ngay, NGAY_XEM_MUON_NHAT))
 
 
 def iso(moc: object) -> str | None:
@@ -149,6 +156,22 @@ def iso(moc: object) -> str | None:
             return None
         return moc
     return None
+
+
+def doc_moc_gio(moc: object) -> datetime | None:
+    """Mốc giờ (``datetime`` hoặc chuỗi ISO, vd đọc từ jsonb / JSON trả màn) →
+    ``datetime`` CÓ múi giờ; rỗng / rác → None. KHÔNG ném. Không múi giờ → coi là
+    giờ Việt Nam (so với mốc có múi giờ mà không ném ``TypeError``)."""
+    if isinstance(moc, datetime):
+        t = moc
+    elif isinstance(moc, str) and moc:
+        try:
+            t = datetime.fromisoformat(moc)
+        except ValueError:
+            return None
+    else:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=CLINIC_TZ)
 
 
 def iso_sau(gia_tri: Any) -> Any:

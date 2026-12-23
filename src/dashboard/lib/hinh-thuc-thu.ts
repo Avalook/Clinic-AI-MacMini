@@ -29,6 +29,7 @@ export const TEN_HINH_THUC: Record<string, string> = {
   CASH: "Tiền mặt",
   TRANSFER: "Chuyển khoản",
   QR: "Chuyển khoản",
+  VI: "Ví",
 };
 
 export function tenHinhThuc(ma: string | null | undefined): string {
@@ -60,6 +61,25 @@ export function traLai(phan: PhanThu[] | PhanGui[] | null | undefined): number |
 /** Có phần chuyển khoản → lần thu chờ xác minh (máy chủ quyết; màn đổi chữ nút). */
 export function coChuyenKhoan(phan: PhanGui[]): boolean {
   return phan.some((p) => p.hinh_thuc === "TRANSFER");
+}
+
+/**
+ * Đang chọn trả bằng Ví: `vi` = ví còn (máy chủ báo), `tong` = số trả lần này,
+ * `lech` = số trả − hoá đơn. Ví hết giữa chừng thì chưa hợp lệ kèm câu nhắc — màn
+ * KHÔNG tự đổi sang Tiền mặt (bấm tiếp là ghi khoản tiền mặt không ai cầm).
+ * Máy chủ vẫn quyết lần cuối (`tai_chinh/vi.py`, 409).
+ */
+export function xemTraVi(
+  vi: number,
+  tong: number,
+  lech: number,
+): { hopLe: boolean; nhac: string | null } {
+  if (vi <= 0) {
+    return { hopLe: false, nhac: "Ví của khách đã hết — chọn Tiền mặt hoặc Chuyển khoản." };
+  }
+  if (vi < tong) return { hopLe: false, nhac: `Ví còn ${tien(vi)} — không đủ ${tien(tong)}.` };
+  if (lech > 0) return { hopLe: false, nhac: "Trả bằng ví thì không trả dư được." };
+  return { hopLe: true, nhac: null };
 }
 
 /** Đọc số tiền gõ tay ("500.000", "500000", "500k") → số đồng; rác → null. */

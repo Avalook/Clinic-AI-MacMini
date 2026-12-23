@@ -18,7 +18,9 @@ Không sửa nơi phát: thêm bên nghe ở danh mục sự kiện là đủ.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 import asyncpg
 
@@ -73,16 +75,17 @@ SELECT DISTINCT v FROM (
 """
 
 
-async def luot_lien_quan(conn: asyncpg.Connection, su_kien: SuKienDaNhan) -> list[str]:
-    """Các lượt KHÁC `visit_id` của sự kiện mà tiền của sự kiện chạm tới."""
-    chu = su_kien.payload
+async def luot_lien_quan(
+    conn: asyncpg.Connection, clinic_id: str, chu: Mapping[str, Any]
+) -> list[str]:
+    """Các lượt KHÁC `visit_id` của sự kiện (payload `chu`) mà tiền chạm tới."""
     lan_thu = chu.get("payment_cycle_id")
     hoan = chu.get("refund_id")
     if not lan_thu and not hoan:
         return []
     rows = await conn.fetch(
         _LUOT_LIEN_QUAN_SQL,
-        su_kien.clinic_id,
+        clinic_id,
         str(lan_thu) if lan_thu else None,
         str(hoan) if hoan else None,
     )
@@ -111,7 +114,7 @@ async def ghi_so(conn: asyncpg.Connection, su_kien: SuKienDaNhan) -> None:
     )
     # Lượt khác của cùng khoản tiền: không có chỉ mục sự kiện (một sự kiện chỉ ghi
     # một lần mỗi chiều) — an toàn vì chỉ ghi PHẦN CHÊNH so với dòng cuối.
-    for khac in await luot_lien_quan(conn, su_kien):
+    for khac in await luot_lien_quan(conn, su_kien.clinic_id, su_kien.payload):
         await ghi_chenh_lech(
             conn,
             clinic_id=su_kien.clinic_id,

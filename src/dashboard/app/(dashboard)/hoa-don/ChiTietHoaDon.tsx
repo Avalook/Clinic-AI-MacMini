@@ -74,19 +74,20 @@ function Phieu({ phieu: p, so }: { phieu: PhieuThu; so: number }) {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-emph font-semibold">
         <span className="mr-2 rounded-control bg-ink px-2 py-0.5 text-meta text-white">Phiếu {so}</span>
-        {p.trang_thai === "CK_DA_HUY" ? "Chờ CK, huỷ lúc" : "Thu lúc"}{" "}
-        <span className="tabular-nums">{gio(p.trang_thai === "CK_DA_HUY" ? p.huy_luc : p.thu_luc)}</span> · {p.ma} · {p.kind === "thuoc" ? "Thuốc" : "Dịch vụ"}
+        {p.trang_thai === "CK_DA_HUY" ? "Chờ CK, huỷ lúc" : p.trang_thai === "CHO_CK" ? "Lập lúc" : "Thu lúc"}{" "}
+        <span className="tabular-nums">{gio(p.trang_thai === "CK_DA_HUY" ? p.huy_luc : p.trang_thai === "CHO_CK" ? p.lap_luc : p.thu_luc)}</span> · {p.ma} · {p.kind === "thuoc" ? "Thuốc" : "Dịch vụ"}
       </h3>
       <span className="text-body font-semibold">{TRANG_THAI[p.trang_thai] ?? p.trang_thai}</span>
       <a className={buttonClass("secondary", "md")} href={`/print/phieu-thu/${encodeURIComponent(p.id)}`} target="_blank" rel="noopener noreferrer">Xem / in phiếu</a>
     </div>
     {ghiChuDoiChieu(p).length ? <p className="mt-2 text-meta text-ink-muted">Ghi chú: {ghiChuDoiChieu(p).join("; ")}.</p> : null}
     {p.so_tien_thuc_nhan != null ? <p className="mt-2 text-meta text-ink">Ngân hàng báo nhận <span className="tabular-nums">{tien(p.so_tien_thuc_nhan)}</span>{p.doi_soat_ly_do?.includes("SO_TIEN_LECH") ? " — khác số chuyển khoản của phiếu" : ""}.</p> : null}
-    {p.trang_thai === "CK_DA_HUY" ? <p className="mt-2 text-meta text-ink-muted">Lần chờ chuyển khoản {tien(p.so_tien)} đã huỷ{p.nguoi_huy ? ` bởi ${p.nguoi_huy}` : ""}{p.ly_do_huy ? ` — “${p.ly_do_huy}”` : ""}; chưa ghi là đã thu.</p> : null}
-    {p.thu_trong_ky === false ? <p className="mt-2 text-meta text-ink-muted">Phiếu thu ngoài kỳ đang xem, có xử lý sau thanh toán trong kỳ.</p> : null}
+    {p.trang_thai === "CK_DA_HUY" ? <p className="mt-2 text-meta text-ink-muted">Lần chờ chuyển khoản {tien(p.so_tien)} đã huỷ{p.nguoi_huy ? ` bởi ${p.nguoi_huy}` : ""}{p.ly_do_huy ? ` — “${p.ly_do_huy}”` : ""}; phần chuyển khoản chưa tính là đã thu.</p> : null}
+    {p.trang_thai === "CHO_CK" ? <p className="mt-2 text-meta text-ink">Phiếu {tien(p.so_tien)}: đã nhận {tien(p.da_thu ?? 0)}, còn chờ chuyển khoản {tien(p.cho_ck ?? 0)} về.</p> : null}
+    {p.thu_luc && p.thu_trong_ky === false ? <p className="mt-2 text-meta text-ink-muted">Phiếu thu ngoài kỳ đang xem, có xử lý sau thanh toán trong kỳ.</p> : null}
     {p.phan_ca_phieu ? <p className="mt-2 text-meta text-ink-muted">Đang lọc theo hình thức nên chỉ tính phần của hình thức đó. Cả phiếu là {tien(p.phan_ca_phieu.so_tien)}.</p> : null}
     <dl className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-      <div><dt className="text-meta text-ink-muted">{p.trang_thai === "CK_DA_HUY" ? "Số tiền lần chờ" : "Tiền đã thu"}</dt><dd className="tabular-nums">{tien(p.so_tien)}</dd></div>
+      <div><dt className="text-meta text-ink-muted">{p.trang_thai === "CK_DA_HUY" ? "Số tiền lần chờ" : "Tiền đã thu"}</dt><dd className="tabular-nums">{tien(p.trang_thai === "CHO_CK" ? (p.da_thu ?? 0) : p.so_tien)}</dd></div>
       <div><dt className="text-meta text-ink-muted">Thực thu</dt><dd className="tabular-nums">{tien(p.thu_rong)}</dd></div>
       <div><dt className="text-meta text-ink-muted">Hình thức</dt><dd>{p.nhan_hinh_thuc || (p.hinh_thuc ? tenHinhThuc(p.hinh_thuc) : "Không có dữ liệu")}</dd>
         {(p.chuyen_khoan ?? 0) > 0 ? <dd className="text-meta text-ink-muted">Chuyển khoản {tien(p.chuyen_khoan ?? 0)} vào {p.ten_tai_khoan ?? "Chưa phân loại"}</dd> : null}</div>
@@ -97,7 +98,7 @@ function Phieu({ phieu: p, so }: { phieu: PhieuThu; so: number }) {
       <span className="block text-meta text-ink-muted">Lý do: {p.ly_do_giam || "Không có dữ liệu"} · {p.nguoi_giam || "—"} · {ngayGio(p.giam_luc)}</span>
     </p> : null}
     <SauKhiThu su={p.su_kien ?? []} />
-    {p.trang_thai !== "DA_HUY" && p.trang_thai !== "CK_DA_HUY" ? <CongTyHoaDon paymentCycleId={p.id} /> : null}
+    {!["DA_HUY", "CK_DA_HUY", "CHO_CK"].includes(p.trang_thai) ? <CongTyHoaDon paymentCycleId={p.id} /> : null}
     <h4 className="mt-4 text-meta font-semibold text-ink-muted">Dòng trên phiếu gốc</h4>
     <DongChiTiet dong={p.dong} />
     {p.hoan.length ? <div className="mt-2 flex flex-wrap gap-2">
@@ -111,6 +112,7 @@ const LY_DO_THUA: Record<string, string> = {
   BO_CHI_DINH: "Chỉ định đã bỏ sau khi thu",
   KHONG_LAM: "Không làm sau khi thu",
   BO_DICH_VU_KHAM: "Bỏ dịch vụ khám sau khi thu",
+  GUI_VI: "Khách trả dư, gửi vào ví",
   CHUA_LAM: "Đã thu, khách về mà chưa làm xong",
 };
 /** "2026-10-13" → "13/10". */
@@ -118,7 +120,7 @@ const ngayDM = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 export default function ChiTietHoaDon({ khach, onDong }: { khach: KhachHoaDon; onDong: () => void }) {
   // Phiếu 1, 2, 3… theo giờ BẤM THU (cũ trước) — người đối soát lần theo thứ tự.
-  const moc = (p: PhieuThu) => p.thu_luc ?? p.huy_luc ?? "";
+  const moc = (p: PhieuThu) => p.thu_luc ?? p.huy_luc ?? p.lap_luc ?? "";
   const phieu = [...khach.phieu].sort((a, b) => moc(a).localeCompare(moc(b)));
   const ton = khach.viec_ton ?? [];
   // SĐT đi theo tên (27/10/2026); mã khách ở dòng dưới.

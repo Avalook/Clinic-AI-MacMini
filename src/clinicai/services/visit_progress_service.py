@@ -136,17 +136,14 @@ _PROGRESS_SQL = """
              AND p.removed_at IS NULL
            LIMIT 1
       ) rx ON TRUE
-      -- `status = 'PAID'` KHÔNG phải thừa. Không có nó thì một khoản đã HUỶ
-      -- (VOIDED) vẫn tính là đã thu, và thanh tiến trình tích xanh mốc thanh
-      -- toán cho một lượt chưa ai trả tiền. Trên prod hôm nay cả hai dòng
-      -- payment đều đang ở trạng thái VOIDED.
+      -- `status = 'PAID'` KHÔNG phải thừa: lần thu đã HUỶ (VOIDED) mà tính là đã
+      -- thu thì thanh tiến trình tích xanh mốc thanh toán cho lượt chưa ai trả.
       LEFT JOIN LATERAL (
           SELECT array_agg(DISTINCT pm.kind) AS kinds,
                  max(pm.paid_at)             AS paid_at
-            FROM payment pm
-           WHERE pm.visit_id = v.visit_id
+            FROM payment_cycle pm
+           WHERE pm.clinic_id = v.clinic_id AND pm.visit_id = v.visit_id
              AND pm.status = 'PAID'
-             AND pm.voided_at IS NULL
       ) pay ON TRUE
      WHERE v.clinic_id = $1::uuid
        AND NOT v.ban_le  -- V8: lượt bán lẻ không có tiến trình khám

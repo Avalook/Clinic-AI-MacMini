@@ -33,53 +33,19 @@ nào đọc nó để chặn. Ai được làm gì = khối được cấp, hế
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from enum import Enum
 
-
-class MucRuiRo(str, Enum):
-    """Nặng nhẹ của một quyền — dùng để cảnh báo trên màn quản lý."""
-
-    VAN_HANH = "operational"
-    TIEN = "financial"
-    LAM_SANG = "clinical"
-    QUAN_TRI = "admin"
-
-
-class PhamVi(str, Enum):
-    """Quyền có hiệu lực tới đâu (#132: scope tối thiểu)."""
-
-    PHONG_KHAM = "CLINIC"
-    PHONG = "ROOM"
-    CA = "SHIFT"
-
-
-@dataclass(frozen=True)
-class KhoiCongViec:
-    """Một khối bật/tắt trên màn quản lý."""
-
-    ma: str
-    ten: str
-    module: str
-    mo_ta: str
-
-
-@dataclass(frozen=True)
-class Quyen:
-    """Một capability — đơn vị mà LỆNH hỏi tới."""
-
-    ma: str
-    ten: str
-    khoi: str
-    module: str
-    rui_ro: MucRuiRo
-    chung_chi_lam_sang: bool = False
-    # Sequence + default_factory: tuple một phần tử phải viết kèm dấu phẩy
-    # cuối, và bài kiểm cú pháp SQL quét mọi dòng Python sẽ báo nhầm.
-    pham_vi_ho_tro: Sequence[PhamVi] = field(
-        default_factory=lambda: [PhamVi.PHONG_KHAM]
-    )
-
+from clinicai.permissions.khuon import KhoiCongViec as KhoiCongViec
+from clinicai.permissions.khuon import Man as Man
+from clinicai.permissions.khuon import MucRuiRo as MucRuiRo
+from clinicai.permissions.khuon import PhamVi as PhamVi
+from clinicai.permissions.khuon import Quyen as Quyen
+from clinicai.permissions.khuon import lego as _lego
+from clinicai.permissions.quyen_tai_chinh import (
+    KHOI_TAI_CHINH,
+    MAN_TAI_CHINH,
+    QUYEN_TAI_CHINH,
+    XU_LY_NO_VI,
+)
 
 # ── Khối công việc ──────────────────────────────────────────────────────────
 KHOI: dict[str, KhoiCongViec] = {
@@ -330,6 +296,7 @@ KHOI: dict[str, KhoiCongViec] = {
             "partner",
             "Xem mọi thư kết quả đối tác gửi về Gmail — chỉ cấp riêng từng người",
         ),
+        *KHOI_TAI_CHINH,
     )
 }
 
@@ -769,6 +736,7 @@ QUYEN: dict[str, Quyen] = {
             "partner",
             MucRuiRo.VAN_HANH,
         ),
+        *QUYEN_TAI_CHINH,
     )
 }
 
@@ -953,6 +921,7 @@ KHOI_CHI_QUAN_LY: frozenset[str] = frozenset(
         "xem_bang_gia",
         "thu_kho",
         "truc_quay_thuoc",
+        XU_LY_NO_VI,
     }
 )
 
@@ -988,34 +957,6 @@ PRESET["ACCOUNTANT"] = list(PRESET["KE_TOAN"])
 # hơn). Ô quản lý quyền: chọn vai → các màn MẶC ĐỊNH hiện ra, thêm/sửa/xoá thoải
 # mái." Một màn = những khối công việc cần để làm việc trên màn ấy; bật màn cho
 # một nhóm = thêm các khối ấy vào nhóm. Bảng "màn mặc định cho vai" ở ghi chú.
-
-
-@dataclass(frozen=True)
-class Man:
-    """Một LEGO = một node thanh bên (Tuyền 25/09/2026). Bật lego = có đủ mọi
-    khối của nó; một khối có thể nằm trong nhiều lego (Ghi bệnh án ở Tư vấn, Bàn
-    khám, Phòng dịch vụ)."""
-
-    ma: str
-    ten: str
-    duong: str
-    khoi: Sequence[str]
-    mac_dinh_cho: str
-    #: Mọi màn (đường dẫn thanh bên) thuộc lego này.
-    cac_duong: Sequence[str] = field(default_factory=list)
-    #: Lego to / lego nhỏ: bật rồi chọn PHÒNG (phạm vi ROOM của khối này).
-    khoi_theo_phong: str | None = None
-
-
-def _lego(
-    ma: str,
-    ten: str,
-    cac_duong: Sequence[str],
-    khoi: Sequence[str],
-    mac_dinh_cho: str,
-    khoi_theo_phong: str | None = None,
-) -> Man:
-    return Man(ma, ten, cac_duong[0], khoi, mac_dinh_cho, cac_duong, khoi_theo_phong)
 
 
 # THỨ TỰ = thứ tự thanh bên. Màn quản lý hiện 22 dòng, mỗi dòng một công tắc.
@@ -1187,7 +1128,7 @@ MAN: dict[str, Man] = {
         _lego(
             "ke_toan",
             "Kế toán",
-            ["/ke-toan"],
+            ["/ke-toan", "/bao-cao-tai-chinh"],
             ["ke_toan"],
             "Kế toán",
         ),
@@ -1230,6 +1171,7 @@ MAN: dict[str, Man] = {
             ["van_hanh", "lich_su_thao_tac"],
             "Quản lý",
         ),
+        *MAN_TAI_CHINH,  # tài chính: màn Nợ và ví khách của quản lý
         # Kho email kết quả (tạm) — Gmail G2b 09/11/2026: dữ liệu sức khoẻ, KHÔNG nhóm
         # mẫu nào (KHOI_CAP_RIENG); chỉ bật cho từng người ở màn Phân quyền.
         _lego(

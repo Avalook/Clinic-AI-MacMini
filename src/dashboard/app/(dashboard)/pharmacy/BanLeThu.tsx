@@ -159,7 +159,7 @@ export default function BanLeThu({ visitId, kham = false }: { visitId: string; k
       else
         setXong(
           d?.status === "PENDING_VERIFICATION"
-            ? "Đã ghi CHỜ XÁC MINH — chưa tính là đã thu. Bấm “Đã nhận tiền” khi tiền về."
+            ? "Đã ghi CHỜ XÁC MINH — phần chuyển khoản chưa tính là đã thu. Bấm “Đã nhận tiền” khi tiền về."
             : cau,
         );
     } catch {

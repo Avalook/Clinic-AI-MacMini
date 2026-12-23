@@ -10,15 +10,17 @@
 //
 // KHÁC HOÀN TIỀN: hoàn tác = thu nhầm, trả lại ngay (như chưa từng thu); hoàn
 // tiền = khách đã trả đúng, giờ trả lại (phiếu thu vẫn đứng) — nút "Hoàn tiền".
-// Lý do không bắt buộc; ai / lúc nào máy chủ tự ghi.
+// Lý do BẮT BUỘC (khối tài chính SKB v2, 22/12); ai / lúc nào máy chủ tự ghi.
 
 import { useState } from "react";
 
 import Button from "@/components/ui/Button";
 import XacNhanTaiCho from "@/components/ui/XacNhanTaiCho";
 
-/** Máy chủ tính: số phải trả khách = đã thu − đã hoàn, không phải nguyên tổng phiếu. */
+/** Máy chủ tính: số phải trả khách = tiền thật đang giữ − đã hoàn, không phải nguyên
+ *  tổng phiếu. Trả trộn chờ xác minh thì chỉ phần tiền mặt; trả bằng ví thì 0. */
 interface XemTruoc {
+  tra_vi: boolean;
   da_thu: number;
   da_hoan: number;
   phai_tra: number;
@@ -36,9 +38,11 @@ function cauHoi(x: XemTruoc | null): string {
       ? `Phải trả khách ${x.phai_tra.toLocaleString("vi-VN")}đ${
           x.da_hoan > 0 ? ` (đã thu ${x.da_thu.toLocaleString("vi-VN")}đ, đã hoàn ${x.da_hoan.toLocaleString("vi-VN")}đ)` : ""
         }.`
-      : x.da_thu > 0
-        ? "Đã hoàn đủ tiền, không phải trả thêm."
-        : "Chưa nhận tiền, không phải trả khách.",
+      : x.tra_vi
+        ? "Tiền tự về ví khách, không trả tiền mặt."
+        : x.da_thu > 0
+          ? "Đã hoàn đủ tiền, không phải trả thêm."
+          : "Chưa nhận tiền, không phải trả khách.",
     ve > 0 ? "Thuốc đã giao tự về đúng chỗ đã lấy (quầy hoặc kho) — khách đã mang đi thì nhận lại thuốc." : "",
     x.co_hoa_don_cong_ty ? "Phiếu này có hoá đơn công ty — báo kế toán xử lý hoá đơn." : "",
     x.da_xuat_misa ? "Phiếu này đã xuất sang MISA — báo kế toán điều chỉnh bên MISA." : "",
@@ -124,13 +128,15 @@ export default function NutHoanTac({
           onDongY={() => void lam()}
           onThoi={() => setMo(false)}
           dangGui={dang}
+          choDongY={lyDo.trim() !== ""}
         >
           <input
             value={lyDo}
             onChange={(e) => setLyDo(e.target.value)}
             maxLength={500}
-            placeholder="Lý do (không bắt buộc) — vd thu nhầm hình thức"
-            aria-label="Lý do hoàn tác (không bắt buộc)"
+            required
+            placeholder="Lý do hoàn tác, vd thu nhầm hình thức"
+            aria-label="Lý do hoàn tác"
             className="min-h-10 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink sm:min-h-8"
           />
         </XacNhanTaiCho>

@@ -1,11 +1,13 @@
-"""T2 (Tuyền chốt 14/10/2026) — thu thuốc rồi khách về mà chưa giao ↔ sổ nợ.
+"""T2 (Tuyền chốt 14/10/2026) — thu thuốc rồi chưa giao ↔ phòng khám nợ khách.
 
 Nửa "trả thuốc bắt chọn HOAN / DOI / GIU_LAI" (G4d · R3) đã xoá 03/12/2026 cùng đường
 khách trả cũ: nay khách trả = một phiếu HOAN, tiền ghi ở sổ riêng `tien_hoan_thuoc`,
 không còn nợ "phải trả thuốc" từ lần trả. Tệp còn giữ:
 
-* sổ PHAI_TRA có khoản THUỐC = đã thu − đã hoàn − đã giao (thu rồi chưa giao mà
-  khách về → nợ khách; giao đủ → hết);
+* thuốc đã thu là DOANH THU lúc thu (kế hoạch tài chính T1 — thu = giao từ
+  16/11), không phải phòng khám nợ khách dù quầy chưa bấm giao; thuốc chờ giao
+  theo dõi ở màn Nhà thuốc. Chiều PHAI_TRA THUỐC của sổ nợ cũ (khách về mà chưa
+  giao → nợ khách) ngừng ghi từ chặng 4; không lên việc tồn (chỉ đọc ví);
 * thu trước giao (CK chờ xác minh thì chưa giao được);
 * lô hết hạn: khách trả về vẫn nhận.
 """
@@ -14,17 +16,14 @@ không còn nợ "phải trả thuốc" từ lần trả. Tệp còn giữ:
 
 from __future__ import annotations
 
-import json
-from datetime import UTC, datetime, timedelta
-
 import pytest
 
 from clinicai.api.exceptions import ConflictError
 from clinicai.events.catalogue import CONG_NO, SO_NO
 from clinicai.services.checkout_service import CheckoutService
 from clinicai.services.danh_sach_hoa_don_service import DanhSachHoaDonService
-from clinicai.services.so_no_service import THUOC, so_du_hien_tai
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
+from tests.no_khach_luot import no_khach_luot
 from tests.services.khach_tra_moi import tra_thuoc
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import Quay, q  # noqa: F401
@@ -46,31 +45,15 @@ async def _ve(q: Quay) -> None:
     )
 
 
-async def _phai_tra_thuoc(q: Quay) -> int:
-    async with q.pool.acquire() as conn:
-        # Use the database clock, which also writes `closed_at`; host/DB drift can
-        # put datetime.now(UTC) before checkout and incorrectly show zero due.
-        # clock_timestamp() also avoids transaction-start time if this runs in a
-        # transaction that began before checkout.
-        luc = await conn.fetchval("SELECT clock_timestamp()")
-        sd, _ = await so_du_hien_tai(conn, CLINIC, q.visit_id, luc)
-    return sum(
-        int(d["so_tien"]) for d in sd.chi_tiet.get("PHAI_TRA", []) if d["loai"] == THUOC
+async def _so_ghi_phai_tra(q: Quay) -> int:
+    """Số dòng PHAI_TRA sổ nợ cũ ghi cho lượt — chặng 4 ngừng ghi, luôn 0."""
+    return int(
+        await q.pool.fetchval(
+            "SELECT count(*) FROM so_no WHERE visit_id = $1::uuid"
+            " AND chieu = 'PHAI_TRA'",
+            q.visit_id,
+        )
     )
-
-
-async def _so_ghi_thuoc(q: Quay) -> int:
-    """Phần THUỐC trong số dư PHAI_TRA cuối của SỔ ĐÃ GHI (bảng so_no) — thứ
-    việc tồn / Khách còn nợ thật sự đọc; khác công thức sống `so_du_hien_tai`."""
-    ct = await q.pool.fetchval(
-        "SELECT chi_tiet FROM so_no WHERE visit_id = $1::uuid AND chieu = 'PHAI_TRA'"
-        " ORDER BY seq DESC LIMIT 1",
-        q.visit_id,
-    )
-    if ct is None:
-        return 0
-    ds = json.loads(ct) if isinstance(ct, str) else ct
-    return sum(int(d["so_tien"]) for d in ds if d.get("loai") == THUOC)
 
 
 async def _so_tra(q: Quay) -> int:
@@ -84,16 +67,18 @@ async def _so_tra(q: Quay) -> int:
 # ── T2: thu rồi chưa giao mà khách về ──────────────────────────────────────
 
 
-async def test_t2_thu_chua_giao_khach_ve_la_no_khach_giao_sau_het(q: Quay) -> None:
+async def test_t2_thu_thuoc_la_doanh_thu_khong_no_khach_du_chua_giao(q: Quay) -> None:
+    """T1: thu thuốc = ghi nhận lúc thu. Khách về khi quầy chưa bấm giao không
+    sinh "phòng khám nợ khách" (trước chặng 4 sổ nợ ghi PHAI_TRA 10 viên)."""
     rx, _, lo = await _san_sang(q, 10, 100)
     await _thu(q)
-    assert await _phai_tra_thuoc(q) == 0  # khách còn ở phòng khám
     await _ve(q)
-    assert await _phai_tra_thuoc(q) == 10 * GIA
+    await chay_ben_nhan(q.pool, CONG_NO, SO_NO)
+    assert await no_khach_luot(q.pool, q.visit_id) == 0
+    assert await _so_ghi_phai_tra(q) == 0
     await _giao(q, rx, lo, 6)
-    assert await _phai_tra_thuoc(q) == 4 * GIA
     await _giao(q, rx, lo, 4)
-    assert await _phai_tra_thuoc(q) == 0
+    assert await no_khach_luot(q.pool, q.visit_id) == 0
 
 
 async def _viec_ton_thuoc(q: Quay) -> list[tuple[str, int]]:
@@ -111,44 +96,42 @@ async def test_thu_thuoc_chua_giao_luot_dang_mo_khong_ra_viec_ton(q: Quay) -> No
     rx, _, lo = await _san_sang(q, 10, 100)
     await _thu(q)
     await chay_ben_nhan(q.pool, CONG_NO, SO_NO)
-    assert await _so_ghi_thuoc(q) == 0
+    assert await _so_ghi_phai_tra(q) == 0
     assert await _viec_ton_thuoc(q) == []
     await _giao(q, rx, lo, 10)
     await chay_ben_nhan(q.pool, CONG_NO, SO_NO)
     assert await _viec_ton_thuoc(q) == []
 
 
-async def test_thu_thuoc_chua_giao_khach_ve_truoc_moi_la_viec_ton(q: Quay) -> None:
+async def test_thu_thuoc_chua_giao_khach_ve_khong_len_viec_ton(
+    q: Quay,
+) -> None:
+    """Tuyền chốt 21/12 (tài chính 3d): việc tồn chỉ đọc ví khách; thuốc đã thu
+    chưa giao chờ ở màn Nhà thuốc, không phải ví → không lên việc tồn."""
     rx, _, lo = await _san_sang(q, 10, 100)
     await _thu(q)
     await _ve(q)
     await chay_ben_nhan(q.pool, CONG_NO, SO_NO)
-    assert await _viec_ton_thuoc(q) == [("CHUA_TRA_LAI", 10 * GIA)]
+    assert await _viec_ton_thuoc(q) == []
     await _giao(q, rx, lo, 10)
     await chay_ben_nhan(q.pool, CONG_NO, SO_NO)
     assert await _viec_ton_thuoc(q) == []
 
 
-async def test_dong_luot_truoc_roi_thu_thuoc_cung_ngay_khong_bao_dong_qua_dem_moi_no(
-    q: Quay,
-) -> None:
-    """Check-out trước, khách quay lại quầy mua thuốc: cùng ngày = đang đứng chờ
-    giao (không báo); qua nửa đêm mà vẫn chưa giao → nợ khách thật."""
+async def test_dong_luot_truoc_roi_thu_thuoc_khong_bao_dong(q: Quay) -> None:
+    """Check-out trước, khách quay lại quầy mua thuốc: không bao giờ thành việc
+    tồn "phải trả khách" — luật "cùng ngày không báo, qua đêm mới nợ" của chiều
+    PHAI_TRA cũ không còn cần (chặng 4, T1)."""
     rx, _, lo = await _san_sang(q, 10, 100)
     # Thuốc kê mà quầy chưa ghi khách lấy không là nợ — khách về không cần ghi nợ.
     await _ve(q)
     await _thu(q)
     await chay_ben_nhan(q.pool, CONG_NO, SO_NO)
-    assert await _phai_tra_thuoc(q) == 0
-    assert await _so_ghi_thuoc(q) == 0
+    assert await _so_ghi_phai_tra(q) == 0
     assert await _viec_ton_thuoc(q) == []
-    async with q.pool.acquire() as conn:
-        sd, _ = await so_du_hien_tai(
-            conn, CLINIC, q.visit_id, datetime.now(UTC) + timedelta(days=1)
-        )
-    assert sum(int(d["so_tien"]) for d in sd.chi_tiet["PHAI_TRA"]) == 10 * GIA
+    assert await no_khach_luot(q.pool, q.visit_id) == 0
     await _giao(q, rx, lo, 10)
-    assert await _phai_tra_thuoc(q) == 0
+    assert await no_khach_luot(q.pool, q.visit_id) == 0
 
 
 async def test_ck_cho_xac_minh_chua_giao_duoc_nen_chua_tra_duoc(q: Quay) -> None:

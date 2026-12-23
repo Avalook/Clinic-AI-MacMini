@@ -280,7 +280,7 @@ async def test_doc_nhap_va_chi_phi() -> None:
             ],
         ),
         (
-            "FROM payment",
+            "FROM payment_cycle",
             [
                 {
                     "id": "p",

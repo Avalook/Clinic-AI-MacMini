@@ -95,7 +95,8 @@ const LIVE_TABLES = [
   "visit",
   "work_item",
   "work_item_event",
-  "payment",
+  // Mỗi lần thu / huỷ ghi một dòng `payment_cycle` (bảng `payment` ngừng ghi 22/12).
+  "payment_cycle",
   // Hoàn thuốc / đổi hẹn: cập nhật khung lịch sử đơn (20261010100001).
   "payment_refund",
   // Tài khoản nhận chuyển khoản (31/10/2026): quầy thấy ngay tài khoản mới / vừa tắt.

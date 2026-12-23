@@ -359,7 +359,7 @@ async def test_r10_hoan_sau_dong_luot_khong_mo_lai_luot(q: Quay) -> None:
     )
     ls = await CashierBoardService(q.pool).giao_dich(identity=_ql(q), tu=None, den=None)
     g = next(x for x in ls["giao_dich"] if x["id"] == lan)
-    assert ls["co_quyen_hoan"] is True
+    assert g["hoan"]["duoc_hoan_moi"] is True and g["hoan"]["phieu_cu"] is False
     k = g["hoan"]["khoan_hoan"][0]
     assert (k["status"], int(k["amount"]), k["sau_khi_dong_luot"]) == (
         "COMPLETED",

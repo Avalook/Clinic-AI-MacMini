@@ -12,8 +12,8 @@
 //          → đổi hình thức phiếu ĐÃ THU (V7; 01/10 thêm CHIA TM + CK) — sổ chỉ thêm.
 //   POST   { action: "doi-tai-khoan", paymentCycleId, taiKhoanId, taiKhoanCu?, lyDo? }
 //          → sửa TÀI KHOẢN NHẬN chuyển khoản của phiếu (31/10/2026) — có vết.
-//   POST   { action: "hoan-tac", paymentCycleId, lyDo? } → HOÀN TÁC lần thu (01/10/2026):
-//          đã thu → huỷ phiếu; chuyển khoản chờ → huỷ lần chờ. Lý do tuỳ chọn.
+//   POST   { action: "hoan-tac", paymentCycleId, lyDo } → HOÀN TÁC lần thu (01/10/2026):
+//          đã thu → huỷ phiếu; chuyển khoản chờ → huỷ lần chờ. Bắt buộc có lý do.
 //   POST   (thu) thêm `phan: [{hinh_thuc, so_tien, khach_dua?}]` — chia Tiền mặt +
 //          Chuyển khoản (01/10/2026); QR cũ = Chuyển khoản.
 //   DELETE { paymentCycleId, visitId, kind, reason }     → huỷ đúng phiếu, có lý do.
@@ -91,6 +91,8 @@ export async function POST(request: Request) {
       selected_order_ids: string[];
       expected_selection_revision: number;
     };
+    /** Khách trả lần này khi khác hoá đơn (thiếu / dư) — chỉ tiền dịch vụ. */
+    thucThu?: number | null;
     /** Giảm giá (13/10/2026). */
     discount_type?: "AMOUNT" | "PERCENT" | null;
     discountType?: "AMOUNT" | "PERCENT" | null;
@@ -197,6 +199,7 @@ export async function POST(request: Request) {
       cong_ty_id: p.congTyId ?? null,
       ...(p.chon ? { chon: p.chon } : {}),
       ...(p.phan ? { phan: p.phan } : {}),
+      ...(p.thucThu != null ? { thuc_thu: p.thucThu } : {}),
     },
     request.headers.get("Idempotency-Key") ?? undefined,
   );

@@ -314,7 +314,7 @@ async def test_regression_dung_thu_tu_runtime_checkin_soap_hoan_tat_thu_tien(
     )
     assert pay_res["status"] == "PAID"
     da_thu = await q.pool.fetchval(
-        "SELECT amount FROM payment WHERE payment_cycle_id = $1::uuid",
+        "SELECT amount FROM payment_cycle WHERE payment_cycle_id = $1::uuid",
         pay_res["payment_cycle_id"],
     )
     assert da_thu == 220_000
@@ -386,7 +386,7 @@ async def test_regression_nguon_visit_thang_appointment_khi_lech_loai_kham(
     )
     assert pay_res["status"] == "PAID"
     da_thu = await q.pool.fetchval(
-        "SELECT amount FROM payment WHERE payment_cycle_id = $1::uuid",
+        "SELECT amount FROM payment_cycle WHERE payment_cycle_id = $1::uuid",
         pay_res["payment_cycle_id"],
     )
     assert da_thu == 250_000

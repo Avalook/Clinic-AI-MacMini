@@ -10,7 +10,6 @@ trước rơi khỏi màn mà không ai biết. Quầy thuốc nay lọc theo NG
 
 from __future__ import annotations
 
-import json
 from datetime import date, timedelta
 from typing import Any
 
@@ -20,9 +19,9 @@ from clinicai.core.clock import hom_nay_vn
 from clinicai.events.catalogue import CONG_NO, SO_NO
 from clinicai.services import ban_thuoc_service as bt
 from clinicai.services import cashier_board_service as cb
-from clinicai.services import so_no_service
 from clinicai.services.cashier_board_service import CashierBoardService
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
+from tests.no_khach_luot import no_khach_luot
 from tests.services.test_luot_kham_service_db import CLINIC
 from tests.services.test_tien_thuoc_cp1_db import Quay, _don, q, tao_quay  # noqa: F401
 from tests.services.test_tien_thuoc_cp3_db import _san_sang, _thu
@@ -58,20 +57,11 @@ async def _lui(q: Quay, ngay: int) -> None:  # noqa: F811
 
 
 async def _thu_chua_giao_khach_ve(q: Quay) -> None:  # noqa: F811
-    """Thu tiền thuốc, CHƯA giao, khách về → sổ ghi PHAI_TRA chỉ có THUỐC."""
+    """Thu tiền thuốc, CHƯA giao, khách về (chờ giao ở màn Nhà thuốc)."""
     await _san_sang(q, 10, 100)
     await _thu(q)
     await _ve(q)
     await chay_ben_nhan(q.pool, CONG_NO, SO_NO)
-
-
-async def _loai_phai_tra(q: Quay) -> list[str]:  # noqa: F811
-    ct = await q.pool.fetchval(
-        "SELECT chi_tiet FROM so_no WHERE visit_id = $1::uuid AND chieu = 'PHAI_TRA'"
-        " ORDER BY seq DESC LIMIT 1",
-        q.visit_id,
-    )
-    return [d["loai"] for d in (json.loads(ct) if isinstance(ct, str) else ct or [])]
 
 
 async def _tren_quay(q: Quay, modes: list[str]) -> set[str]:  # noqa: F811
@@ -106,14 +96,18 @@ async def test_chi_con_thuoc_chua_giao_khong_vao_quay_thuoc_ma_o_nha_thuoc(
     q: Quay,  # noqa: F811
 ) -> None:
     await _thu_chua_giao_khach_ve(q)
-    await _lui(q, 2)  # lượt hôm kia: chỉ còn vế sổ nợ kéo nó vào quầy
-    assert await _loai_phai_tra(q) == [so_no_service.THUOC]
+    await _lui(q, 2)  # lượt hôm kia: chỉ còn tiền thuốc chưa giao
+    # Thuốc đã thu là doanh thu lúc thu (T1), không phải nợ khách — sổ nợ cũ thôi
+    # ghi chiều PHAI_TRA từ chặng 4, nên không còn gì kéo lượt vào quầy.
+    assert await no_khach_luot(q.pool, q.visit_id) == 0
     assert q.visit_id not in await _tren_quay(q, ["thuoc"])
     # Đi đâu xem: màn Nhà thuốc — đã thu, chờ giao.
     g = next(g for g in (await _man(q))["luot"] if g["visit_id"] == q.visit_id)
     assert g["giai_doan"] == bt.DA_THU
-    # Quầy gộp hai ô (CASHIER) không đổi.
-    assert q.visit_id in await _tren_quay(q, ["dich_vu", "thuoc"])
+    # Quầy gộp hai ô cũng không kéo lượt vào: quầy chỉ kéo lượt cũ còn tiền
+    # trong VÍ khách (Tuyền chốt 21/12, tài chính 3d) — thuốc chờ giao là nhận
+    # trước, xử lý ở màn Nhà thuốc.
+    assert q.visit_id not in await _tren_quay(q, ["dich_vu", "thuoc"])
 
 
 # ── Quầy thuốc theo NGÀY (Tuyền 16/11) ─────────────────────────────────────

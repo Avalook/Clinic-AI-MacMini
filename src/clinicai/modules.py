@@ -29,6 +29,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from clinicai.modules_don_thuoc_quoc_gia import khai_module_don_thuoc_quoc_gia
+from clinicai.modules_tai_chinh import khai_module_tai_chinh
 from clinicai.modules_van_hanh import khai_module_van_hanh
 
 
@@ -607,12 +608,12 @@ MODULE: dict[str, Module] = {
             ma="payment",
             ten="Thu tiền dịch vụ",
             lenh=["CollectServicePayment"],
-            # Tiền thật đã nhận (tiền mặt, hoặc chuyển khoản đã xác minh) —
-            # khối Hành trình nghe để xếp phòng (H4). Tiền thuốc: dòng thời gian.
+            # Tiền thật đã nhận (Hành trình xếp phòng, H4); phiếu hoàn chờ/chi/đóng.
             phat=[
                 "payment.service_collected",
                 "payment.medicine_collected",
-                "payment.refunded",
+                *("payment.refunded", "payment.refund_requested"),
+                *("payment.refund_closed", "payment.transfer_pending"),
                 # Đổi hình thức sau khi thu (V7) — không phải huỷ.
                 "payment.method_changed",
                 # Hoàn tác lần thu (01/10/2026) — thu nhầm, lượt về chưa thu.
@@ -624,8 +625,8 @@ MODULE: dict[str, Module] = {
                 "payment_cycle",
                 "payment_bill_line",
                 "payment_cycle_doi_hinh_thuc",
-                "payment_cycle_phan",
-                "anh_chuyen_khoan",
+                *("payment_cycle_doi_tai_khoan", "quay_lap_phieu"),  # tài chính 1c
+                *("payment_cycle_phan", "anh_chuyen_khoan"),
             ],
             quyen=["payment.service.collect", "payment.medicine.collect"],
         ),
@@ -886,16 +887,14 @@ MODULE: dict[str, Module] = {
                 "medicine.counter_changed",
                 "pharmacy.expiry_checked",
                 "pharmacy.stocktake_mismatch",
-                "drug_unit.base_renamed",
-                "drug_unit.base_rename_undone",
+                *("drug_unit.base_renamed", "drug_unit.base_rename_undone"),
+                # Khách trả thuốc ở Kho → Nhập thuốc (tài chính chặng 2).
+                *("medicine.returned_by_customer", "medicine.customer_return_undone"),
             ],
             bang=["prescription_allocation", "inventory_txn", "drug_catalog_da_xoa"],
             quyen=[
-                "pharmacy.dispense",
-                "pharmacy.view",
-                "price.medicine.manage",
-                "pharmacy.kho.manage",
-                "pharmacy.quay.manage",
+                *("pharmacy.dispense", "pharmacy.view", "price.medicine.manage"),
+                *("pharmacy.kho.manage", "pharmacy.quay.manage"),
             ],
         ),
         # 21 lego (Tuyền 25/09/2026): hai module chỉ-đọc cho lego Báo cáo /
@@ -926,7 +925,7 @@ MODULE: dict[str, Module] = {
                 "cong_no.ghi",
                 "cong_no.huy",
                 "payment.service_collected",
-                "payment.medicine_collected",
+                *("payment.medicine_collected", "payment.transfer_pending"),
                 "payment.collection_undone",
                 "payment.refunded",
                 "service_order.cancelled",
@@ -987,6 +986,7 @@ MODULE: dict[str, Module] = {
         ),
         khai_module_don_thuoc_quoc_gia(),
         khai_module_van_hanh(),
+        *khai_module_tai_chinh(),
         Module(
             ma="ke_toan",
             ten="Kế toán — xem tài chính đầy đủ, hoá đơn, theo hàng hoá",

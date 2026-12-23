@@ -8,8 +8,11 @@ soát không đối chiếu được với màn). Không đưa mã nội bộ (u
 from datetime import datetime, timezone
 from typing import Any
 
+from clinicai.services.phan_thu import TEN_HINH_THUC
+
 TRANG_THAI = {
     "DA_THU": "Đã thu",
+    "CHO_CK": "Chờ chuyển khoản",
     "CHO_HOAN": "Chờ hoàn",
     "HOAN_MOT_PHAN": "Hoàn một phần",
     "HOAN_TOAN_BO": "Hoàn toàn bộ",
@@ -18,7 +21,7 @@ TRANG_THAI = {
     "HON_HOP": "Nhiều trạng thái",
 }
 LOAI_HOA_DON = {"dich_vu": "Dịch vụ", "thuoc": "Thuốc"}
-HINH_THUC = {"CASH": "Tiền mặt", "TRANSFER": "Chuyển khoản", "QR": "Chuyển khoản"}
+HINH_THUC = TEN_HINH_THUC
 KIEU_GIAM = {"AMOUNT": "Số tiền", "PERCENT": "%"}
 TRANG_THAI_HOAN = {
     "PENDING": "Chờ trả lại",
@@ -31,6 +34,7 @@ TEN_SU_KIEN = {
     "BO_DICH_VU": "Bỏ dịch vụ sau thu",
     "HOAN_TIEN": "Hoàn tiền",
     "HUY_PHIEU": "Huỷ phiếu",
+    "HUY_CHO_CK": "Huỷ khi chờ chuyển khoản",
 }
 
 

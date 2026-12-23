@@ -41,6 +41,8 @@ export interface PhieuThu {
   /** Mã vì sao cần đối soát + số ngân hàng báo nhận lúc xác minh CK (G4d, R1). */
   doi_soat_ly_do?: string[]; so_tien_thuc_nhan?: number | null;
   so_tien: number; da_hoan: number; cho_hoan: number; thu_rong: number;
+  /** Trả trộn còn chờ chuyển khoản: `da_thu` = phần đã nhận, `cho_ck` = phần chờ về. */
+  da_thu?: number; cho_ck?: number;
   tong_truoc_giam: number; giam_gia: number; kieu_giam: "AMOUNT" | "PERCENT" | null;
   gia_tri_giam: number | null; ly_do_giam: string | null; nguoi_giam: string | null; giam_luc: string | null;
   hinh_thuc: string; lap_luc: string | null; thu_luc: string | null; huy_luc: string | null;
@@ -106,7 +108,7 @@ export const TEN_LECH: Record<string, string> = {
   NO_KHACH: "khách nợ", NO_PHONG_KHAM: "nợ khách", HUY_CHO_CK: "huỷ lần chờ CK",
 };
 export const TRANG_THAI: Record<string, string> = {
-  DA_THU: "Đã thu", CHO_HOAN: "Chờ hoàn", HOAN_MOT_PHAN: "Hoàn một phần",
+  DA_THU: "Đã thu", CHO_CK: "Chờ chuyển khoản", CHO_HOAN: "Chờ hoàn", HOAN_MOT_PHAN: "Hoàn một phần",
   HOAN_TOAN_BO: "Hoàn toàn bộ", DA_HUY: "Đã hủy", CK_DA_HUY: "Huỷ lần chờ CK",
   HON_HOP: "Nhiều trạng thái",
 };

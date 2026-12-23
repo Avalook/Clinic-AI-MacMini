@@ -1,0 +1,120 @@
+"""Khách bỏ về khi còn đang chờ ở phòng, không ai check-out (Tuyền 22/12/2026).
+
+    scripts/test-nhanh.sh src/tests/services/test_mon_cu_quen_check_out_db.py
+
+Ca thật: khách trả đủ hai món, làm một món rồi về, phòng khám không biết. Chỗ chờ
+phòng của món kia còn "đang chờ" ở lượt cũ, nên lần sau khách đến bàn khám không
+nhắc gì — tiền đã thu mà món bị quên.
+"""
+
+from __future__ import annotations
+
+import asyncpg
+import pytest
+
+from clinicai.services import chi_dinh_cu_service
+from clinicai.services.luot_kham_doc import BangLuotKham
+from clinicai.services.nhan_tai_phong import dem_theo_phong
+from tests.chay_nguoi_dua_tin import chay_hanh_trinh
+from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
+    CLINIC,
+    pool,
+)
+from tests.services.test_thu_tien_xep_phong_mang_sang_db import (
+    _benh_nhan,
+    _check_in,
+    _chon,
+    _don,
+    _dung,
+    _kham_va_chi_dinh,
+    _lui_ngay,
+    _thu,
+)
+
+pytestmark = [pytest.mark.db, pytest.mark.asyncio]
+
+_SONG = "('blocked', 'waiting', 'called', 'serving')"
+
+
+async def _hang_song(pool: asyncpg.Pool, order: str) -> list[str]:  # noqa: F811
+    return [
+        r["visit_id"]
+        for r in await pool.fetch(
+            "SELECT visit_id::text FROM queue_entry WHERE ref_id = $1::uuid"
+            f" AND reason = 'SERVICE' AND status IN {_SONG}",
+            order,
+        )
+    ]
+
+
+async def _nhac(pool: asyncpg.Pool, visit: str) -> list[str]:  # noqa: F811
+    async with pool.acquire() as conn:
+        ds = await chi_dinh_cu_service.danh_sach(conn, clinic_id=CLINIC, visit_id=visit)
+    return [d["order_id"] for d in ds]
+
+
+async def test_quay_thu_mon_cu_roi_xep_phong_thi_phong_phai_thay_khach(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """Món cũ chưa trả, hôm nay quầy mới thu rồi xếp phòng: chỗ chờ nằm ở lượt cũ
+    nhưng phòng vẫn phải thấy khách. Chỗ chờ bỏ quên từ hôm trước thì không hiện."""
+    ca = await _dung(pool)
+    cu = await _check_in(pool, ca, await _benh_nhan(pool, ca), ca.loai_kham)
+    _con, order = await _kham_va_chi_dinh(pool, ca, cu)
+    await _chon(pool, ca, cu, [order])
+    await _lui_ngay(pool, cu)
+    await _thu(pool, cu, ca.thu_ngan)
+    await chay_hanh_trinh(pool)
+
+    # Nhiều phòng cùng làm được món này: hỏi đúng phòng máy vừa xếp.
+    phong = await pool.fetchval(
+        "SELECT room_id::text FROM service_order WHERE id = $1::uuid", order
+    )
+
+    async def phong_thay() -> tuple[bool, int]:
+        bang = await BangLuotKham(pool).hang_cho(identity=ca.dd, room_id=phong)
+        async with pool.acquire() as conn:
+            dem = await dem_theo_phong(conn, CLINIC, bat=False)
+        ds = [d["visit_id"] for k in bang.values() if isinstance(k, list) for d in k]
+        return cu in ds, dem.get(phong, {}).get("dang_cho") or 0
+
+    assert await _hang_song(pool, order) == [cu]
+    thay, so_cho = await phong_thay()
+    assert thay and so_cho >= 1
+
+    await pool.execute(
+        "UPDATE queue_entry SET created_at = created_at - interval '7 days'"
+        " WHERE ref_id = $1::uuid",
+        order,
+    )
+    assert await phong_thay() == (False, so_cho - 1)
+
+
+async def test_quen_check_out_lan_sau_ban_kham_van_nhac_mon_da_tra(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    ca = await _dung(pool)
+    pid = await _benh_nhan(pool, ca)
+    cu = await _check_in(pool, ca, pid, ca.loai_kham)
+    _con, order = await _kham_va_chi_dinh(pool, ca, cu)
+    await _chon(pool, ca, cu, [order])
+    await _thu(pool, cu, ca.thu_ngan)  # có Điều phối: thu xong tự xếp phòng
+    await chay_hanh_trinh(pool)
+    assert await _hang_song(pool, order) == [cu]  # khách về lúc đang chờ phòng
+    await _lui_ngay(pool, cu)
+
+    moi = await _check_in(pool, ca, pid, ca.loai_kham)
+    assert (await _don(pool, order))["visit_id"] == cu  # máy không tự kéo sang
+    assert await _nhac(pool, moi) == [order]
+
+    await chi_dinh_cu_service.lam_hom_nay(
+        pool, visit_id=moi, order_id=order, identity=ca.bac_si
+    )
+    assert (await _don(pool, order))["visit_id"] == moi
+    # Chỗ chờ của lượt cũ đóng lại: khách không nằm ở hai lượt cùng lúc.
+    assert await _hang_song(pool, order) == []
+
+    await chi_dinh_cu_service.tra_ve(
+        pool, visit_id=moi, order_id=order, identity=ca.bac_si
+    )
+    assert await _nhac(pool, moi) == [order]

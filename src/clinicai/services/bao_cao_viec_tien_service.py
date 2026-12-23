@@ -9,7 +9,7 @@ import asyncpg
 from clinicai.core.clock import now_vn
 from clinicai.services.co_so_bao_cao import sql_loc_ton
 from clinicai.services.cong_no_service import doc_khach_con_no
-from clinicai.services.tien_thua_service import dong_tien_thua, giu_lai_dang_co
+from clinicai.services.tai_chinh.doc.nghia_vu import vi_luot_mo
 
 _TRAN = 100
 _JOIN = """
@@ -81,42 +81,20 @@ async def _thua(
     cs: str | None,
     loai: str | None,
 ) -> dict[str, Any]:
-    rows = (
-        []
-        if loai == "thuoc"
-        else await conn.fetch(
-            """SELECT v.visit_id::text AS visit_id, p.full_name AS khach,
-                   p.patient_code AS ma_bn, v.created_at AS luc
-              FROM public.visit v
-              LEFT JOIN public.appointment a
-                ON a.id = v.appointment_id AND a.clinic_id = v.clinic_id
-              LEFT JOIN public.patient p
-                ON p.clinic_patient_id = v.clinic_patient_id
-               AND p.clinic_id = v.clinic_id
-             WHERE v.clinic_id = $1::uuid AND """
-            + sql_loc_ton("$2", _CO_SO_LUOT)
-            + """
-             ORDER BY v.created_at, v.visit_id""",
-            cid,
-            cs,
-        )
-    )
-    vids = [r["visit_id"] for r in rows]
-    dong = await dong_tien_thua(conn, cid, vids)
-    giu = await giu_lai_dang_co(conn, cid, vids)
-    ds = []
-    for r in rows:
-        so = sum(int(d["so_tien"]) for d in dong.get(r["visit_id"], []))
-        so -= int(giu.get(r["visit_id"], {}).get("so_tien", 0))
-        if so > 0:
-            ds.append(
-                {
-                    **dict(r),
-                    "id": r["visit_id"],
-                    "so_tien": so,
-                    "luc": r["luc"].isoformat() if r["luc"] else None,
-                }
-            )
+    # Tiền thừa còn trong VÍ khách theo lượt (sổ nghĩa vụ — 3d bỏ "giữ lại"),
+    # cùng một truy vấn với quầy thu và việc tồn ở /hoa-don.
+    rows = [] if loai == "thuoc" else await vi_luot_mo(conn, cid, cs)
+    ds = [
+        {
+            "id": r["visit_id"],
+            "visit_id": r["visit_id"],
+            "khach": r["ten"],
+            "ma_bn": r["ma_bn"],
+            "so_tien": r["so_tien"],
+            "luc": r["luot_tao_luc"].isoformat() if r["luot_tao_luc"] else None,
+        }
+        for r in sorted(rows, key=lambda r: (r["luot_tao_luc"], r["visit_id"]))
+    ]
     kq = _gom(ds, pham_vi_loai="dich_vu")
     return {**kq, "so_luot": kq["so_phieu"]}
 

@@ -20,13 +20,13 @@ import pytest
 
 from clinicai.api.identity import ClinicRole
 from clinicai.core.clock import now_vn
-from clinicai.events.catalogue import CONG_NO, SO_NO
+from clinicai.events.catalogue import CONG_NO, SO_NGHIA_VU, SO_NO
 from clinicai.services.bao_cao_viec_tien_service import doc_viec_tien
 from clinicai.services.cashier_board_service import CashierBoardService
 from clinicai.services.co_so_bao_cao import doc_co_so_ngung
 from clinicai.services.cong_no_service import CongNoService, doc_khach_con_no
 from clinicai.services.danh_sach_hoa_don_service import DanhSachHoaDonService
-from clinicai.services.so_no_service import PHAI_THU, doc_so_du_mo
+from clinicai.services.tai_chinh.doc.nghia_vu import no_luot_da_ve
 from tests.chay_nguoi_dua_tin import chay_ben_nhan
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
@@ -86,7 +86,7 @@ async def _dung_hai(pool: asyncpg.Pool, *, no: bool) -> HaiCoSo:  # noqa: F811
             await _lam_xong(pool, ca, o)
         await _ve(pool, ca, v)
         luot_ds.append(v)
-    await chay_ben_nhan(pool, CONG_NO, SO_NO)
+    await chay_ben_nhan(pool, CONG_NO, SO_NO, SO_NGHIA_VU)
     ten = f"Cơ sở ngừng {uuid.uuid4().hex[:6]}"
     loc = str(
         await pool.fetchval(
@@ -151,18 +151,16 @@ async def test_khach_con_no_va_can_xu_ly_bo_co_so_ngung_so_no_khong_doi(
 ) -> None:
     h = await _dung_hai(pool, no=True)
     async with pool.acquire() as conn:
-        tat_ca = {r["visit_id"] for r in await doc_so_du_mo(conn, CLINIC, PHAI_THU)}
+        # Khách nợ đọc sổ nghĩa vụ (chặng 4).
+        tat_ca = {r["visit_id"] for r in await no_luot_da_ve(conn, CLINIC)}
         assert h.chay in tat_ca and h.ngung not in tat_ca
-        # SỔ không đổi: đọc không bỏ cơ sở ngừng vẫn còn nguyên khoản nợ.
-        day_du = {
-            r["visit_id"]
-            for r in await doc_so_du_mo(conn, CLINIC, PHAI_THU, bo_co_so_ngung=False)
-        }
-        assert {h.chay, h.ngung} <= day_du
-        so_dong = await conn.fetchval(
-            "SELECT count(*) FROM so_no WHERE visit_id = $1::uuid", h.ngung
+        # SỔ không đổi: lượt của cơ sở ngừng vẫn còn nguyên khoản nợ trong sổ.
+        no_ngung = await conn.fetchval(
+            "SELECT so_du_khach_no FROM so_nghia_vu WHERE visit_id = $1::uuid"
+            " ORDER BY seq DESC LIMIT 1",
+            h.ngung,
         )
-        assert so_dong >= 1
+        assert no_ngung and int(no_ngung) > 0
 
         rieng = await doc_khach_con_no(conn, CLINIC, location_id=h.loc_ngung)
         assert rieng["so_luot"] == 1
@@ -171,12 +169,16 @@ async def test_khach_con_no_va_can_xu_ly_bo_co_so_ngung_so_no_khong_doi(
         chay = await doc_khach_con_no(conn, CLINIC, location_id=h.ca.loc)
         assert h.ngung not in {d["visit_id"] for d in chay["ds"]}
 
-        # "Tất cả" không cộng khoản của cơ sở ngừng: tổng = tổng sổ (đọc đủ) − phần
-        # của cơ sở ngừng.
+        # "Tất cả" không cộng khoản của cơ sở ngừng: tổng ≤ tổng sổ (mọi lượt) −
+        # phần của cơ sở ngừng.
         tong = await doc_khach_con_no(conn, CLINIC, kem_ds=False)
-        day_du_tien = sum(
-            r["so_du"]
-            for r in await doc_so_du_mo(conn, CLINIC, PHAI_THU, bo_co_so_ngung=False)
+        day_du_tien = int(
+            await conn.fetchval(
+                "SELECT coalesce(sum(so_du_khach_no), 0) FROM (SELECT DISTINCT ON"
+                " (phan) so_du_khach_no FROM so_nghia_vu WHERE clinic_id = $1::uuid"
+                " AND phan LIKE 'luot:%' ORDER BY phan, seq DESC) c",
+                CLINIC,
+            )
         )
         assert rieng["so_tien"] > 0
         assert tong["so_tien"] <= day_du_tien - rieng["so_tien"]

@@ -33,7 +33,7 @@ const BANG = [
   "luot_dong_thoi_gian",
   "queue_entry",
   "service_order",
-  "payment",
+  "payment_cycle",
   "visit",
   "consultation",
 ] as const;

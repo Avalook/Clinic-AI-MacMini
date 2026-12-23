@@ -15,6 +15,8 @@ import asyncpg
 from clinicai.api.exceptions import ConflictError
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.clock import hom_nay_vn
+from clinicai.events.catalogue import KhachTraThuoc
+from clinicai.events.emit import emit_event, nguoi
 from clinicai.services.khach_tra_thuoc.kiem import (
     SQL_GIAO,
     Dong,
@@ -31,6 +33,46 @@ from clinicai.services.kho_thuoc_service import (
 )
 from clinicai.services.phan_lo_service import khoa_lo
 from clinicai.services.pharmacy_service import PharmacyService, ghi_nhat_ky
+
+
+async def phat_tra_thuoc(
+    conn: asyncpg.Connection,
+    identity: StaffIdentity,
+    *,
+    hoan_tac: bool,
+    phieu_id: str,
+    khach_id: str,
+    luot: set[str],
+    tong: Decimal | int,
+) -> None:
+    """Sự kiện cho bên nghe (sổ doanh thu; chặng 3: sổ nghĩa vụ). Dòng `event_log`
+    `pharmacy.khach_tra_thuoc*` vẫn ghi — đó là nhật ký thao tác, không phải sự kiện.
+    Tên sự kiện viết chữ ngay ở `ten=` để test dây chết đọc được."""
+    p = KhachTraThuoc(
+        phieu_kho_id=phieu_id,
+        clinic_patient_id=khach_id,
+        visit_ids=sorted(luot),
+        so_tien=int(tong),
+    )
+    cid, boi = identity.clinic_id, nguoi(identity)
+    if hoan_tac:
+        await emit_event(
+            conn,
+            ten="medicine.customer_return_undone",
+            clinic_id=cid,
+            aggregate_id=phieu_id,
+            payload=p,
+            boi=boi,
+        )
+    else:
+        await emit_event(
+            conn,
+            ten="medicine.returned_by_customer",
+            clinic_id=cid,
+            aggregate_id=phieu_id,
+            payload=p,
+            boi=boi,
+        )
 
 
 async def ghi_phieu_hoan(
@@ -132,6 +174,15 @@ async def _ghi_trong(
         aggregate_type="phieu_kho",
         aggregate_id=phieu_id,
         payload={"ma_phieu": ma, "so_dong": len(cac), "tong_tien": tong},
+    )
+    await phat_tra_thuoc(
+        conn,
+        identity,
+        hoan_tac=False,
+        phieu_id=phieu_id,
+        khach_id=khach_id,
+        luot={str(g["visit_id"]) for g in giao},
+        tong=tong,
     )
     return {
         "ok": True,

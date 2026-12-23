@@ -58,12 +58,10 @@ def _hom_qua() -> str:
 
 
 async def _lui_mot_ngay(pool: asyncpg.Pool, visit_id: str) -> None:  # noqa: F811
-    """Lượt này check-in HÔM QUA (dời mốc check-in lùi 24 giờ)."""
-    await pool.execute(
-        "UPDATE visit SET checked_in_at = checked_in_at - interval '1 day'"
-        " WHERE visit_id = $1::uuid",
-        visit_id,
-    )
+    """Lượt này check-in HÔM QUA, chỗ chờ phòng cũng của hôm qua (lùi 24 giờ)."""
+    for bang, cot in (("visit", "checked_in_at"), ("queue_entry", "created_at")):
+        sql = f"UPDATE {bang} SET {cot} = {cot} - interval '1 day' WHERE visit_id = $1"
+        await pool.execute(sql, visit_id)
 
 
 def _co(ds: list[dict[str, Any]], visit_id: str) -> list[dict[str, Any]]:

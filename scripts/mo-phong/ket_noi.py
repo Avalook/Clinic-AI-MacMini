@@ -110,7 +110,8 @@ def sql(cau: str) -> list[list[str]]:
     # nằm trên dòng lệnh — dòng lệnh hiện ra trong log khi lệnh hỏng.
     r = subprocess.run(
         ["docker", "exec", "-i", "-e", "PGPASSWORD",
-         DB_CONTAINER, "psql", "-U", "postgres", "-At", "-F", "\t", "-c", cau],
+         DB_CONTAINER, "psql", "-U", "postgres", "-d", os.environ.get("MO_PHONG_DB", "postgres"),
+         "-At", "-F", "\t", "-c", cau],
         capture_output=True, text=True, check=False,
         env={**os.environ, "PGPASSWORD": env["SUPABASE_DB_PASSWORD"]},
     )

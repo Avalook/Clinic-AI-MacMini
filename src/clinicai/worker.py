@@ -262,12 +262,11 @@ async def _run_su_kien() -> None:
     from clinicai.permissions import chay_bong
     from clinicai.services import agent_giam_sat, agent_tom_tat, canh_gac, so_no_service
     from clinicai.services import bao_loi_day_ra as day_bao_loi
+    from clinicai.services.tai_chinh import dau_ky
 
     canh = not chi_dinh
     lan_canh = 0.0
-    # SỔ NỢ (14/10/2026): ghi số dư đầu kỳ cho lượt cũ (mỗi phút một lô tới
-    # khi xong), rồi đối chiếu định kỳ bắt thay đổi không phát sự kiện (hoàn
-    # tiền xong / thất bại). Cùng điều kiện với canh gác.
+    nap_so = True  # sổ tài chính chưa nạp đầu kỳ thì hai bên nghe của nó chờ
     lan_dau_ky = 0.0
     dau_ky_con = True
     lan_doi_chieu = 0.0
@@ -284,7 +283,8 @@ async def _run_su_kien() -> None:
             try:
                 # Thu hồi trước: worker chết ở lần chạy trước để lại dòng treo.
                 await thu_hoi_thue(pool)
-                for consumer in consumers:
+                chay, nap_so = await dau_ky.loc_ben_nhan(pool, consumers, nap_so)
+                for consumer in chay:
                     while await lam_mot_dong(pool, consumer, ten_worker=ten_worker):
                         if stop.is_set():
                             break

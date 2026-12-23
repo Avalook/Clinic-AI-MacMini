@@ -94,7 +94,7 @@ async def khong_tien_thua(ca: LT, visit: str) -> None:
         thua = await tien_thua_cua_luot(conn, CLINIC, [visit])
         ve = await tien_thua_khi_ve(conn, CLINIC, visit)
     assert visit not in thua
-    assert (ve["tong"], ve["chan"]) == (0, False)
+    assert ve["tong"] == 0
     i = await quay(ca, visit)
     assert i is None or not i.get("tien_thua")
 
@@ -110,10 +110,10 @@ async def bat_bien(ca: LT, lt_id: str) -> None:
 
 
 async def so_tien(ca: LT, visit: str) -> tuple[int, int]:
-    """(đã thu, đã hoàn) dịch vụ của lượt — sổ tiền thật."""
+    """(đã thu, đã hoàn) dịch vụ của lượt — sổ tiền thật (lần thu PAID)."""
     r = await ca.pool.fetchrow(
-        "SELECT coalesce((SELECT sum(amount) FROM payment WHERE visit_id = $1::uuid"
-        "                  AND kind = 'dich_vu'), 0) AS thu,"
+        "SELECT coalesce((SELECT sum(amount) FROM payment_cycle WHERE visit_id ="
+        "   $1::uuid AND kind = 'dich_vu' AND status = 'PAID'), 0) AS thu,"
         "       coalesce((SELECT sum(amount) FROM payment_refund"
         "                  WHERE visit_id = $1::uuid AND status = 'COMPLETED'), 0)"
         "           AS hoan",

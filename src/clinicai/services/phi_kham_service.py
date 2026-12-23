@@ -1,8 +1,4 @@
-"""Chọn DỊCH VỤ KHÁM theo mã KiotViet cho một lượt (Tuyền 28/09/2026).
-
-"Tiền phát sinh khi bác sĩ khám cho họ là khám cái gì … thêm khu vực tick dưới
-dòng Bác sĩ tư vấn ghi để chọn loại dịch vụ chính xác của dịch vụ khám, lúc đó
-tiền mới tính, mình không còn bịa giá nữa."
+"""Chọn DỊCH VỤ KHÁM theo mã KiotViet cho một lượt: tiền khám tính theo tick.
 
 * Danh sách chọn được = `loai_kham_phi` của loại khám của lượt.
 * Tick lưu ở `luot_phi_kham`; tiền khám = `bill_service.dong_kham_theo_chon`.
@@ -36,6 +32,7 @@ from clinicai.services.so_sua_chi_dinh_service import (
     dat_ngu_canh,
     dong_bo_moi_nhat,
 )
+from clinicai.services.tai_chinh.ghi.bu_no import bu_no_cung_luot, nha_bu_no
 
 #: Có MỘT trong các quyền này thì tick được (khám, bệnh án, tư vấn, quầy thu).
 QUYEN_TICK = (
@@ -396,7 +393,9 @@ class PhiKhamService:
                     i,
                     identity.staff_id,
                 )
-            if bo or them:
+            if bo or them:  # đổi tick kéo tiền thừa đi mà ví đã tiêu tiền ấy → 409
+                await nha_bu_no(conn, identity, vid)
+                await bu_no_cung_luot(conn, identity, vid)
                 # Sổ sự kiện (C18, 02/10/2026): dịch vụ khám con lên Hành trình
                 # khách — ai tick / bỏ tick, tên + giá lúc ấy.
                 moc = {x["id"]: x for x in hien["lua_chon"]}

@@ -67,6 +67,9 @@ from clinicai.services.lenh_kham_core import (
 )
 from clinicai.services.lenh_kham_core import ma_uuid as _uuid
 from clinicai.services.luot_kham_rules import chan_bo_chi_dinh
+from clinicai.services.tai_chinh.ghi.bu_no import sau_khi_bo
+from clinicai.services.tai_chinh.ghi.khach_khong_lam import doi_quyen_bo_chi_dinh
+from clinicai.services.tien_thua_quay import tien_thua_cua_luot
 
 ORIGIN = "api:hoan-tac"
 
@@ -360,91 +363,6 @@ async def tien_da_thu_cua_chi_dinh(
         }
         for r in rows
     }
-
-
-async def tien_thua_cua_luot(
-    conn: asyncpg.Connection, clinic_id: str, visit_ids: list[str]
-) -> dict[str, dict[str, Any]]:
-    """TIỀN THỪA ở quầy thu: đã thu cho dịch vụ nay đã BỎ chỉ định / không làm.
-
-    Lượt → {"tong", "dong": [{order_id, ten, so_tien, ly_do, loai}]}. Số đã
-    hoàn (đang làm hoặc xong) được trừ ra; về 0 thì không còn dòng. Không động
-    vào phiếu thu — quầy hoàn cho khách (Hoàn tiền / Huỷ phiếu) hoặc trừ vào
-    dịch vụ khác. Chỉ đọc.
-    """
-    if not visit_ids:
-        return {}
-    out = await _tien_thua_chi_dinh(conn, clinic_id, visit_ids)
-    # Dịch vụ khám đã thu rồi bỏ tick (06/10/2026, E7) — cũng là tiền thừa.
-    from clinicai.services.tien_thua_service import dong_tien_thua
-
-    for vid, ds in (await dong_tien_thua(conn, clinic_id, visit_ids)).items():
-        for d in ds:
-            if d["source_type"] != "exam":
-                continue
-            muc = out.setdefault(vid, {"tong": 0, "dong": []})
-            muc["tong"] += d["so_tien"]
-            muc["dong"].append(
-                {
-                    "order_id": None,
-                    "line_id": d["line_id"],
-                    "ten": d["ten"],
-                    "so_tien": d["so_tien"],
-                    "loai": "BO_DICH_VU_KHAM",
-                    "ly_do": None,
-                }
-            )
-    return out
-
-
-async def _tien_thua_chi_dinh(
-    conn: asyncpg.Connection, clinic_id: str, visit_ids: list[str]
-) -> dict[str, dict[str, Any]]:
-    don = await conn.fetch(
-        """
-        SELECT o.id::text AS id, o.visit_id::text AS visit_id, o.service_name,
-               o.exec_status, o.cancel_reason, o.not_performed_reason,
-               lieu_trinh_giu_tien_cua_chi_dinh(o.clinic_id, o.id) IS NOT NULL
-                   AS lieu_trinh_giu
-          FROM service_order o
-         WHERE o.clinic_id = $1::uuid AND o.visit_id::text = ANY($2::text[])
-           AND o.exec_status IN ('cancelled', 'not_performed')
-         ORDER BY o.updated_at, o.id
-        """,
-        clinic_id,
-        visit_ids,
-    )
-    if not don:
-        return {}
-    # Buổi lẻ đã thu của liệu trình rồi huỷ: tiền GIỮ TRONG GÓI (Tuyền chốt
-    # 31/10/2026) — không phải tiền thừa; món kèm (phụ thu) vẫn là tiền thừa.
-    tien = await tien_da_thu_cua_chi_dinh(
-        conn,
-        clinic_id,
-        [r["id"] for r in don],
-        chi_mon_kem=[r["id"] for r in don if r["lieu_trinh_giu"]],
-    )
-    out: dict[str, dict[str, Any]] = {}
-    for r in don:
-        t = tien.get(r["id"])
-        if t is None:
-            continue
-        con = t["da_thu"] - t["da_hoan"]
-        if con <= 0:
-            continue
-        huy = r["exec_status"] == "cancelled"
-        muc = out.setdefault(r["visit_id"], {"tong": 0, "dong": []})
-        muc["tong"] += con
-        muc["dong"].append(
-            {
-                "order_id": r["id"],
-                "ten": r["service_name"],
-                "so_tien": con,
-                "loai": "BO_CHI_DINH" if huy else "KHONG_LAM",
-                "ly_do": (r["cancel_reason"] if huy else r["not_performed_reason"]),
-            }
-        )
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -765,16 +683,10 @@ class HoanTacService:
         oid = _uuid(order_id, "Mã chỉ định không hợp lệ.")
         ly = doc_ly_do(ly_do)
         async with self._pool.acquire() as conn, conn.transaction():
-            # QUYỀN, không vai (Khối 2, 06/10/2026): ai có quyền chỉ định thì bỏ
-            # được NGAY — trưởng ca, quản lý ngang bác sĩ chính; không chờ ai
-            # duyệt. Bác sĩ chính được báo (kèm nút Hoàn tác) nếu người bỏ là
-            # người khác.
-            await doi_quyen(
-                conn,
-                identity,
-                "clinical.order.place",
-                cau="Bạn không có quyền chỉ định dịch vụ nên không bỏ được chỉ định.",
-            )
+            # QUYỀN, không vai: quyền chỉ định; dòng ĐÃ THU thêm người thu tiền
+            # dịch vụ (Q1 "Khách không làm dịch vụ này", 22/12). Bác sĩ chính được
+            # báo (kèm nút Hoàn tác) nếu người bỏ là người khác.
+            await doi_quyen_bo_chi_dinh(conn, identity, oid)
             vid = await luot_cua(conn, "service_order", cid, oid)
             await chan_ho_so_cu(conn, vid)
             await khoa_luot(conn, cid, vid, cho_phep_ve_giua_chung=True)
@@ -819,8 +731,8 @@ class HoanTacService:
             elif thua > 0:
                 hau_qua.append(
                     f"“{o['service_name']}” đã thu {_tien(thua)} — bỏ chỉ định thì"
-                    " khoản này thành TIỀN THỪA ở quầy thu (hoàn cho khách hoặc trừ"
-                    " vào dịch vụ khác)."
+                    " khoản này thành TIỀN THỪA ở quầy thu (trừ phần khách còn thiếu"
+                    " của lượt này trước, còn dư thì vào ví hoặc hoàn cho khách)."
                 )
             # Đầu dò / vật tư ĐI KÈM chỉ định đã thu (Bio, G9): nằm ở dòng hoá
             # đơn riêng nên KHÔNG tự thành "tiền thừa" — nói rõ để quầy hoàn.
@@ -954,12 +866,13 @@ class HoanTacService:
                     "giu_trong_lieu_trinh": giu,
                 },
             )
+            tien_bo = await sau_khi_bo(conn, identity, vid, thua)
         return {
             "ok": True,
             "order_id": oid,
             "visit_id": vid,
             "da_thu_tien": thua + giu > 0,
-            "tien_thua": thua,
+            **tien_bo,
             "giu_trong_lieu_trinh": giu,
             "so_sua_id": so_id,
             "da_bao_bac_si_chinh": da_bao,

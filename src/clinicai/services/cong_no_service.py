@@ -363,32 +363,31 @@ async def doc_khach_con_no(
     kem_ds: bool = True,
     location_id: str | None = None,
 ) -> dict[str, Any]:
-    """ "Khách còn nợ: n — x đ" — số dư PHẢI THU của SỔ NỢ (14/10/2026): mọi
-    lượt đã về còn nợ, kể cả không ai bấm "Ghi nợ" (huỷ phiếu sau khi về, bấm
-    Xong muộn, CK chờ xác minh…); trả một phần thì giảm ngay. Không hạn ngày.
+    """ "Khách còn nợ: n — x đ" — ``tai_chinh/doc/nghia_vu.no_luot_da_ve`` (luật
+    lượt đã về + CK chờ là đã trả: tài chính chặng 4, Tuyền chốt 22/12).
 
     ``kem_ds`` thêm danh sách truy thu (mới nhất trước, tối đa ``_TRAN_DS`` dòng,
     ``bi_cat`` nói ra; tổng không bị cắt). ``location_id``: chỉ lượt của cơ sở
-    ấy. ``id`` của dòng = khoản ghi nợ của lễ tân nếu có, không thì dòng sổ.
+    ấy. ``id`` của dòng = khoản ghi nợ của lễ tân nếu có, không thì lượt.
     """
-    from clinicai.services.so_no_service import PHAI_THU, doc_so_du_mo
+    from clinicai.services.tai_chinh.doc.nghia_vu import no_luot_da_ve
 
-    rows = await doc_so_du_mo(conn, clinic_id, PHAI_THU, location_id)
+    rows = await no_luot_da_ve(conn, clinic_id, location_id)
     out: dict[str, Any] = {
         "so_khach": len({r["patient_id"] for r in rows}),
         "so_luot": len(rows),
-        "so_tien": sum(r["so_du"] for r in rows),
+        "so_tien": sum(r["so_tien"] for r in rows),
     }
     if not kem_ds:
         return out
     out["bi_cat"] = canh_bao_neu_day("cong_no.khach_con_no", len(rows), _TRAN_DS)
     out["ds"] = [
         {
-            "id": r["cong_no_id"] or r["id"],
+            "id": r["cong_no_id"] or r["visit_id"],
             "visit_id": r["visit_id"],
             "khach": r["ten"],
             "ma_bn": r["ma_bn"],
-            "so_tien": r["so_du"],
+            "so_tien": r["so_tien"],
             "ly_do": r["ly_do"],
             "nguoi_ghi": r["nguoi"],
             "luc": r["luc"].isoformat(),

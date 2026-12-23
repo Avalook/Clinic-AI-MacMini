@@ -30,14 +30,17 @@ import asyncpg
 from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.core.exceptions import SafetyGateError
-from clinicai.events.catalogue import DaHoanTien
-from clinicai.events.emit import emit_event, nguoi
 from clinicai.permissions.can import can
 from clinicai.services.lieu_trinh_tien import loi_tien_lieu_trinh
 from clinicai.services.payment_access_service import head_money_grant
 from clinicai.services.phan_lo_service import so
+from clinicai.services.phan_thu import chuan_hinh_thuc
+from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import chan_hoan_phieu_cu
+from clinicai.services.tai_chinh.ghi.quay_lap_phieu import ghi_quay_lap_phieu
+from clinicai.services.tai_chinh.ghi.su_kien_hoan import phat_hoan
 from clinicai.services.tai_khoan_nhan_service import chon_cho_lan_thu, doc_id
 from clinicai.services.thuoc.tien_hoan import tien_hoan_theo_so_luong
+from clinicai.services.thuoc.tran_hoan import chan_qua_so_tra, con_sau_tran, doc_tran
 from clinicai.services.vat_tu_ban_service import (
     dong_bo_ban_vat_tu,
     dong_la_vat_tu,
@@ -47,7 +50,8 @@ from clinicai.services.vat_tu_ban_service import (
 #: AI ĐƯỢC HOÀN TIỀN (Tuyền chốt 06/10/2026 — "ai có node cũng được"): QUYỀN,
 #: không vai. Hoàn tiền DỊCH VỤ = ai có lego Thu tiền dịch vụ; hoàn tiền THUỐC =
 #: ai có lego Thu tiền thuốc. Thay luật tạm HOLD J4 (chỉ vai Quản lý). Số tiền
-#: hoàn luôn do máy tính từ dòng ảnh chụp hoá đơn — không gõ số tuỳ ý.
+#: hoàn luôn do máy tính từ dòng ảnh chụp hoá đơn — không gõ số tuỳ ý. Hoàn mới
+#: trên phiếu của NGÀY CŨ thì chỉ Quản lý (22/12): ``chan_hoan_phieu_cu``.
 QUYEN_HOAN: dict[str, str] = {
     "dich_vu": "payment.service.collect",
     "thuoc": "payment.medicine.collect",
@@ -135,6 +139,7 @@ class HoanTienService:
         async with self._pool.acquire() as conn:
             async with conn.transaction():
                 await _doi_quyen_hoan(conn, identity, kind, visit_id)
+                await chan_hoan_phieu_cu(conn, identity, payment_cycle_id)
                 kq = await _tao_trong(
                     conn,
                     identity=identity,
@@ -157,16 +162,17 @@ class HoanTienService:
         visit_id: str,
         reason: object = None,
         method: object = None,
+        so_tien: int | None = None,
+        da_thay: int | None = None,
     ) -> dict[str, Any]:
-        """HOÀN TIỀN THỪA của lượt (Tuyền 06/10/2026, E2): máy hoàn ĐÚNG phần
-        còn thừa của từng dòng hoá đơn (chỉ định đã bỏ / không làm, dịch vụ khám
-        đã bỏ tick). Không gõ số. Ai có lego Thu tiền dịch vụ.
-        Không còn gì để hoàn → trả `already`.
+        """HOÀN TIỀN THỪA của lượt (E2): máy hoàn ĐÚNG phần còn thừa của từng dòng
+        hoá đơn (chỉ định đã bỏ / không làm, dịch vụ khám đã bỏ tick). ``so_tien``,
+        ``da_thay``: quản lý hoàn một phần ví. Không còn gì để hoàn → `already`.
 
-        HÌNH THỨC (G4d, R6 — Tuyền chốt B 14/10): mặc định theo hình thức khách
-        đã trả của TỪNG lần thu gốc; ``method`` gửi lên thì dùng cho mọi khoản.
-        Trước đây luôn ghi tiền mặt → khách CK 500k, hệ ghi trả TM 500k, két lệch.
+        HÌNH THỨC (G4d, R6): mặc định theo hình thức khách đã trả của TỪNG lần thu
+        gốc (ghi nhầm tiền mặt là lệch két); ``method`` thì dùng cho mọi khoản.
         Hoàn chuyển khoản / QR là khoản CHỜ, xác nhận kèm mã sau (``xac_nhan``)."""
+        from clinicai.services.tai_chinh.ghi.hoan_vi_mot_phan import cat_theo_so_tien
         from clinicai.services.tien_thua_service import dong_tien_thua
 
         if method is not None and method not in PHUONG_THUC:
@@ -184,10 +190,8 @@ class HoanTienService:
                     visit_id, []
                 )
                 nhom: dict[tuple[str, str, str], dict[str, Decimal]] = {}
-                for d in dong:
-                    if d["con_sl"] <= 0 or d["so_tien"] <= 0:
-                        continue
-                    ht = str(method or d.get("hinh_thuc") or "CASH")
+                for d in cat_theo_so_tien(dong, so_tien, da_thay):
+                    ht = chuan_hinh_thuc(method or d.get("hinh_thuc")) or "CASH"
                     k = (d["line_visit_id"], d["payment_cycle_id"], ht)
                     nhom.setdefault(k, {})[d["line_id"]] = d["con_sl"]
                 if not nhom:
@@ -196,6 +200,7 @@ class HoanTienService:
                 ids: list[str] = []
                 theo_hinh_thuc: dict[str, int] = {}
                 for (vid, cycle, ht), yeu_cau in sorted(nhom.items()):
+                    await chan_hoan_phieu_cu(conn, identity, cycle)
                     kq = await _tao_trong(
                         conn,
                         identity=identity,
@@ -247,17 +252,17 @@ class HoanTienService:
                     ma,
                     identity.staff_id,
                 )
-                vid_hoan = await conn.fetchval(
-                    "SELECT visit_id::text FROM public.payment_refund"
-                    " WHERE refund_id = $1::uuid AND clinic_id = $2::uuid",
-                    refund_id,
-                    identity.clinic_id,
-                )
-                await _phat_da_hoan(
-                    conn, identity, str(vid_hoan), refund_id, int(hoan["amount"])
+                vid = str(hoan["visit_id"])
+                await phat_hoan(
+                    conn,
+                    identity,
+                    buoc="chi",
+                    visit_id=vid,
+                    refund_id=refund_id,
+                    so_tien=int(hoan["amount"]),
                 )
                 await dong_bo_ban_vat_tu(
-                    conn, identity, str(vid_hoan), ly_do=f"Hoàn tiền: {hoan['reason']}"
+                    conn, identity, vid, ly_do=f"Hoàn tiền: {hoan['reason']}"
                 )
                 await _log(
                     conn,
@@ -312,6 +317,14 @@ class HoanTienService:
                     trang_thai,
                     identity.staff_id,
                     ly_do,
+                )
+                await phat_hoan(
+                    conn,
+                    identity,
+                    buoc="dong",
+                    visit_id=str(hoan["visit_id"]),
+                    refund_id=refund_id,
+                    so_tien=int(hoan["amount"]),
                 )
                 await _log(
                     conn,
@@ -368,6 +381,7 @@ async def _tao_trong(
             "Lần thu này đã hoàn tác — tiền đã trả khách lúc hoàn tác, không hoàn thêm."
         )
     con = {r["id"]: r for r in await _con_hoan(conn, identity, payment_cycle_id)}
+    await chan_qua_so_tra(conn, identity.clinic_id, payment_cycle_id, yeu_cau)
     tong = 0
     ghi: list[tuple[str, Decimal, int]] = []
     for ma, sl in yeu_cau.items():
@@ -385,9 +399,8 @@ async def _tao_trong(
         con_hoan_sl = Decimal(str(r["con_hoan"]))
         if sl > con_hoan_sl:
             raise ConflictError(
-                f"“{r['ten']}” đã thu {so(so_luong_tong)}, đã hoàn "
-                f"{so(da_hoan_sl)} — chỉ còn hoàn được "
-                f"{so(con_hoan_sl)}."
+                f"“{r['ten']}” đã thu {so(so_luong_tong)}, đã hoàn {so(da_hoan_sl)}"
+                f" — chỉ còn hoàn được {so(con_hoan_sl)}."
             )
         tien = tien_hoan_theo_so_luong(
             sl,
@@ -398,15 +411,13 @@ async def _tao_trong(
             line_total=int(r["line_total"]),
             giam=int(r["discount_allocated"] or 0),
         )
-
         if tien <= 0:
             raise ValidationError(f"“{r['ten']}” thu 0đ — không có tiền để hoàn.")
         ghi.append((ma, sl, tien))
         tong += tien
     refund_id = str(uuid.uuid4())
     tien_mat = method == "CASH"
-    # Hoàn chuyển khoản ghi tài khoản chuyển trả (31/10/2026): chọn > tài khoản
-    # đã nhận lần thu gốc > mặc định của cơ sở.
+    # Hoàn CK ghi tài khoản trả: chọn > tài khoản nhận lần thu gốc > mặc định.
     tk_hoan: str | None = None
     if not tien_mat:
         tk_hoan = (
@@ -419,11 +430,9 @@ async def _tao_trong(
     await conn.execute(
         """
         INSERT INTO public.payment_refund (
-            refund_id, clinic_id, visit_id, kind, payment_cycle_id,
-            amount, status, method, reason, created_by,
-            completed_by, completed_at, tai_khoan_nhan_id)
-        VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7, $8,
-                $9, $10::uuid,
+            refund_id, clinic_id, visit_id, kind, payment_cycle_id, amount, status,
+            method, reason, created_by, completed_by, completed_at, tai_khoan_nhan_id)
+        VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7, $8, $9, $10::uuid,
                 CASE WHEN $7 = 'COMPLETED' THEN $10::uuid END,
                 CASE WHEN $7 = 'COMPLETED' THEN now() END, $11::uuid)
         """,
@@ -439,6 +448,7 @@ async def _tao_trong(
         identity.staff_id,
         tk_hoan,
     )
+    await ghi_quay_lap_phieu(conn, identity, refund_id=refund_id)
     try:
         await conn.executemany(
             """
@@ -455,8 +465,15 @@ async def _tao_trong(
     except asyncpg.CheckViolationError as e:
         # Hoàn tiền trả trước liệu trình quá số buổi chưa dùng (08/10/2026).
         raise loi_tien_lieu_trinh(e) from None
+    await phat_hoan(
+        conn,
+        identity,
+        buoc="chi_ngay" if tien_mat else "cho",
+        visit_id=visit_id,
+        refund_id=refund_id,
+        so_tien=int(tong),
+    )
     if tien_mat:
-        await _phat_da_hoan(conn, identity, visit_id, refund_id, int(tong))
         await dong_bo_ban_vat_tu(conn, identity, visit_id, ly_do=f"Hoàn tiền: {ly_do}")
     await _log(
         conn,
@@ -481,25 +498,6 @@ async def _tao_trong(
         "status": "COMPLETED" if tien_mat else "PENDING",
         "amount": tong,
     }
-
-
-async def _phat_da_hoan(
-    conn: asyncpg.Connection,
-    identity: StaffIdentity,
-    visit_id: str,
-    refund_id: str,
-    so_tien: int,
-) -> None:
-    """`payment.refunded` vào sổ sự kiện khi tiền hoàn đã thật sự trả khách."""
-    await emit_event(
-        conn,
-        ten="payment.refunded",
-        clinic_id=identity.clinic_id,
-        aggregate_id=refund_id,
-        payload=DaHoanTien(visit_id=visit_id, refund_id=refund_id, so_tien=so_tien),
-        boi=nguoi(identity),
-        correlation_id=visit_id,
-    )
 
 
 async def _khoa_luot(
@@ -558,9 +556,9 @@ async def _con_hoan(
             SELECT b.id::text AS id, b.name_snapshot AS ten, b.source_type,
                    b.source_id, b.quantity AS so_luong, b.unit AS don_vi,
                    b.unit_price AS don_gia, b.line_total,
-                   coalesce(b.discount_allocated, 0) AS discount_allocated,
-                   b.billing_owner,
-                   coalesce(h.da_hoan, 0) AS da_hoan,
+                   -- giảm giá + phần khách còn thiếu: hoàn theo tiền thật đã trả
+                   coalesce(b.discount_allocated, 0) + b.con_no AS discount_allocated,
+                   b.billing_owner, coalesce(h.da_hoan, 0) AS da_hoan,
                    b.quantity - coalesce(h.da_hoan, 0) AS con_hoan,
                    coalesce(h.da_hoan_tien, 0) AS da_hoan_tien
               FROM public.payment_bill_line b
@@ -625,6 +623,7 @@ async def hoan_cua_cac_lan_thu(
     for c in cycle_ids:
         if c in da_huy:
             continue
+        tran = await doc_tran(conn, identity.clinic_id, c)
         for d in await _con_hoan(conn, identity, c):
             if d["billing_owner"] == "CLINIC" and d["don_gia"] is not None:
                 giam = int(d["discount_allocated"] or 0)
@@ -643,7 +642,7 @@ async def hoan_cua_cac_lan_thu(
                         "don_gia": don_gia_hien,
                         "discount_allocated": giam,
                         "da_hoan": d["da_hoan"],
-                        "con_hoan": d["con_hoan"],
+                        "con_hoan": con_sau_tran(tran, d["id"], d["con_hoan"]),
                         "la_vat_tu": d["id"] in vat_tu,
                     }
                 )

@@ -45,10 +45,14 @@ def test_21_lego_theo_thu_tu_thanh_ben() -> None:
     # xử lý" (gỡ 29/10/2026; khối + quyền worklist.handle còn) + hai công tắc
     # "Duyệt vật tư", "Sửa giá thuốc" (31/10/2026) + "Kho email kết quả (tạm)" (cấp
     # riêng từng người, Gmail G2b 09/11/2026) + công tắc "Xem bảng giá" (11/11/2026)
-    # + công tắc "Thủ kho" (08/12/2026) = 27.
-    assert len(MAN) == 27
+    # + công tắc "Thủ kho" (08/12/2026) + màn "Nợ và ví khách" (chỉ Quản lý,
+    # tài chính M14, 21/12/2026) = 28.
+    assert len(MAN) == 28
     assert list(MAN)[:3] == ["tiep_don", "do_sinh_hieu", "tu_van"]
+    # Đối tác luôn là lego cuối; "Nợ và ví" đứng sau màn Vận hành của quản lý.
     assert list(MAN)[-1] == "doi_tac"
+    assert list(MAN).index("xu_ly_no_vi") == list(MAN).index("van_hanh") + 1
+    assert [v for v, ks in PRESET.items() if "xu_ly_no_vi" in ks] == ["MANAGEMENT"]
     # Lego 19 chỉ nằm trong gói mẫu Quản lý.
     assert [v for v, ks in PRESET.items() if "nhan_su" in ks] == ["MANAGEMENT"]
     # Kế toán: Quản lý + gói mẫu Kế toán + gói theo VAI Kế toán (ACCOUNTANT,
