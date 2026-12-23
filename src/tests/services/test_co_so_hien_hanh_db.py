@@ -129,7 +129,11 @@ async def test_tv_chi_goi_khach_cua_co_so_minh(pool: asyncpg.Pool) -> None:  # n
 
     ca = await _dung(pool)
     khac = await _co_so_khac(pool, ca.loc)
-    bd = datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=45)
+    # Khung giờ riêng, xa hẳn lịch của bài khác chạy cùng DB: bảng TV cắt ở MAX_ROWS
+    # dòng, 23/12 khung quanh giờ hiện tại có 204 lịch nên số dòng không so được.
+    bd = datetime.now(UTC).replace(microsecond=0) + timedelta(
+        days=400 + uuid.uuid4().int % 2000
+    )
     hen: dict[str, str] = {}
     for loc in (ca.loc, khac):
         hen[loc] = str(

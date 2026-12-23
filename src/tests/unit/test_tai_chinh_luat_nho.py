@@ -4,13 +4,17 @@ link sang phòng mở đúng ngày và đúng dịch vụ."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
 
 from clinicai.core.clock import doc_ngay_xem
-from clinicai.services.report_access_service import gioi_han_tai_chinh_ca
+from clinicai.services.cashier_board_service import doc_khoang_ngay
+from clinicai.services.report_access_service import (
+    gioi_han_tai_chinh_ca,
+    gioi_han_theo_quyen,
+)
 from clinicai.services.tai_chinh.doc.da_ve_con_cho import _dong_cho_man
 from clinicai.services.tai_chinh.doc.tong_hop import khung_ky
 from clinicai.services.tai_chinh.thu_mot_phan import gui_lai_dung_so
@@ -38,6 +42,12 @@ def test_nguoi_xem_theo_ca_khong_thay_no_toan_phong_kham() -> None:
     goc: dict[str, Any] = {"tai_chinh": {"thu": 10, "khach_no_ky": {"dau": 1}}}
     assert gioi_han_tai_chinh_ca(goc)["tai_chinh"] == {"thu": 10, "khach_no_ky": None}
     assert goc["tai_chinh"]["khach_no_ky"] == {"dau": 1}, "không sửa bản gốc"
+    # Bảng nợ đầu kỳ → cuối kỳ ở ngoài khối tổng cũng là nợ toàn phòng khám.
+    bc = {"tong": {"thu": 10}, "khach_no_ky": {"dau": 1}}
+    assert "khach_no_ky" not in gioi_han_tai_chinh_ca(bc)
+    quyen = {"tai_chinh": True, "legacy": True}
+    assert "khach_no_ky" not in gioi_han_theo_quyen(bc, quyen)
+    assert "khach_no_ky" in gioi_han_theo_quyen(bc, {**quyen, "tai_chinh_day_du": True})
 
 
 @pytest.mark.parametrize(
@@ -54,6 +64,8 @@ def test_ngay_rac_khong_nem(vao: object, ra: date | None) -> None:
     assert doc_ngay_xem(vao) == ra
     tu_luc, den_luc, *_ = khung_ky(vao, vao)
     assert tu_luc < den_luc
+    a, b = doc_khoang_ngay(vao, vao)
+    assert a - timedelta(days=1) < b + timedelta(days=1)  # nơi gọi cộng trừ thêm ngày
 
 
 def _r(room_id: str | None) -> dict[str, Any]:

@@ -163,6 +163,7 @@ async def da_ve_con_cho(
         )
     cho = [_dong_cho_man(r, co_quyen) for r in rows if r["hen_id"] is None]
     return {
+        "duoc_xem": bool(xem),
         "co_quyen": co_quyen,
         "tong": sum(r["so_tien"] for r in cho),
         "dong": cho,

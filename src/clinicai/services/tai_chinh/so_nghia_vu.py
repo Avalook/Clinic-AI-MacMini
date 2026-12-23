@@ -21,12 +21,10 @@ import asyncpg
 from clinicai.services.tai_chinh.doc.nghia_vu import SoDu
 from clinicai.services.tai_chinh.gia_tri import DongNguon, Nguon
 from clinicai.services.tai_chinh.nghia_vu import (
-    khoa_khach,
     so_du_cac_goi,
     so_du_cac_luot,
     so_du_cac_vi,
 )
-from clinicai.services.tai_chinh.so_doanh_thu import giu_luot
 
 #: Loại dòng theo sự kiện gây ra. Không có trong bảng → DOI_CHIEU.
 LOAI_THEO_SU_KIEN: Mapping[str, str] = {
@@ -189,6 +187,20 @@ async def nghia_vu_phai_ghi(
     return can_ghi_phan(hien, cuoi, moc, su_kien_ten)
 
 
+async def khoa_so_nghia_vu(
+    conn: asyncpg.Connection, clinic_id: str, khach: str
+) -> None:
+    """Khoá giao dịch của bên GHI SỔ: hai sự kiện cùng khách ghi lần lượt.
+
+    Khác khoá tiêu ví (``nghia_vu.khoa_khach``) có chủ ý: lệnh ở quầy giữ lượt rồi
+    mới khoá khách, bên ghi sổ khoá khách rồi mới chạm lượt (khoá ngoại). Dùng
+    chung một khoá thì hai bên chờ nhau và Postgres huỷ một bên."""
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        f"ghi_so_nghia_vu:{clinic_id}:{khach}",
+    )
+
+
 async def ghi_chenh_nghia_vu(
     conn: asyncpg.Connection,
     *,
@@ -207,7 +219,6 @@ async def ghi_chenh_nghia_vu(
     ``hien``, ``chup_luc``: như ``so_doanh_thu.ghi_chenh_doanh_thu``."""
     ids = sorted({str(v) for v in visit_ids if v})
     async with conn.transaction():
-        await giu_luot(conn, clinic_id, ids)
         luot = await conn.fetch(_LUOT_SQL, clinic_id, ids)
         khach = sorted(
             {str(k) for k in khach_ids if k} | {str(r["khach"]) for r in luot}
@@ -216,7 +227,7 @@ async def ghi_chenh_nghia_vu(
             return 0
         # Khoá theo KHÁCH, thứ tự cố định: hai sự kiện cùng khách tính lần lượt.
         for kh in khach:
-            await khoa_khach(conn, clinic_id, kh)
+            await khoa_so_nghia_vu(conn, clinic_id, kh)
         dong = await nghia_vu_phai_ghi(
             conn, clinic_id, ids, khach, su_kien_ten, hien, chup_luc
         )
@@ -246,6 +257,7 @@ __all__ = [
     "can_ghi_phan",
     "doc_so_du",
     "ghi_chenh_nghia_vu",
+    "khoa_so_nghia_vu",
     "loai_dong",
     "nghia_vu_phai_ghi",
     "tru",

@@ -71,14 +71,14 @@ class So:
 
 
 async def doc_so(pool: asyncpg.Pool, clinic: str, tu: datetime, den: datetime) -> So:
-    """Đáp án tính thẳng từ bảng gốc. Trả bằng ví không phải tiền mới nên không tính;
-    tiền gửi vào ví có vào két nhưng không phải tiền hàng nên không lên hoá đơn."""
-    bills = await pool.fetch(
-        "SELECT payment_cycle_id::text id, amount, status, paid_at, closed_at"
-        " FROM payment_cycle WHERE clinic_id = $1::uuid"
-        " AND method IS DISTINCT FROM 'VI'",
+    """Đáp án tính thẳng từ bảng gốc. Phiếu trả bằng ví vẫn là hoá đơn nhưng không vào
+    thu, huỷ (không phải tiền mới); tiền gửi vào ví vào két nhưng không lên hoá đơn."""
+    moi_phieu = await pool.fetch(
+        "SELECT payment_cycle_id::text id, amount, status, paid_at, closed_at, method"
+        " FROM payment_cycle WHERE clinic_id = $1::uuid",
         clinic,
     )
+    bills = [b for b in moi_phieu if b["method"] != "VI"]  # phiếu có tiền thật
     refunds = await pool.fetch(
         "SELECT refund_id::text id, payment_cycle_id::text cycle_id, amount, status,"
         " completed_at FROM payment_refund WHERE clinic_id = $1::uuid"
@@ -121,7 +121,7 @@ async def doc_so(pool: asyncpg.Pool, clinic: str, tu: datetime, den: datetime) -
             hoan_dong[x["line_id"]] = hoan_dong.get(x["line_id"], 0) + int(x["amount"])
     phieu: dict[str, tuple[int, str, int, int, int, bool]] = {}
     xuat: dict[str, int] = {}
-    for b in bills:
+    for b in moi_phieu:
         mine = [x for x in lines if x["cycle_id"] == b["id"]]
         hoan_b = [r for r in hoan_xong if r["cycle_id"] == b["id"]]
         r_co = sum(int(r["amount"]) for r in hoan_b if r["id"] in co_dong)

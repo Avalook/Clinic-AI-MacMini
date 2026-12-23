@@ -51,7 +51,7 @@ export default function DaThuChoPhong({
   if (ds.length === 0) return null;
   return (
     <div className="space-y-3">
-      <p className="text-body font-semibold text-ink">Đã thu — chờ vào phòng ({ds.length})</p>
+      <p className="text-body font-semibold text-ink">Đã thu — còn dịch vụ chưa làm xong ({ds.length})</p>
       {ds.map((l) => (
         <article key={l.visit_id} className="rounded-card border border-line bg-surface shadow-card">
           <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3">

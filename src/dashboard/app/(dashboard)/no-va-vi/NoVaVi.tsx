@@ -86,6 +86,14 @@ export default function NoVaVi() {
       return "Mất kết nối — chưa biết đã lưu chưa. Tải lại trang xem số trước khi bấm lại.";
     }
     const d = await r.json().catch(() => ({}));
+    if (r.status === 409) {
+      // Số đã đổi từ lúc mở hộp: đọc lại, hộp hoàn ví đổi sang số mới — không thì bấm lại vẫn 409.
+      const moi = await docNoVaVi();
+      apDung(moi);
+      if (typeof moi !== "string") {
+        setLenh(l => l?.loai !== "hoan_vi" ? l : { ...l, dong: moi.vi.find(v => v.visit_id === l.dong.visit_id) ?? l.dong });
+      }
+    }
     if (!r.ok) return typeof d.error === "string" ? d.error : "Máy chủ chưa lưu được — thử lại.";
     await tai();
     // Sổ do worker ghi vài giây sau lệnh: đọc lại để số trên màn không đứng ở số cũ.

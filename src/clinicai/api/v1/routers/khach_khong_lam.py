@@ -71,6 +71,8 @@ class DongDaVeConCho(BaseModel):
 
 
 class DaVeConCho(BaseModel):
+    #: False: danh sách rỗng vì không được xem, KHÔNG phải vì hết khách chờ.
+    duoc_xem: bool
     co_quyen: bool
     tong: int
     dong: list[DongDaVeConCho]

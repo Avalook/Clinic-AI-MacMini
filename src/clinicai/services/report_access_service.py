@@ -67,7 +67,13 @@ def gioi_han_ban_hang(bc: dict[str, Any]) -> dict[str, Any]:
 
 def gioi_han_tai_chinh_ca(bc: dict[str, Any]) -> dict[str, Any]:
     """Assigned-day finance excludes outstanding balances outside that day."""
-    blocked = {"khach_con_no", "can_xu_ly", "tien_thua", "thuoc_theo_khach"}
+    blocked = {
+        "khach_con_no",
+        "khach_no_ky",
+        "can_xu_ly",
+        "tien_thua",
+        "thuoc_theo_khach",
+    }
     out = {key: value for key, value in bc.items() if key not in blocked}
     tc = out.get("tai_chinh")
     if isinstance(tc, dict) and "khach_no_ky" in tc:
@@ -87,7 +93,7 @@ def gioi_han_theo_quyen(bc: dict[str, Any], access: dict[str, Any]) -> dict[str,
     if not access["legacy"]:
         bc = gioi_han_tai_chinh_ca(bc)
     if not access.get("tai_chinh_day_du", False):
-        day_du = {"tai_chinh", "theo_thu_ngan", "dem_no"}
+        day_du = {"tai_chinh", "theo_thu_ngan", "dem_no", "khach_no_ky"}
         bc = {key: value for key, value in bc.items() if key not in day_du}
     return bc
 

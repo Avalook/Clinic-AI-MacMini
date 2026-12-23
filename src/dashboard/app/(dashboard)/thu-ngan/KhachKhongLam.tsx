@@ -75,6 +75,7 @@ export default function KhachKhongLam({
       khach,
       ten: d.ten ?? "dịch vụ",
       vaoVi: Number(r.data.tien_thua ?? 0),
+      hoanDuoc: (r.data.hoan_duoc ?? {}) as Record<string, number>,
       buNo: Number(r.data.bu_no ?? 0),
       giu: Number(r.data.giu_trong_lieu_trinh ?? 0),
       soSuaId: typeof r.data.so_sua_id === "string" ? r.data.so_sua_id : null,

@@ -192,7 +192,7 @@ async def test_bo_tick_kham_khi_vi_da_tra_luot_khac_thi_chan(kb: KichBan) -> Non
     v2, _ = await _luot_moi(kb.pool, ca, pid, ma["x"])
     await _tra_vi(kb.pool, ca, v2)
     assert await _vi(kb.pool, pid) == 0
-    with pytest.raises(ConflictError):
+    with pytest.raises(ConflictError, match="(?i)ví"):
         await svc.chon(visit_id=kb.visit_id, ids=[], identity=kb.bac_si)
     assert await _vi(kb.pool, pid) == 0
     assert await kb.pool.fetchval(
@@ -220,3 +220,4 @@ async def test_nguoi_khong_quyen_khong_thay_tien_khach_da_ve(
     cache.quen(ca.le_tan.clinic_id, ca.le_tan.staff_id)
     ds = await da_ve_con_cho(pool, ca.le_tan)
     assert (ds["co_quyen"], ds["dong"], ds["da_hen"]) == (False, [], [])
+    assert ds["duoc_xem"] is False

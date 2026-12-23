@@ -39,7 +39,7 @@ import asyncpg
 import structlog
 
 from clinicai.api.identity import ClinicRole, StaffIdentity
-from clinicai.core.clock import CLINIC_TZ, doc_ngay_xem, hom_nay_vn
+from clinicai.core.clock import CLINIC_TZ, doc_ngay_xem, hom_nay_vn, kep_ngay_xem
 from clinicai.permissions.can import can
 from clinicai.services.anh_chuyen_khoan_service import anh_cua_cac_lan_thu
 from clinicai.services.cashier_scope_service import visible_refunds
@@ -1172,7 +1172,7 @@ def doc_khoang_ngay(tu: Any, den: Any, *, mac_dinh_ngay: int = 0) -> tuple[date,
         if not isinstance(v, str) or not v.strip():
             return None
         try:
-            return date.fromisoformat(v.strip()[:10])
+            return kep_ngay_xem(date.fromisoformat(v.strip()[:10]))
         except ValueError:
             return None
 

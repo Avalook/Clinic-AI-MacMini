@@ -39,7 +39,7 @@ type Dong = {
   co_the_bo_hen: boolean;
   co_the_bo: boolean;
 };
-type DanhSach = { co_quyen: boolean; tong: number; dong: Dong[]; da_hen: Dong[] };
+type DanhSach = { duoc_xem: boolean; co_quyen: boolean; tong: number; dong: Dong[]; da_hen: Dong[] };
 type DangMo = { id: string; viec: "hen" | "bo" };
 type VuaBo = { ten: string; vaoVi: number; buNo: number; soSuaId: string | null };
 
@@ -185,7 +185,7 @@ export default function DaVeConCho({ coSo }: { coSo: string }) {
     );
   }
 
-  if (!ds && !loi) return null;
+  if (ds ? !ds.duoc_xem : !loi) return null;
   return (
     <section id="da-ve-con-cho" className="space-y-2 rounded-card bg-surface p-4 ring-1 ring-hairline">
       <h3 className="text-body font-semibold text-ink">

@@ -130,7 +130,12 @@ def doc_ngay_xem(value: object) -> date | None:
     ngay = doc_ngay(value)
     if ngay is None or ngay < NGAY_XEM_SOM_NHAT:
         return None
-    return min(ngay, NGAY_XEM_MUON_NHAT)
+    return kep_ngay_xem(ngay)
+
+
+def kep_ngay_xem(ngay: date) -> date:
+    """Kéo ngày rác (0001, 9999) về hai mốc xem, để cộng trừ thêm ngày không tràn."""
+    return max(NGAY_XEM_SOM_NHAT, min(ngay, NGAY_XEM_MUON_NHAT))
 
 
 def iso(moc: object) -> str | None:

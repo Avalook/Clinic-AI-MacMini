@@ -94,10 +94,15 @@ SELECT w.phan, w.visit_id, w.clinic_patient_id, w.loai, w.luc, w.vi_khach,
   FROM (SELECT c.*,
                sum(c.so_du_vi) OVER (PARTITION BY c.clinic_patient_id) AS vi_khach,
                coalesce(sum(greatest(c.so_du_vi, 0)) OVER (
-                   PARTITION BY c.clinic_patient_id ORDER BY c.luc DESC, c.phan
+                   PARTITION BY c.clinic_patient_id
+                   -- cũ / mới theo lúc tiền VÀO, không theo dòng cuối: hoàn bớt một
+                   -- phần không được làm phần ấy thành "mới nhất"
+                   ORDER BY c.vao_luc DESC NULLS LAST, c.phan
                    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS moi_hon
           FROM (SELECT DISTINCT ON (clinic_patient_id, phan)
-                       clinic_patient_id, phan, visit_id, so_du_vi, loai, luc
+                       clinic_patient_id, phan, visit_id, so_du_vi, loai, luc,
+                       max(luc) FILTER (WHERE chenh_vi > 0) OVER (
+                           PARTITION BY clinic_patient_id, phan) AS vao_luc
                   FROM public.so_nghia_vu
                  WHERE clinic_id = $1::uuid
                  ORDER BY clinic_patient_id, phan, seq DESC) c) w

@@ -245,19 +245,22 @@ async def dong_tien_thua(
     return {v: ds for v, ds in con.items() if ds}
 
 
-def tom_tat_khi_ve(dong: list[dict[str, Any]]) -> dict[str, Any]:
-    """Hộp tiền thừa lúc check-out (chỉ báo, không chặn). Hàm thuần."""
-    tong = sum(int(d["so_tien"]) for d in dong)
-    # Hoàn mặc định theo hình thức khách đã trả (G4d, R6): hộp check-out ghi
-    # rõ "hoàn X tiền mặt · Y chuyển khoản" trước khi bấm.
-    theo_hinh_thuc: dict[str, int] = {}
+def gom_theo_hinh_thuc(dong: list[dict[str, Any]]) -> dict[str, int]:
+    """Hoàn mặc định theo hình thức khách đã trả (G4d, R6): nút ghi rõ "hoàn X tiền
+    mặt · Y chuyển khoản" trước khi bấm. Hàm thuần."""
+    out: dict[str, int] = {}
     for d in dong:
         ht = str(d.get("hinh_thuc") or "CASH")
-        theo_hinh_thuc[ht] = theo_hinh_thuc.get(ht, 0) + int(d["so_tien"])
+        out[ht] = out.get(ht, 0) + int(d["so_tien"])
+    return out
+
+
+def tom_tat_khi_ve(dong: list[dict[str, Any]]) -> dict[str, Any]:
+    """Hộp tiền thừa lúc check-out (chỉ báo, không chặn). Hàm thuần."""
     return {
-        "tong": tong,
+        "tong": sum(int(d["so_tien"]) for d in dong),
         "phieu_cu": any(d.get("phieu_cu") for d in dong),
-        "theo_hinh_thuc": theo_hinh_thuc,
+        "theo_hinh_thuc": gom_theo_hinh_thuc(dong),
         "dong": [
             {
                 "ten": d["ten"],

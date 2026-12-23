@@ -24,6 +24,7 @@ from clinicai.services.bao_cao_cuoi_ngay_service import BaoCaoCuoiNgayService
 from clinicai.services.cashier_board_service import CashierBoardService
 from clinicai.services.danh_sach_hoa_don_service import DanhSachHoaDonService
 from clinicai.services.payment_service import PaymentService
+from clinicai.services.tai_chinh.doc.gia_goc import DONG_GIA_GOC_SQL
 from clinicai.services.tai_chinh.doc.nghia_vu import no_luot_tai
 from clinicai.services.tai_chinh.doc.no_va_vi import no_va_vi
 from clinicai.services.tai_chinh.ghi.xu_ly_no import hoan_vi
@@ -35,11 +36,9 @@ from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
 from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _lan_thu, _thu
 from tests.services.test_nhan_tai_phong_db import _dat_day, _tra_day
 from tests.services.test_tai_chinh_bao_cao_db import (  # noqa: F401
-    _kiem_khop,
     _thu_giam,
     lam_truoc,
 )
-from tests.services.test_tai_chinh_bao_cao_db import _quan_ly as _kw_quan_ly
 from tests.services.test_tai_chinh_kb_dich_vu_db import (
     _bo,
     _ca,
@@ -58,22 +57,20 @@ K = 1000
 
 
 async def test_tra_bang_vi_khong_phai_tien_moi(pool: asyncpg.Pool) -> None:
-    """Trả 600k bằng ví: phiếu hiện ở /hoa-don với hình thức "Ví", đã thu 0đ; tổng thu
-    và bảng người thu của báo cáo cuối ngày không đổi."""
+    """Trả 600k bằng ví: phiếu hiện ở /hoa-don với hình thức "Ví", đã thu 0đ; dòng của
+    thu ngân này ở báo cáo cuối ngày không đổi (chỉ so dòng của ca này: bài khác cùng
+    DB cũng đang thu tiền)."""
     ca, ma, _v1, so = await _vi_1080(pool, sb=600)
     ql = await _quan_ly(pool, ca)
     v2, _ = await _luot_moi(pool, ca, so.pid, ma["sb"])
     bao_cao = BaoCaoCuoiNgayService(pool).bao_cao
 
-    def cac_so(bc: dict[str, Any]) -> tuple[int, int, int]:
-        nguoi = bc["theo_nguoi_thu"]
-        return (
-            int(bc["tong"]["thu"]),
-            sum(int(n["thu"]) for n in nguoi),
-            sum(int(n["so_phieu"]) for n in nguoi),
-        )
+    def cac_so(bc: dict[str, Any]) -> tuple[int, int]:
+        [n] = [n for n in bc["theo_nguoi_thu"] if n["ten"] == ca.thu_ngan.full_name]
+        return int(n["thu"]), int(n["so_phieu"])
 
     truoc = cac_so(await bao_cao(identity=ql))
+    assert truoc == (1080 * K, 1)
     cid = await _tra_vi(pool, ca, v2)
     assert cac_so(await bao_cao(identity=ql)) == truoc
 
@@ -162,8 +159,6 @@ async def test_bam_nham_roi_lam_lai_khong_thanh_ban_hai_lan(
     """Một dịch vụ 500k. Bấm xong nhầm → làm lại; thu có giảm 80k → hoàn tác lần thu.
     Báo cáo: giá gốc 500k, giảm 0, trả lại 0 — không phải bán 1.000k trả lại 500k."""
     ca, ma = await _ca(pool, a=500)
-    kw = await _kw_quan_ly(pool, ca)
-    truoc = (await _kiem_khop(kw)).gia_goc.tong
     v, o, _ = await _luot(pool, ca, ma, "doanh_thu")
     await _lam_xong(pool, ca, o["a"])
     await chay_ben_nhan(pool, *BEN_NHAN)
@@ -173,12 +168,18 @@ async def test_bam_nham_roi_lam_lai_khong_thanh_ban_hai_lan(
     await chay_ben_nhan(pool, *BEN_NHAN)
 
     async def doi() -> tuple[int, int, int]:
-        g = (await _kiem_khop(kw)).gia_goc.tong
-        return (
-            g.gia_goc - truoc.gia_goc,
-            g.giam_gia - truoc.giam_gia,
-            g.tra_lai - truoc.tra_lai,
+        # Đúng câu SQL của báo cáo, chỉ lấy dòng của lượt này.
+        nay = now_vn()
+        r = await pool.fetchrow(
+            "SELECT sum(gia_goc)::int AS a, sum(giam_gia)::int AS b,"
+            f" sum(tra_lai)::int AS c FROM ({DONG_GIA_GOC_SQL}) y"
+            " WHERE visit_id::text = $4",
+            CLINIC,
+            nay - timedelta(days=1),
+            nay + timedelta(days=1),
+            v,
         )
+        return r["a"], r["b"], r["c"]
 
     assert await doi() == (500 * K, 0, 0)
     await _thu_giam(pool, ca, v, 80 * K)

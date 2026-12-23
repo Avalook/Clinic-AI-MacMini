@@ -17,6 +17,8 @@ export type KetQuaBo = {
   khach: string | null;
   ten: string;
   vaoVi: number;
+  /** Máy chủ: nút Hoàn sẽ hoàn bao nhiêu, theo hình thức — gồm cả tiền thừa cũ của lượt. */
+  hoanDuoc: Record<string, number>;
   buNo: number;
   giu: number;
   soSuaId: string | null;
@@ -52,7 +54,14 @@ export default function KetQuaKhongLam({ kq, onXong }: { kq: KetQuaBo; onXong: (
       ) : null}
       <div className="flex flex-wrap items-start gap-2">
         {kq.vaoVi > 0 ? (
-          <NutHoanTienThua visitId={kq.visitId} tong={kq.vaoVi} nhan="Hoàn cho khách" lyDoKhong={kq.lyDoKhong} onDoi={onXong} />
+          <NutHoanTienThua
+            visitId={kq.visitId}
+            tong={Object.values(kq.hoanDuoc).reduce((a, b) => a + b, 0)}
+            theoHinhThuc={kq.hoanDuoc}
+            nhan="Hoàn cho khách"
+            lyDoKhong={kq.lyDoKhong}
+            onDoi={onXong}
+          />
         ) : null}
         {kq.soSuaId ? (
           <Button type="button" size="sm" variant="secondary" disabled={dang} onClick={() => void hoanTac()}>

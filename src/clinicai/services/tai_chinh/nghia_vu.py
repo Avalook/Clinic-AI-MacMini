@@ -202,11 +202,12 @@ async def so_du_cac_luot(
 
 
 async def khoa_khach(conn: asyncpg.Connection, clinic_id: str, khach: str) -> None:
-    """Khoá giao dịch theo khách: sổ nghĩa vụ tính lần lượt, và mọi lệnh tiêu ví
-    (trả bằng ví, hoàn) kiểm ví không âm lần lượt (``vi.chan_vi_am``)."""
+    """Khoá giao dịch theo khách: mọi lệnh tiêu ví (trả bằng ví, hoàn) kiểm ví không
+    âm lần lượt (``vi.chan_vi_am``). Lấy SAU khi đã khoá lượt. Bên ghi sổ có khoá
+    riêng (``so_nghia_vu.khoa_so_nghia_vu``)."""
     await conn.execute(
         "SELECT pg_advisory_xact_lock(hashtext($1))",
-        f"so_nghia_vu_khach:{clinic_id}:{khach}",
+        f"tieu_vi_khach:{clinic_id}:{khach}",
     )
 
 

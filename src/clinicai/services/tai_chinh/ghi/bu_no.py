@@ -34,6 +34,7 @@ from clinicai.services.tien_thua_service import (
     DAU_BU_NO,
     da_bu_cua_cac_luot,
     dong_tien_thua,
+    gom_theo_hinh_thuc,
 )
 
 # ``payment_service``, ``bill_service``, ``vi`` nạp trong hàm: chúng gọi tệp này.
@@ -250,9 +251,11 @@ async def _huy_lan_bu(
 
 async def sau_khi_bo(
     conn: asyncpg.Connection, identity: StaffIdentity, visit_id: str, thua: int
-) -> dict[str, int | str | None]:
+) -> dict[str, int | str | dict[str, int] | None]:
     """Phần tiền trong câu trả lời của lệnh bỏ chỉ định: ``bu_no`` đã trừ vào khoản
-    thiếu của lượt, ``tien_thua`` còn vào ví, và vì sao người này không hoàn được."""
+    thiếu của lượt, ``tien_thua`` còn vào ví, ``hoan_duoc`` {hình thức: tiền} mà nút
+    Hoàn sẽ hoàn (CẢ tiền thừa cũ của lượt, không chỉ món vừa bỏ), và vì sao người
+    này không hoàn được."""
     from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import ly_do_khong_hoan
 
     bu = await bu_no_cung_luot(conn, identity, visit_id) if thua > 0 else 0
@@ -265,6 +268,7 @@ async def sau_khi_bo(
     return {
         "tien_thua": con,
         "bu_no": bu,
+        "hoan_duoc": gom_theo_hinh_thuc(dong),
         "ly_do_khong_hoan": ly_do_khong_hoan(
             identity, any(d["phieu_cu"] for d in dong)
         ),
