@@ -56,6 +56,9 @@ class SuViecTien:
     boi: str | None
     #: Cơ sở của lượt (``coalesce(v.location_id, lịch hẹn)``) — báo cáo tách cơ sở.
     co_so: str | None = None
+    #: Ai cầm khoản này lúc thu (dòng hoàn: ``None``). Tiền mặt của lần trả trộn là
+    #: của người LẬP phiếu, dù người khác xác minh chuyển khoản, sửa hay huỷ sau đó.
+    nguoi_giu: str | None = None
 
 
 Phan = list[tuple[str | None, int]]
@@ -145,6 +148,8 @@ def su_viec_cua_lan_thu(
         return []
     ds = _phien_ban(lan)
     doi_tk = _doi_tai_khoan(lan.get("doi_tk"))
+    truoc = tien_mat_truoc(lan, ds[0][1])  # 0 thì ``ghi`` bỏ qua
+    giu = {"CASH": lan.get("nguoi_lap")} if truoc else {}
     tra: list[SuViecTien] = []
 
     def ghi(
@@ -171,10 +176,10 @@ def su_viec_cua_lan_thu(
                     str(lan["kind"]),
                     boi,
                     lan.get("co_so"),
+                    giu.get(str(ht), lan.get("nguoi_thu")),
                 )
             )
 
-    truoc = tien_mat_truoc(lan, ds[0][1])  # 0 thì ``ghi`` bỏ qua
     ghi("THU", lan.get("created_at"), "CASH", truoc, lan.get("nguoi_lap"))
     if lan["paid_at"] is None:
         if lan["status"] == "CANCELLED":
@@ -224,10 +229,13 @@ _LOC = """LEFT JOIN visit v ON v.visit_id = {b}.visit_id AND v.clinic_id = {b}.c
    AND ($4::uuid IS NULL OR v.clinic_patient_id = $4::uuid)
    AND ($5::uuid IS NULL OR coalesce(v.location_id, ah.location_id) = $5::uuid)"""
 
-_CO_TIEN_MAT = """EXISTS (
-            SELECT 1 FROM payment_cycle_phan m
+#: Phần tiền mặt của lần thu ``pc``. Màn nào liệt kê phiếu cũng dùng hai mẩu này:
+#: lần trả trộn còn chờ chuyển khoản đã có tiền mặt trong két nên phải hiện.
+SO_TIEN_MAT = """coalesce((
+            SELECT sum(m.so_tien) FROM payment_cycle_phan m
              WHERE m.clinic_id = pc.clinic_id AND m.cycle_id = pc.payment_cycle_id
-               AND m.hinh_thuc = 'CASH')"""
+               AND m.hinh_thuc = 'CASH'), 0)"""
+CO_TIEN_MAT = f"({SO_TIEN_MAT} > 0)"
 
 _LAN_THU_SQL = f"""
 SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
@@ -266,11 +274,11 @@ SELECT pc.payment_cycle_id::text AS id, pc.visit_id::text AS visit_id, pc.kind,
   FROM payment_cycle pc
   {_LOC.format(b="pc")}
    AND ((pc.status IN ('PAID', 'VOIDED') AND pc.paid_at IS NOT NULL)
-        OR (pc.status IN ('PENDING_VERIFICATION', 'CANCELLED') AND {_CO_TIEN_MAT}))
+        OR (pc.status IN ('PENDING_VERIFICATION', 'CANCELLED') AND {CO_TIEN_MAT}))
    AND ((pc.paid_at >= $2 AND pc.paid_at < $3)
         OR (pc.status IN ('VOIDED', 'CANCELLED')
             AND pc.closed_at >= $2 AND pc.closed_at < $3)
-        OR (pc.created_at >= $2 AND pc.created_at < $3 AND {_CO_TIEN_MAT})
+        OR (pc.created_at >= $2 AND pc.created_at < $3 AND {CO_TIEN_MAT})
         OR EXISTS (SELECT 1 FROM payment_cycle_doi_hinh_thuc d
                     WHERE d.clinic_id = pc.clinic_id
                       AND d.cycle_id = pc.payment_cycle_id

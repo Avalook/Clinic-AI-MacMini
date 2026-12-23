@@ -12,6 +12,7 @@ from clinicai.services.phan_thu import TEN_HINH_THUC
 
 TRANG_THAI = {
     "DA_THU": "Đã thu",
+    "CHO_CK": "Chờ chuyển khoản",
     "CHO_HOAN": "Chờ hoàn",
     "HOAN_MOT_PHAN": "Hoàn một phần",
     "HOAN_TOAN_BO": "Hoàn toàn bộ",

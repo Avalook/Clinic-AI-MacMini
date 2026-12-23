@@ -117,6 +117,9 @@ def _dien(kw: dict[str, Any]) -> dict[str, Any]:
             list(kw.get("hoan") or []),
             list(kw.get("doi_hinh_thuc") or []),
         )
+    # Mẫu dùng thẳng tên người làm mã nhân viên.
+    ma = {s.nguoi_giu for s in kw["dong_tien"] if s.nguoi_giu}
+    kw.setdefault("ten_nguoi", {m: m for m in ma})
     return kw
 
 

@@ -47,9 +47,14 @@ BEGIN
 END;
 $$;
 
+-- Tên bắt đầu bằng "trg_" để chạy SAU service_order_dong_bo_trang_thai (trigger cùng
+-- thời điểm chạy theo thứ tự tên): đường "xong" cũ (đối tác lấy mẫu) chỉ ghi
+-- exec_status, trigger kia mới đặt execution_status — nên phải bắt cả exec_status.
 DROP TRIGGER IF EXISTS service_order_chup_gia_xong ON public.service_order;
-CREATE TRIGGER service_order_chup_gia_xong
-    BEFORE INSERT OR UPDATE OF execution_status, gia_luc_xong ON public.service_order
+DROP TRIGGER IF EXISTS trg_service_order_chup_gia_xong ON public.service_order;
+CREATE TRIGGER trg_service_order_chup_gia_xong
+    BEFORE INSERT OR UPDATE OF exec_status, execution_status, gia_luc_xong
+    ON public.service_order
     FOR EACH ROW EXECUTE FUNCTION public.service_order_chup_gia_xong();
 
 CREATE OR REPLACE FUNCTION public.luot_phi_kham_chup_gia()

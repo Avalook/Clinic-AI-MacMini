@@ -73,12 +73,11 @@ async def nguoi_thu_cac_phieu(
 
 
 def nguoi_cua(s: SuViecTien, nguoi_thu: Mapping[str, str | None]) -> str | None:
-    """Khoản tiền này tính cho ai. Thuần. Tiền thu mang sẵn tên người cầm tiền: tiền
-    mặt của lần trả trộn là của người LẬP phiếu, dù người khác xác minh chuyển khoản."""
+    """Khoản tiền này tính cho ai. Thuần. Thu và đổi hình thức: người cầm tiền lúc thu
+    (``SuViecTien.nguoi_giu``); huỷ, hoàn: người trả tiền ra."""
     if s.loai in ("HUY", "HOAN"):
         return s.boi
-    cua_phieu = nguoi_thu.get(s.payment_cycle_id)
-    return (s.boi or cua_phieu) if s.loai == "THU" else cua_phieu
+    return s.nguoi_giu or nguoi_thu.get(s.payment_cycle_id)
 
 
 def cot_cua(s: SuViecTien) -> tuple[str, str | None]:

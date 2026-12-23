@@ -55,7 +55,7 @@ export default function TienLeDauCa({ ds, ghiDuoc, quay, coSo, nhieuNgay, onXong
     <div className="space-y-2 border-t border-hairline pt-3">
       <h3 className="text-body font-semibold text-ink">Tiền lẻ đầu ca</h3>
       <p className="text-meta text-ink-muted">
-        Khoản tiền lẻ được cấp để thối lại khách. Không tính vào tiền thu. Không ghi cũng được.
+        Khoản tiền lẻ được cấp để trả lại tiền thừa cho khách. Không tính vào tiền thu. Không bắt buộc ghi.
       </p>
       {ds.length > 0 ? (
         <ul className="divide-y divide-hairline">

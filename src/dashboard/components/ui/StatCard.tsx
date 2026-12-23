@@ -63,7 +63,7 @@ export default function StatCard({
       ) : null}
       <span className="flex flex-col">
         <span className="text-meta text-ink-muted">{label}</span>
-        <span className={`text-2xl leading-tight font-semibold ${t.value}`}>
+        <span className={`text-xl leading-tight font-semibold sm:text-2xl ${t.value}`}>
           {value}
         </span>
       </span>

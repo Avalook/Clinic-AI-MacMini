@@ -46,6 +46,7 @@ from tests.services.test_mo_phong_dong_tien_db import (  # noqa: F401
 )
 from tests.services.test_thu_tien_xep_phong_mang_sang_db import Ca, _dung
 from tests.services.test_tien_thuoc_cp1_db import tao_quay
+from tests.tien_mat_cho_ck import tien_mat_cho_ck, trong_khung
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 TEN_TIEN = ("thu", "huy", "hoan", "thuc_thu")
@@ -97,14 +98,13 @@ async def doc_so(pool: asyncpg.Pool, clinic: str, tu: datetime, den: datetime) -
         clinic,
     )
 
-    def trong(t: Any) -> bool:
-        return isinstance(t, datetime) and tu <= t < den
-
-    thu = sum(int(b["amount"]) for b in bills if trong(b["paid_at"]))
+    trong = trong_khung(tu, den)
+    tm_vao, tm_ra = await tien_mat_cho_ck(pool, clinic, tu, den)
+    thu = tm_vao + sum(int(b["amount"]) for b in bills if trong(b["paid_at"]))
     hoan_xong = [r for r in refunds if r["status"] == "COMPLETED"]
     hoan = sum(int(r["amount"]) for r in hoan_xong if trong(r["completed_at"]))
     # Huỷ phiếu đã hoàn một phần chỉ trả lại phần còn trong két (đã hoàn nằm ở `hoan`).
-    huy = sum(
+    huy = tm_ra + sum(
         max(
             int(b["amount"])
             - sum(int(r["amount"]) for r in hoan_xong if r["cycle_id"] == b["id"]),

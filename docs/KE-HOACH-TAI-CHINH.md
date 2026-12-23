@@ -617,6 +617,21 @@ Hộp hỏi "Hoàn tác lần thu" (`doc/xem_truoc_hoan_tac.py`): trả trộn c
 
 Két (tiền lẻ đầu ca): quản lý luôn thấy khối này ở tab Lịch sử, kể cả khi chưa thu ngân nào ghi.
 
+Soát lượt hai và bấm thật, 23/12 (test `test_tai_chinh_soat_lan_hai_db.py`, `test_tai_chinh_goi_giam_gia_db.py`):
+
+- Giá lúc làm xong do trigger ghi, nên mọi đường làm xong (kể cả lấy mẫu gửi đối tác) đều giữ giá.
+- Trả trộn, tiền mặt tính cho người LẬP phiếu, chuyển khoản tính cho người xác nhận.
+- Trả trộn chờ chuyển khoản hoặc huỷ lúc chờ: hiện đủ ở Lịch sử giao dịch, Hoá đơn, tệp Excel, Báo cáo cuối ngày
+  (`doc/lan_thu_trong_khung.py`, `doc/tien_da_nhan.py`, `doc/theo_nguoi_thu.py`). Việc còn tồn chỉ ghi phần chuyển khoản.
+- Ô "Phiếu huỷ" đếm đúng những phiếu làm nên số tiền huỷ.
+- Gói trả trước không giảm giá và không trả thiếu được, nên không có ca hoàn sai theo giá giảm.
+
+Giới hạn còn lại:
+
+- Quản lý hoàn tiền thì khoản hoàn tính cho quản lý, không trừ vào ngăn kéo của thu ngân đã đưa tiền.
+- Phiếu trả trộn cũ được tính lại theo luật mới: tiền mặt về ngày lập phiếu, nên số của ngày cũ có thể đổi.
+- `theo_hang_hoa_service.py` chỉ đọc phiếu đã thu đủ: hàng của phiếu trả trộn vào báo cáo khi chuyển khoản về.
+
 **Ngoài kế hoạch này** (giai đoạn 3–5 của lộ trình, làm sau khi khối này đứng): người tham gia
 dịch vụ (`tham_gia_dich_vu`, S8), doanh thu quy thuộc, chi phí và hiệu quả.
 

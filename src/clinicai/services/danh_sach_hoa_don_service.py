@@ -26,6 +26,7 @@ from clinicai.services.quay_thu_service import (
 )
 from clinicai.services.report_access_service import ReportAccessService
 from clinicai.services.tai_chinh.doc.da_ve_con_cho import dich_vu_da_ve_con_cho
+from clinicai.services.tai_chinh.doc.dong_tien import CO_TIEN_MAT, SO_TIEN_MAT
 from clinicai.services.tai_chinh.doc.tong_dong_tien import su_viec_trong_khung
 
 
@@ -44,7 +45,7 @@ def luc_that(r: dict[str, Any]) -> Any:
     return r.get("luc")
 
 
-_BILLS = """
+_BILLS = f"""
 SELECT pc.payment_cycle_id::text id, pc.visit_id::text visit_id, pc.kind,
  pc.amount, pc.status, pc.created_at, pc.paid_at, pc.closed_at, pc.close_reason,
  pc.original_amount, pc.discount_amount, pc.discount_type, pc.discount_value,
@@ -71,19 +72,18 @@ LEFT JOIN staff discount_staff ON discount_staff.id=pc.discount_by
 LEFT JOIN tai_khoan_nhan tk ON tk.id=pc.tai_khoan_nhan_id AND tk.clinic_id=pc.clinic_id
 -- Lần chờ chuyển khoản bị HUỶ (chưa từng thu) vẫn hiện (G4d, R1): huỷ nhầm
 -- khi tiền đã về thì sổ không còn dấu nào khác — kế toán đối chiếu sao kê ở đây.
+-- Trả trộn: tiền mặt vào két từ lúc lập, trước ngày chuyển khoản về.
 WHERE pc.clinic_id=$1::uuid
- AND (pc.paid_at IS NOT NULL OR pc.status='CANCELLED')
+ AND (pc.paid_at IS NOT NULL OR pc.status='CANCELLED' OR {CO_TIEN_MAT})
  AND ($4::uuid IS NULL OR coalesce(v.location_id,a.location_id)=$4::uuid)
  AND ($5::text IS NULL OR pc.kind=$5)
  AND (tstzrange($2,$3) @> pc.paid_at OR tstzrange($2,$3) @> pc.closed_at
-   -- Trả trộn: tiền mặt vào két từ lúc lập, trước ngày chuyển khoản về.
-   OR (tstzrange($2,$3) @> pc.created_at AND EXISTS(SELECT 1 FROM payment_cycle_phan x
-     WHERE x.cycle_id=pc.payment_cycle_id AND x.hinh_thuc='CASH'))
+   OR (tstzrange($2,$3) @> pc.created_at AND {CO_TIEN_MAT})
    OR EXISTS(SELECT 1 FROM payment_refund r WHERE r.clinic_id=pc.clinic_id
      AND r.payment_cycle_id=pc.payment_cycle_id AND tstzrange($2,$3) @> (CASE r.status
        WHEN 'COMPLETED' THEN r.completed_at WHEN 'PENDING' THEN r.created_at
        ELSE r.closed_at END)))
-ORDER BY coalesce(pc.paid_at,pc.closed_at) DESC,pc.payment_cycle_id
+ORDER BY coalesce(pc.paid_at,pc.closed_at,pc.created_at) DESC,pc.payment_cycle_id
 """
 _REFUNDS = """
 SELECT r.refund_id::text id,r.payment_cycle_id::text cycle_id,r.amount,r.status,
@@ -184,7 +184,7 @@ WHERE r.clinic_id=$1::uuid AND r.status='PENDING' AND {_LOC}
 """
 _TON_CK = f"""
 SELECT pc.payment_cycle_id::text payment_cycle_id, pc.visit_id::text visit_id,
- pc.kind, pc.amount, pc.created_at, s.full_name nguoi,
+ pc.kind, pc.amount-{SO_TIEN_MAT} AS amount, pc.created_at, s.full_name nguoi,
  p.clinic_patient_id::text patient_id, p.full_name ten, p.patient_code ma_bn
 FROM payment_cycle pc {_KHACH_PC}
 LEFT JOIN staff s ON s.id=pc.created_by

@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from clinicai.core.clock import CLINIC_TZ, iso
+from clinicai.services.hoa_don_su_kien import su_kien_cua_phieu
 from clinicai.services.phan_thu import (
     CHUYEN_KHOAN,
     TEN_HINH_THUC,
@@ -18,7 +19,17 @@ from clinicai.services.phan_thu import (
 )
 from clinicai.services.quay_thu_service import ma_phieu
 from clinicai.services.tai_chinh.doc.dong_tien import SuViecTien
-from clinicai.services.tai_chinh.doc.tien_hoa_don import theo_tai_khoan, tien_ky
+from clinicai.services.tai_chinh.doc.tien_da_nhan import (
+    CHO_TIEN_VE,
+    HUY_LUC_CHO,
+    tien_cho_ve,
+    tien_da_nhan,
+)
+from clinicai.services.tai_chinh.doc.tien_hoa_don import (
+    phieu_co_huy,
+    theo_tai_khoan,
+    tien_ky,
+)
 
 
 def _sum(bills: list[dict[str, Any]]) -> dict[str, int]:
@@ -38,87 +49,13 @@ TEN_VIEC_TON: dict[str, str] = {
 }
 
 
-def _su_kien(
-    row: dict[str, Any],
-    refunds: list[dict[str, Any]],
-    lines: list[dict[str, Any]],
-    doi_ht: Sequence[Mapping[str, Any]],
-) -> list[dict[str, Any]]:
-    """Những gì làm tiền của phiếu thay đổi SAU khi bấm thu, theo giờ. Thuần."""
-    ev: list[dict[str, Any]] = []
-    for d in doi_ht:
-        cu = TEN_HINH_THUC.get(str(d.get("method_cu") or ""), "Không rõ")
-        moi = TEN_HINH_THUC.get(str(d.get("method_moi") or ""), "Không rõ")
-        ev.append(
-            {
-                "luc": iso(d.get("luc")),
-                "loai": "DOI_HINH_THUC",
-                "nguoi": d.get("nguoi"),
-                "mo_ta": f"{cu} → {moi}",
-                "ly_do": d.get("ly_do"),
-                "so_tien": int(row["amount"]),
-            }
-        )
-    for d in lines:
-        if d.get("da_bo"):
-            ev.append(
-                {
-                    "luc": iso(d.get("bo_luc")),
-                    "loai": "BO_DICH_VU",
-                    "nguoi": None,
-                    "mo_ta": str(d.get("ten") or ""),
-                    "ly_do": None,
-                    "so_tien": int(d.get("thanh_tien") or 0),
-                }
-            )
-    for r in refunds:
-        ev.append(
-            {
-                "luc": r["hoan_luc"] or r["huy_luc"] or r["lap_luc"],
-                "loai": "HOAN_TIEN",
-                "nguoi": r["nguoi_hoan"] or r["nguoi_lap"],
-                "mo_ta": TEN_HINH_THUC.get(str(r.get("hinh_thuc") or ""), ""),
-                "ly_do": r["ly_do"],
-                "so_tien": -int(r["so_tien"]),
-                "trang_thai": r["trang_thai"],
-            }
-        )
-    if row.get("status") == "VOIDED":
-        giay = None
-        if isinstance(row.get("closed_at"), datetime) and isinstance(
-            row.get("paid_at"), datetime
-        ):
-            giay = int((row["closed_at"] - row["paid_at"]).total_seconds())
-        ev.append(
-            {
-                "luc": iso(row.get("closed_at")),
-                "loai": "HUY_PHIEU",
-                "nguoi": row.get("nguoi_huy"),
-                "mo_ta": "",
-                "ly_do": row.get("close_reason"),
-                "so_tien": -int(row["amount"]),
-                "sau_giay": giay,
-            }
-        )
-    if row.get("status") == "CANCELLED":
-        ev.append(
-            {
-                "luc": iso(row.get("closed_at")),
-                "loai": "HUY_CHO_CK",
-                "nguoi": row.get("nguoi_huy"),
-                "mo_ta": "Huỷ lần chờ chuyển khoản — chưa ghi thu",
-                "ly_do": row.get("close_reason"),
-                "so_tien": 0,
-            }
-        )
-    return sorted(ev, key=lambda e: e["luc"] or "9999")
-
-
 def _state(status: Any, amount: int, returned: int, pending: int) -> str:
     if status == "VOIDED":
         return "DA_HUY"
     if status == "CANCELLED":
         return "CK_DA_HUY"
+    if status == CHO_TIEN_VE:
+        return "CHO_CK"
     if pending:
         return "CHO_HOAN"
     if returned > 0 and returned >= amount:
@@ -218,11 +155,13 @@ def _bill(
     phan = doc_phan_db(row.get("phan"))
     completed = sum(r["so_tien"] for r in rs if r["trang_thai"] == "COMPLETED")
     pending = sum(r["so_tien"] for r in rs if r["trang_thai"] == "PENDING")
-    # Lần chờ CK đã huỷ: hiện để đối chiếu sao kê, KHÔNG phải tiền đã thu, cột tiền
-    # = 0. Phiếu trả bằng ví cũng vậy: tiền đã vào két ở lần thu trước.
-    chua_thu = row["status"] == "CANCELLED"
+    # Lần chờ CK đã huỷ: hiện để đối chiếu sao kê, cột tiền = 0. Phiếu trả bằng ví
+    # cũng vậy: tiền vào két ở lần thu trước. Trả trộn còn chờ: mới có tiền mặt.
+    cho_ck = tien_cho_ve(row, phan)
+    chua_thu = row["status"] in (CHO_TIEN_VE, HUY_LUC_CHO)
     bang_vi = row.get("method") == TRA_VI
-    thu = 0 if chua_thu or bang_vi else amount
+    khong_thu = bang_vi or row["status"] == HUY_LUC_CHO
+    thu = 0 if khong_thu else tien_da_nhan(row, phan)
     return {
         "id": row["id"],
         "ma": ma_phieu(row["id"]),
@@ -232,8 +171,9 @@ def _bill(
         "trang_thai_goc": row["status"],
         "so_tien": amount,
         **_discount(row),
-        **({"tong_truoc_giam": 0, "giam_gia": 0} if chua_thu else {}),
+        **({"tong_truoc_giam": thu, "giam_gia": 0} if chua_thu else {}),
         "da_thu": thu,
+        "cho_ck": cho_ck,
         "da_hoan": completed,
         "cho_hoan": pending,
         # Phiếu đã huỷ: thu ròng 0, cùng định nghĩa với báo cáo cuối ngày (thực
@@ -250,7 +190,7 @@ def _bill(
         "thu_luc": iso(row.get("paid_at")),
         "huy_luc": iso(row.get("closed_at")),
         "nguoi_lap": row.get("nguoi_lap"),
-        "nguoi_thu": row.get("nguoi_thu"),
+        "nguoi_thu": row.get("nguoi_lap" if chua_thu else "nguoi_thu"),
         "nguoi_huy": row.get("nguoi_huy"),
         "ly_do_huy": row.get("close_reason"),
         "can_doi_soat": bool(row.get("can_doi_soat")),
@@ -263,7 +203,7 @@ def _bill(
         "thu_trong_ky": bool(row.get("trong_ky")),
         "huy_trong_ky": bool(row.get("huy_trong_ky")),
         "dong": [_line(d) for d in my_lines],
-        "su_kien": _su_kien(
+        "su_kien": su_kien_cua_phieu(
             row, rs, my_lines, [d for d in doi_ht if d.get("cycle_id") == row["id"]]
         ),
         "hoan": rs,
@@ -347,7 +287,8 @@ def _period(
     giam_gia = sum(p["giam_gia"] for p in bills if p["thu_trong_ky"]) - sum(
         int(p["giam_gia"]) for p in huy
     )
-    tien = tien_ky(dong_tien, {str(p["id"]) for p in bills}, chuan_hinh_thuc(hinh_thuc))
+    loc = dong_tien, {str(p["id"]) for p in bills}, chuan_hinh_thuc(hinh_thuc)
+    tien = tien_ky(*loc)
     return dict(
         **tien,
         tong_truoc_giam=tien["da_thu"] + giam_gia,
@@ -360,7 +301,7 @@ def _period(
         ),
         so_phieu=len(bills),
         so_khach=len(customers),
-        so_huy=len(huy),
+        so_huy=len({str(p["id"]) for p in huy} | phieu_co_huy(*loc)),
         chua_tra_lai=sum(int(g["chua_tra_lai"]) for g in customers),
     )
 
@@ -509,15 +450,18 @@ def gon_theo_hinh_thuc(bill: dict[str, Any], hinh_thuc: str | None) -> dict[str,
         sum(r["so_tien"] for r in xong if _ten_ht(r.get("hinh_thuc")) == TIEN_MAT),
     )
     huy_rong = dict(zip(phan, huy, strict=True)).get(hinh_thuc, 0)
+    cho_ck = bill["cho_ck"] if hinh_thuc == CHUYEN_KHOAN else 0
+    nhan = 0 if goc == HUY_LUC_CHO else so_tien - cho_ck
     return {
         **bill,
         "so_tien": so_tien,
-        "da_thu": 0 if goc == "CANCELLED" else so_tien,
+        "da_thu": nhan,
+        "cho_ck": cho_ck,
         "da_hoan": da_hoan,
         "cho_hoan": cho_hoan,
-        "thu_rong": 0 if goc in ("VOIDED", "CANCELLED") else so_tien - da_hoan,
+        "thu_rong": 0 if goc in ("VOIDED", "CANCELLED") else nhan - da_hoan,
         "huy_rong": huy_rong,
-        "tong_truoc_giam": so_tien + giam,
+        "tong_truoc_giam": (nhan if goc == CHO_TIEN_VE else so_tien) + giam,
         "giam_gia": giam,
         "chuyen_khoan": so_tien if hinh_thuc == CHUYEN_KHOAN else 0,
         "hoan": hoan,
@@ -659,7 +603,7 @@ def gom_hoa_don(
 
 
 TRANG_THAI_PHIEU = frozenset(
-    {"DA_THU", "CHO_HOAN", "HOAN_MOT_PHAN", "HOAN_TOAN_BO", "DA_HUY", "CK_DA_HUY"}
+    "DA_THU CHO_CK CHO_HOAN HOAN_MOT_PHAN HOAN_TOAN_BO DA_HUY CK_DA_HUY".split()
 )
 
 

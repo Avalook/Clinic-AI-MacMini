@@ -79,8 +79,8 @@ def tien_bao_cao(
     """Mọi bảng TIỀN của báo cáo trong khung ``ds`` đã lọc (ngày, ca, cơ sở, loại).
 
     Mỗi việc tiền vào đúng ngày nó xảy ra với hình thức lúc đó — đổi hình thức hôm
-    sau không làm đổi số của ngày thu. Bảng theo người thu ở ``gom_bao_cao`` (nó
-    chia theo phiếu, không theo dòng tiền). Thuần."""
+    sau không làm đổi số của ngày thu. Bảng theo người thu ở ``theo_nguoi_thu`` (cần
+    thêm tên người cầm tiền). Thuần."""
     tk_ten = ten_tai_khoan or {}
     ht = _o_tien_theo(ds, lambda s: s.hinh_thuc or KHAC)
     tk = _o_tien_theo(

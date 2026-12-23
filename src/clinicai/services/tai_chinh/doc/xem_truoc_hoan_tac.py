@@ -44,13 +44,12 @@ SELECT c.status, c.kind, c.method = 'VI' AS tra_vi,
                   AND d.payment_cycle_id = c.payment_cycle_id
                   AND x.huy_luc IS NULL) AS da_xuat_misa,
        coalesce((SELECT sum(g.so_luong)
-                   FROM thuoc_giao_chua_gan_lo g
+                   FROM public.thuoc_giao_no_mo g
                    JOIN prescription p
                      ON p.id = g.prescription_id AND p.clinic_id = g.clinic_id
                    /* rx:gom-ca-lich-su: đơn đã giao, kể cả đã đính chính */
                   WHERE g.clinic_id = c.clinic_id
-                    AND p.visit_id = c.visit_id AND c.kind = 'thuoc'
-                    AND g.drug_batch_id IS NULL AND g.huy_luc IS NULL), 0)
+                    AND p.visit_id = c.visit_id AND c.kind = 'thuoc'), 0)
        + coalesce((SELECT sum(-t.quantity - public.so_da_tra(t.clinic_id, t.id))
                      FROM inventory_txn t
                      JOIN prescription p

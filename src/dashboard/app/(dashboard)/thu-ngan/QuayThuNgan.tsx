@@ -420,7 +420,7 @@ export default function QuayThuNgan({
           }
           setXong(
             d?.status === "PENDING_VERIFICATION"
-              ? "Đã ghi CHỜ XÁC MINH — chưa tính là đã thu cho tới khi nhập mã giao dịch."
+              ? "Đã ghi CHỜ XÁC MINH — phần chuyển khoản chưa tính là đã thu. Bấm “Đã nhận tiền” khi tiền về."
               : `${xongCau}${d?.cong_ty?.gan ? " Hoá đơn xuất về công ty." : ""}`,
           );
           // Tiền đã ghi nhưng công ty chưa gắn: báo rõ (sống sót qua lần tải lại).
@@ -1215,8 +1215,8 @@ export function NhomThu({
           {tieu_de}
         </p>
         <p className="mt-2 text-body text-warning">
-          {nhanPhan(cho.phan) || tenHinhThuc(cho.phuong_thuc)} · tổng {tien(cho.so_tien)} — CHỜ XÁC
-          MINH chuyển khoản, chưa tính là đã thu.
+          {nhanPhan(cho.phan) || tenHinhThuc(cho.phuong_thuc)} · tổng {tien(cho.so_tien)} — CHỜ XÁC MINH
+          chuyển khoản, phần chuyển khoản chưa tính là đã thu.
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <input
@@ -1358,7 +1358,7 @@ export function NhomThu({
           </button>
         )}
       </div>
-      {!daThu && !mienPhi && chia?.coChuyenKhoan ? <p className="mt-2 text-meta text-warning">Tạo bill chuyển khoản: chờ xác minh khi tiền về, chưa tính là đã thu.</p> : null}
+      {!daThu && !mienPhi && chia?.coChuyenKhoan ? <p className="mt-2 text-meta text-warning">Tạo bill chuyển khoản: chờ xác minh khi tiền về, phần chuyển khoản chưa tính là đã thu.</p> : null}
     </div>
   );
 }

@@ -53,6 +53,7 @@ from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
 from clinicai.services.quay_thu_tong import tong_giao_dich
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
+from clinicai.services.tai_chinh.doc.lan_thu_trong_khung import dem_khach_da_thu
 from clinicai.services.tai_chinh.doc.nghia_vu import VI_LUOT_MO_SQL
 from clinicai.services.tai_chinh.ghi.han_hoan_tac import lan_thu_qua_ca
 from clinicai.services.tai_chinh.ghi.hoan_phieu_cu import gan_co_hoan, gan_ly_do_hoan
@@ -913,7 +914,7 @@ class CashierBoardService:
             _xep_hang_cho_thu(out, cho={v for v, k in cho if k == "dich_vu"})
             out["dem"] = {
                 "cho_thu": len(out["ds_cho_thu"]),
-                "da_thu_hom_nay": await _dem_da_thu_hom_nay(
+                "da_thu_hom_nay": await dem_khach_da_thu(
                     self._pool,
                     identity.clinic_id,
                     ngay_xem,
@@ -1096,69 +1097,6 @@ def _doc_luc(v: Any) -> datetime | None:
         return datetime.fromisoformat(v)
     except ValueError:
         return None
-
-
-async def _dem_da_thu_hom_nay(
-    pool: asyncpg.Pool,
-    clinic_id: str,
-    ngay: date,
-    location_id: str | None,
-    scope_starts: list[datetime] | None = None,
-    scope_ends: list[datetime] | None = None,
-    scope_actor: str | None = None,
-) -> int:
-    """Số khách ở tab "Đã thu ngày …" — cùng tập với sổ gom theo khách
-    (``QuayThuService.lich_su`` đúng ngày ấy, cùng cơ sở): lần thu đã thu hoặc
-    khoản hoàn. ``location_id`` None = không lọc cơ sở."""
-    return int(
-        await pool.fetchval(
-            """
-            SELECT count(DISTINCT x.visit_id) FROM (
-                SELECT visit_id FROM payment_cycle
-                 WHERE clinic_id = $1::uuid AND kind = 'dich_vu'
-                   AND paid_at IS NOT NULL
-                   AND ($6::uuid IS NULL OR created_by=$6::uuid
-                        OR confirmed_by=$6::uuid)
-                   AND ((CASE WHEN created_by=$6::uuid THEN created_at ELSE paid_at END)
-                     AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = $2::date
-                   AND ($4::timestamptz[] IS NULL OR EXISTS(
-                        SELECT 1 FROM unnest($4::timestamptz[],$5::timestamptz[])
-                        AS allowed(start_at,end_at)
-                        WHERE (CASE WHEN created_by=$6::uuid THEN created_at
-                          ELSE paid_at END)
-                          >=allowed.start_at
-                          AND (CASE WHEN created_by=$6::uuid THEN created_at
-                          ELSE paid_at END)<allowed.end_at))
-                UNION ALL
-                SELECT visit_id FROM payment_refund
-                 WHERE clinic_id = $1::uuid AND kind = 'dich_vu'
-                   AND ($6::uuid IS NULL OR created_by=$6::uuid
-                     OR completed_by=$6::uuid OR EXISTS(
-                     SELECT 1 FROM payment_cycle pc
-                     WHERE pc.clinic_id=payment_refund.clinic_id
-                       AND pc.payment_cycle_id=payment_refund.payment_cycle_id
-                       AND (pc.created_by=$6::uuid OR pc.confirmed_by=$6::uuid)))
-                   AND status IN ('PENDING', 'COMPLETED')
-                   AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-                       = $2::date
-                   AND ($4::timestamptz[] IS NULL OR EXISTS(
-                        SELECT 1 FROM unnest($4::timestamptz[],$5::timestamptz[])
-                        AS allowed(start_at,end_at)
-                        WHERE created_at>=allowed.start_at
-                          AND created_at<allowed.end_at))) x
-             WHERE coalesce(public.co_so_cua_luot($1::uuid, x.visit_id), $3::uuid)
-                   IS NOT DISTINCT FROM
-                   coalesce($3::uuid, public.co_so_cua_luot($1::uuid, x.visit_id))
-            """,
-            clinic_id,
-            ngay,
-            location_id,
-            scope_starts,
-            scope_ends,
-            scope_actor,
-        )
-        or 0
-    )
 
 
 def doc_khoang_ngay(tu: Any, den: Any, *, mac_dinh_ngay: int = 0) -> tuple[date, date]:
