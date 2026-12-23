@@ -17,7 +17,11 @@ import asyncpg
 from clinicai.api.exceptions import ConflictError, NotFoundError, ValidationError
 from clinicai.api.identity import StaffIdentity
 from clinicai.services.khach_tra_thuoc.ghi import khoa_cac_luot, phat_tra_thuoc
-from clinicai.services.khach_tra_thuoc.luat import so_gon
+from clinicai.services.khach_tra_thuoc.luat import (
+    cau_lan_giao_da_dong,
+    so_gon,
+    ten_thuoc,
+)
 from clinicai.services.kho_thuoc_service import (
     _chuyen_cac_dong,
     _khoa,
@@ -100,6 +104,7 @@ async def _hoan_tac_trong(
         {(d["visit_id"], d["prescription_id"]) for d in dong},
         [d["lo_id"] for d in dong],
     )
+    await _chan_lan_giao_da_dong(conn, identity.clinic_id, phieu_id, goc["ma_phieu"])
     ly_do = f"Hoàn tác phiếu {goc['ma_phieu']}: {ly}"
     await _chuyen_nguoc(
         conn, identity, khoa=khoa, khoa_goc=goc["khoa_gui"], ly_do=ly_do
@@ -142,6 +147,44 @@ async def _hoan_tac_trong(
         "loai": "HOAN",
         "gui_lai": False,
     }
+
+
+async def _chan_lan_giao_da_dong(
+    conn: asyncpg.Connection, clinic_id: str, phieu_id: str, ma: str
+) -> None:
+    """409 nếu một lần giao của phiếu đã hoàn tác, hoặc lần thu đã huỷ: thuốc đã về lô
+    đủ, rút thêm là tồn hụt. Gọi sau `khoa_cac_luot`; khoá dòng giao trước rồi mới hỏi,
+    trigger `phieu_kho_go_tra_hop_le` chốt lại ở Postgres."""
+    await conn.execute(
+        "SELECT 1 FROM public.inventory_txn t WHERE t.clinic_id = $1::uuid"
+        " AND t.id IN (SELECT r.original_dispense_txn_id FROM public.drug_return r"
+        " WHERE r.clinic_id = $1::uuid AND r.phieu_kho_id = $2::uuid)"
+        " ORDER BY t.id FOR UPDATE",
+        clinic_id,
+        phieu_id,
+    )
+    r = await conn.fetchrow(
+        """
+        SELECT z.dong, c.name_base, coalesce(c.name_raw, p.drug_name_raw) AS name_raw,
+               c.variant
+          FROM public.drug_return r
+          CROSS JOIN LATERAL (SELECT public.lan_giao_da_dong(
+                 r.clinic_id, r.original_dispense_txn_id) AS dong) z
+          JOIN public.prescription p
+            ON p.id = r.prescription_id AND p.clinic_id = r.clinic_id
+               /* rx:gom-ca-lich-su: dòng đã đính chính vẫn có thuốc đã trả */
+          LEFT JOIN public.drug_catalog c ON c.id = p.drug_catalog_id
+         WHERE r.clinic_id = $1::uuid AND r.phieu_kho_id = $2::uuid
+           AND z.dong IS NOT NULL
+         ORDER BY z.dong DESC, r.id
+         LIMIT 1
+        """,
+        clinic_id,
+        phieu_id,
+    )
+    if r is not None:
+        thuoc = ten_thuoc(r["name_base"], r["name_raw"], r["variant"])
+        raise ConflictError(cau_lan_giao_da_dong(r["dong"], ma=ma, thuoc=thuoc))
 
 
 async def _chuyen_nguoc(

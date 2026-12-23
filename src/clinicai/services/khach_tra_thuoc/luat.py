@@ -52,3 +52,19 @@ def ly_do_tra(
 def ten_thuoc(name_base: str | None, name_raw: str | None, variant: str | None) -> str:
     ten = name_base or name_raw or "—"
     return f"{ten} ({variant})" if variant else ten
+
+
+def cau_lan_giao_da_dong(dong: str, *, ma: str, thuoc: str) -> str:
+    """Vì sao không gỡ được phiếu khách trả, và người bấm làm gì tiếp. `dong` là kết
+    quả hàm SQL `lan_giao_da_dong`."""
+    if dong == "HUY_THU":
+        return (
+            f"Không cần hoàn tác phiếu {ma}: lần thu có {thuoc} đã huỷ nên thuốc đã về "
+            "đủ. Khách vẫn lấy thuốc thì thu lại rồi giao lại; số trên kệ khác máy thì "
+            "ghi ở Kiểm kê."
+        )
+    return (
+        f"Không hoàn tác được phiếu {ma}: lần giao {thuoc} đã hoàn tác nên thuốc đã về "
+        "đủ. Khách vẫn lấy thuốc thì hoàn tác lần thu, thu lại rồi giao đủ; lần thu đã "
+        "qua ngày thì giao tiếp phần chưa giao, phần khách đã trả bán lẻ thêm."
+    )
