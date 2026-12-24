@@ -213,14 +213,10 @@ async def mo_lai_moc_kham_xong(
 async def _mo_lai_luot_trong(
     conn: asyncpg.Connection, identity: StaffIdentity, visit: asyncpg.Record
 ) -> bool:
-    """Phần ghi của ReopenVisit (đã khoá visit). Trả True khi lượt từng ở
-    "về giữa chừng".
+    """Phần ghi của ReopenVisit (đã khoá visit); True khi lượt từng "về giữa chừng".
 
-    Nghịch đảo của `CheckoutService.close`: bỏ `closed_at`, trạng thái
-    INCOMPLETE → IN_PROGRESS, bước "Đóng lượt" về PENDING, chỗ chờ `left`
-    (đóng lúc khách về) mở lại, lịch hẹn về CHECKED_IN nếu bác sĩ chưa khám
-    xong hẳn. Việc đã HUỶ lúc đóng (work_item đời cũ) không dựng lại — hàng chờ
-    đời mới (`queue_entry`) mới là thứ các màn đọc.
+    Nghịch đảo của `CheckoutService.close`: lượt, bước "Đóng lượt", chỗ chờ `left`,
+    lịch hẹn (nếu chưa khám xong hẳn). Việc đã HUỶ lúc đóng thì không dựng lại.
     """
     cid = identity.clinic_id
     vid = visit["visit_id"]
@@ -228,11 +224,10 @@ async def _mo_lai_luot_trong(
     await conn.execute(
         """
         UPDATE visit
-           SET closed_at = NULL, closed_by_staff_id = NULL,
+           SET closed_at = NULL, closed_by_staff_id = NULL, updated_at = now(),
                status = CASE WHEN status = 'INCOMPLETE' THEN 'IN_PROGRESS'
                              ELSE status END,
-               incomplete_at = NULL, incomplete_reason = NULL,
-               incomplete_by = NULL, updated_at = now()
+               incomplete_at = NULL, incomplete_reason = NULL, incomplete_by = NULL
          WHERE clinic_id = $1::uuid AND visit_id = $2::uuid
         """,
         cid,
@@ -250,12 +245,17 @@ async def _mo_lai_luot_trong(
         vid,
         _BUOC_DONG_LUOT,
     )
+    # Mỗi việc xét chỗ chờ đổi SAU CÙNG: đã check-out mà có người chọn phòng, hay
+    # phòng làm xong, thì chỗ `left` cũ hơn không sống lại (`uq_queue_entry_live`).
     await conn.execute(
         """
-        UPDATE queue_entry
+        UPDATE queue_entry q
            SET status = 'waiting', eligible_at = now(), serving_at = NULL,
-               called_at = NULL, version = version + 1, updated_at = now()
-         WHERE clinic_id = $1::uuid AND visit_id = $2::uuid AND status = 'left'
+               called_at = NULL, version = q.version + 1, updated_at = now()
+          FROM (SELECT DISTINCT ON (reason, ref_id) id, status FROM queue_entry
+                 WHERE clinic_id = $1::uuid AND visit_id = $2::uuid
+                 ORDER BY reason, ref_id, updated_at DESC, created_at DESC) cuoi
+         WHERE q.id = cuoi.id AND cuoi.status = 'left'
         """,
         cid,
         vid,

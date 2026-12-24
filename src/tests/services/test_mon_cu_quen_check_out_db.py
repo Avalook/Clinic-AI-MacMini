@@ -17,10 +17,12 @@ import pytest
 
 from clinicai.services import chi_dinh_cu_service
 from clinicai.services.checkout_service import CheckoutService
+from clinicai.services.hoan_tac_service import HoanTacService
 from clinicai.services.lenh_kham_core import LuotKhamConflictError
 from clinicai.services.luot_kham_doc import BangLuotKham
 from clinicai.services.luot_kham_service import LuotKhamService
 from clinicai.services.nhan_tai_phong import dem_theo_phong
+from clinicai.services.service_execution_service import ServiceExecutionService
 from clinicai.services.service_routing_service import ServiceRoutingService
 from tests.chay_nguoi_dua_tin import chay_hanh_trinh
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
@@ -201,6 +203,93 @@ async def test_chon_lai_dung_phong_ma_cho_cu_da_dong_thi_co_cho_moi(
     assert kq["queue_status"] == "waiting"
     assert await _hang_song(pool, order) == [cu]
     assert (await _phong_thay(pool, ca, cu, don["room_id"]))[0] is True
+
+
+async def _da_check_out_roi_chon_phong(
+    pool: asyncpg.Pool,  # noqa: F811
+    noi: str,
+) -> tuple[Any, str, str, str]:
+    """Khách có món đang chờ phòng thì check-out; sau đó có người chọn phòng cho món
+    ấy (đúng phòng cũ / phòng khác). Trả (ca, lượt, chỉ định, phòng vừa chọn)."""
+    ca = await _dung(pool)
+    cu = await _check_in(pool, ca, await _benh_nhan(pool, ca), ca.loai_kham)
+    con, order = await _kham_va_chi_dinh(pool, ca, cu)
+    await LuotKhamService(pool).kham_xong(consultation_id=con, identity=ca.bac_si)
+    await _chon(pool, ca, cu, [order])
+    await _thu(pool, cu, ca.thu_ngan)
+    await chay_hanh_trinh(pool)
+    await CheckoutService(pool).close(
+        identity=ca.le_tan, visit_id=cu, override_reason="Check-out nhầm"
+    )
+    don = await _don(pool, order)
+    phong = don["room_id"]
+    if noi == "phong_khac":
+        async with pool.acquire() as conn:
+            phong = await _phong(conn, ca.loc, uuid.uuid4().hex[:6])
+    await ServiceRoutingService(pool).assign(
+        order_id=order,
+        room_id=phong,
+        expected_routing_revision=int(don["routing_revision"]),
+        reason_code="MANUAL_CORRECTION",
+        identity=ca.le_tan,
+        idempotency_key=_khoa(),
+    )
+    return ca, cu, order, phong
+
+
+@pytest.mark.parametrize("noi", ["dung_phong_cu", "phong_khac"])
+async def test_da_check_out_chon_phong_roi_van_mo_lai_luot_duoc(
+    pool: asyncpg.Pool,  # noqa: F811
+    noi: str,
+) -> None:
+    """Món đã có chỗ chờ mới thì mở lại lượt không dựng lại chỗ chờ cũ: hai chỗ chờ
+    sống cho một món là máy báo trùng và lượt không mở được. Đóng rồi mở lại lần nữa
+    (nay có hai chỗ đã đóng) cũng chỉ một chỗ chờ, ở phòng chọn sau cùng."""
+    ca, cu, order, phong = await _da_check_out_roi_chon_phong(pool, noi)
+
+    async def mo_lai() -> None:
+        kq = await HoanTacService(pool).mo_lai_luot(visit_id=cu, identity=ca.le_tan)
+        assert kq["ok"] is True and "already" not in kq
+        assert await pool.fetchval(
+            "SELECT closed_at IS NULL FROM visit WHERE visit_id = $1::uuid", cu
+        )
+        assert await _hang_song(pool, order) == [cu]
+        assert (await _phong_thay(pool, ca, cu, phong))[0] is True
+
+    await mo_lai()
+    await CheckoutService(pool).close(
+        identity=ca.le_tan, visit_id=cu, override_reason="Check-out nhầm lần nữa"
+    )
+    assert await _hang_song(pool, order) == []
+    await mo_lai()
+
+
+async def test_da_check_out_mon_lam_xong_thi_mo_lai_luot_khong_cho_lai(
+    pool: asyncpg.Pool,  # noqa: F811
+) -> None:
+    """Check-out rồi phòng vẫn làm xong món: mở lại lượt thì khách không quay lại
+    hàng chờ của món đã làm."""
+    ca, cu, order, phong = await _da_check_out_roi_chon_phong(pool, "phong_khac")
+    d = await _don(pool, order)
+    sv = ServiceExecutionService(pool)
+    lan = await sv.bat_dau(
+        order_id=order,
+        expected_execution_revision=int(d["execution_revision"]),
+        expected_routing_revision=int(d["routing_revision"]),
+        identity=ca.dd,
+        idempotency_key=_khoa(),
+    )
+    await sv.xong(
+        order_id=order,
+        attempt_id=str(lan["attempt_id"]),
+        expected_execution_revision=int(
+            (await _don(pool, order))["execution_revision"]
+        ),
+        identity=ca.dd,
+        idempotency_key=_khoa(),
+    )
+    await HoanTacService(pool).mo_lai_luot(visit_id=cu, identity=ca.le_tan)
+    assert await _hang_song(pool, order) == []
 
 
 async def test_quay_thu_mon_cu_roi_xep_phong_thi_phong_phai_thay_khach(
