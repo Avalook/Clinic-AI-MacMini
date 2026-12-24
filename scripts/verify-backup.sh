@@ -138,7 +138,7 @@ fi
 # Bản trước khi có tệp này: manifest không nhắc tới → vẫn đạt, nhưng nói rõ.
 HE_THONG_NAME=$(grep -E '^he_thong_artifact=' "$MANIFEST_FILE" | head -n 1 | cut -d= -f2- || true)
 if [ -z "$HE_THONG_NAME" ]; then
-    echo "WARNING: bản sao lưu kiểu cũ — KHÔNG có sổ migration và app_private" >&2
+    echo "WARNING: bản sao lưu này KHÔNG có sổ migration và app_private (kiểu cũ, hoặc phần đó hỏng lúc sao lưu)" >&2
     HE_THONG_VERIFIED="KHÔNG có sổ migration"
 else
     HE_THONG_PATH="$(dirname "$BACKUP_FILE")/${HE_THONG_NAME}"

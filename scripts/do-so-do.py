@@ -43,13 +43,13 @@ def qua_ssh(lenh: str, tep: Path) -> dict:
 
 
 def ban_mac() -> dict | None:
-    """Bản dump chính mới nhất đã kéo về Mac (bỏ _auth, Notion, .manifest)."""
+    """Bản dump chính mới nhất đã kéo về Mac (bỏ mọi tệp đi kèm và .manifest)."""
     if not SAO_LUU_MAC.is_dir():
         return None
     tep = [
         p
         for p in SAO_LUU_MAC.glob("*.sql.gz")
-        if "_auth" not in p.name and "notion" not in p.name
+        if not any(kem in p.name for kem in ("_auth", "_he_thong", "notion"))
     ]
     if not tep:
         return None

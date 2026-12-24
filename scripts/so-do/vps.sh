@@ -31,9 +31,9 @@ print(json.dumps(out,ensure_ascii=False))")
 pct() { df -P "$1" 2>/dev/null | awk 'NR==2{gsub("%","",$5); printf "{\"dung_pct\":%s,\"tong_gb\":%.0f,\"con_gb\":%.0f}", $5, $2/1048576, $4/1048576}'; }
 bk() {  # bk <thư mục> → bản dump chính mới nhất + tuổi giờ + số tệp
   local f
-  # Thư mục sao lưu có cả _auth, lịch sử Notion và .manifest — "mới nhất theo giờ"
-  # dễ chọn nhầm chúng (bẫy #523). Chỉ lấy bản dump chính *.sql.gz.
-  f=$(ls -t "$1" 2>/dev/null | grep -E '\.sql\.gz$' | grep -v -e _auth -e notion | head -1)
+  # Thư mục sao lưu có cả _auth, _he_thong, lịch sử Notion và .manifest — "mới nhất
+  # theo giờ" dễ chọn nhầm chúng (bẫy #523). Chỉ lấy bản dump chính *.sql.gz.
+  f=$(ls -t "$1" 2>/dev/null | grep -E '\.sql\.gz$' | grep -v -e _auth -e _he_thong -e notion | head -1)
   if [ -z "$f" ]; then printf '{"thu_muc":"%s","ban_moi_nhat":null}' "$1"; return; fi
   local t now
   t=$(stat -c %Y "$1/$f"); now=$(date +%s)

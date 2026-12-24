@@ -89,13 +89,15 @@ day_len() {
 }
 
 noi "Đẩy lên $DICH"
-day_len "$MOI_NHAT"
-day_len "$AUTH"
-
 # Sổ migration + app_private. Thiếu thì vẫn đẩy phần còn lại, nhưng phải nói ra.
+# Đẩy TRƯỚC bản chính: script nào chọn "tệp mới nhất theo giờ" trên kho này mà
+# chưa biết tên _he_thong thì vẫn chọn đúng bản chính.
 HE_THONG="${MOI_NHAT%.sql.gz}_he_thong.sql.gz"
 if [ -f "$HE_THONG" ]; then day_len "$HE_THONG"
 else noi "  CẢNH BÁO: THIẾU $(basename "$HE_THONG") — bản này nạp lại sẽ không có sổ migration và app_private."; fi
+
+day_len "$MOI_NHAT"
+day_len "$AUTH"
 
 MANIFEST="${MOI_NHAT}.manifest"
 [ -f "$MANIFEST" ] && day_len "$MANIFEST"

@@ -283,8 +283,16 @@ fi; printf '%s\n' \
     else
         canh_bao_thieu_he_thong
     fi
+    # Bản public dump với --no-acl nên mọi GRANT/REVOKE trên `public` không có ở đây.
+    echo "⚠️  QUYỀN TRÊN SCHEMA public CHƯA ĐƯỢC KHÔI PHỤC: người chưa đăng nhập (anon) đang chạy được mọi hàm," >&2
+    echo "    người đã đăng nhập thì chưa đọc được bảng nào. ĐỪNG mở máy này ra Internet khi chưa đặt lại quyền" >&2
+    echo "    (cách staging làm: scripts/staging-tu-ban-sao.sh, đoạn GRANT rồi hai migration 20261019100000, 20261019120000)." >&2
 else
     echo "❌ Restore failed; ON_ERROR_STOP + single transaction rolled back all changes." >&2
+    if [ -n "$HE_THONG_PATH" ]; then
+        echo "   Nếu lỗi nằm ở app_private/supabase_migrations (ví dụ: role ... does not exist) thì tạo vai đó rồi nạp lại," >&2
+        echo "   hoặc nạp riêng bản chính trước bằng RESTORE_BO_QUA_HE_THONG=1." >&2
+    fi
     exit 1
 fi
 

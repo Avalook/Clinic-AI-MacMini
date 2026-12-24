@@ -264,18 +264,22 @@ sha256_file() {
 # lặng lẽ bỏ qua schema không thấy và vẫn thoát 0.
 # KHÔNG `--no-acl` (khác bản public): app_private đang thu quyền chạy hàm của
 # PUBLIC, bỏ ACL thì nạp lại là quyền đó mở ra và không migration nào đóng lại.
+#
+# HỎNG Ở ĐÂY THÌ VẪN CÔNG BỐ BẢN CHÍNH, và ghi `verified: false` để /ops báo
+# động. Sổ migration và app_private dựng lại được từ mã nguồn; bệnh án thì không.
+# (Tệp _auth khác: thiếu nó bản chính không nạp được, nên ở đó phải dừng.)
+# `--lock-wait-timeout`: bảng đang bị khoá trọn thì bỏ tệp phụ, không đứng chờ mãi.
+HE_THONG_OK=0
+SO_MIGRATION=0
+HE_THONG_SHA256=""
 log "Dumping migration ledger + app_private..."
-if "$PG_DUMP_BIN" --format=plain --strict-names --schema=app_private --schema=supabase_migrations \
-        --no-owner 2>> "$LOG" | gzip > "$TEMP_HE_THONG"; then
-    :
-else
-    rc=$?
-    log "ERROR: dump sổ migration + app_private thất bại (exit code $rc) — không công bố bản sao lưu thiếu"
-    exit 1
-fi
-gzip -t "$TEMP_HE_THONG" || { log "ERROR: tệp _he_thong không giải nén được"; exit 1; }
+if ! "$PG_DUMP_BIN" --format=plain --strict-names --schema=app_private --schema=supabase_migrations \
+        --lock-wait-timeout=30s --no-owner 2>> "$LOG" | gzip > "$TEMP_HE_THONG"; then
+    log "ERROR: dump sổ migration + app_private thất bại"
+elif ! gzip -t "$TEMP_HE_THONG"; then
+    log "ERROR: tệp _he_thong không giải nén được"
 # In số dòng của sổ migration; thoát khác 0 nếu dump cụt hoặc thiếu bảng.
-if ! SO_MIGRATION=$(gzip -cd "$TEMP_HE_THONG" | awk '
+elif ! SO_MIGRATION=$(gzip -cd "$TEMP_HE_THONG" | awk '
     /PostgreSQL database dump complete/ { xong = 1 }
     /^CREATE TABLE app_private\./ { rieng = 1 }
     /^COPY supabase_migrations\.schema_migrations / { so = 1; trong = 1; next }
@@ -284,10 +288,15 @@ if ! SO_MIGRATION=$(gzip -cd "$TEMP_HE_THONG" | awk '
     END { print n + 0; exit !(xong && rieng && so && !trong) }
 '); then
     log "ERROR: tệp _he_thong thiếu sổ migration, app_private hoặc dấu kết thúc dump"
-    exit 1
+else
+    HE_THONG_OK=1
+    HE_THONG_SHA256=$(sha256_file "$TEMP_HE_THONG")
+    [ "$SO_MIGRATION" -gt 0 ] || log "WARNING: sổ migration RỖNG — nạp bản này xong không áp tiếp migration được"
 fi
-[ "$SO_MIGRATION" -gt 0 ] || log "WARNING: sổ migration RỖNG — nạp bản này xong không áp tiếp migration được"
-HE_THONG_SHA256=$(sha256_file "$TEMP_HE_THONG")
+if [ "$HE_THONG_OK" != 1 ]; then
+    rm -f "$TEMP_HE_THONG"
+    log "ERROR: bản sao lưu lần này KHÔNG có sổ migration và app_private — vẫn làm tiếp bản chính, sửa sớm"
+fi
 
 # Run pg_dump and compress. pipefail is mandatory: gzip can succeed on an empty
 # stream even when pg_dump was not found or exited non-zero.
@@ -566,15 +575,20 @@ tep_chua_day_skipped=${TEP_VPS_SKIPPED}
 tep_chua_day_source=${TEP_VPS_SOURCE}
 tep_chua_day_bytes=${TEP_VPS_BYTES}
 restore_order=auth-then-public
-he_thong_artifact=$(basename "$HE_THONG_FILE")
-he_thong_sha256=${HE_THONG_SHA256}
-he_thong_so_migration=${SO_MIGRATION}
-he_thong_restore_order=after-public
 EOF
+# Tệp phụ hỏng thì manifest không nhắc tới nó: nạp và kiểm coi như bản kiểu cũ,
+# có cảnh báo, thay vì từ chối cả bản chính.
+if [ "$HE_THONG_OK" = 1 ]; then
+    printf '%s\n' \
+        "he_thong_artifact=$(basename "$HE_THONG_FILE")" \
+        "he_thong_sha256=${HE_THONG_SHA256}" \
+        "he_thong_so_migration=${SO_MIGRATION}" \
+        "he_thong_restore_order=after-public" >> "$TEMP_MANIFEST"
+fi
 
 # Trước bản chính: chết giữa chừng thì còn một tệp kèm mồ côi (không ai chọn),
 # không phải một bản chính thiếu tệp kèm.
-mv "$TEMP_HE_THONG" "$HE_THONG_FILE"
+[ "$HE_THONG_OK" = 1 ] && mv "$TEMP_HE_THONG" "$HE_THONG_FILE"
 mv "$TEMP_FILE" "$BACKUP_FILE"
 mv "$TEMP_AUTH" "$AUTH_FILE"
 [ "$MEDIA_COUNT" -gt 0 ] && mv "$TEMP_MEDIA" "$MEDIA_FILE"
@@ -584,7 +598,7 @@ mv "$TEMP_MANIFEST" "$MANIFEST_FILE"
 trap 'release_lock; write_failure_status' EXIT
 chmod 600 "$BACKUP_FILE"
 chmod 600 "$AUTH_FILE"
-chmod 600 "$HE_THONG_FILE"
+[ "$HE_THONG_OK" = 1 ] && chmod 600 "$HE_THONG_FILE"
 [ "$MEDIA_COUNT" -gt 0 ] && chmod 600 "$MEDIA_FILE"
 [ "$TEP_VPS_COUNT" -gt 0 ] && chmod 600 "$TEP_VPS_FILE"
 chmod 600 "$MANIFEST_FILE"
@@ -592,7 +606,9 @@ trap release_lock EXIT
 SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
 log "Public-schema backup created and verified: $BACKUP_FILE ($SIZE, $UNCOMPRESSED_BYTES bytes raw)"
 log "Auth identities: $AUTH_FILE ($AUTH_RAW_BYTES bytes raw) — restore BEFORE the public archive"
-log "Sổ migration + app_private: $HE_THONG_FILE (${SO_MIGRATION} migration) — nạp SAU bản public"
+if [ "$HE_THONG_OK" = 1 ]; then
+    log "Sổ migration + app_private: $HE_THONG_FILE (${SO_MIGRATION} migration) — nạp SAU bản public"
+fi
 if [ "$MEDIA_COUNT" -gt 0 ]; then
     log "Media: $MEDIA_FILE (${MEDIA_COUNT} file(s), ${MEDIA_BYTES} bytes compressed)"
 fi
@@ -650,7 +666,8 @@ if [ -n "${R2_REMOTE:-}" ] && [ -n "${R2_BUCKET:-}" ] && command -v rclone > /de
     log "Uploading to R2: ${R2_REMOTE}:${R2_BUCKET}/..."
     if rclone copy "$BACKUP_FILE" "${R2_REMOTE}:${R2_BUCKET}/db-backups/" >> "$LOG" 2>&1 &&
        rclone copy "$AUTH_FILE" "${R2_REMOTE}:${R2_BUCKET}/db-backups/" >> "$LOG" 2>&1 &&
-       rclone copy "$HE_THONG_FILE" "${R2_REMOTE}:${R2_BUCKET}/db-backups/" >> "$LOG" 2>&1 &&
+       { [ "$HE_THONG_OK" != 1 ] ||
+         rclone copy "$HE_THONG_FILE" "${R2_REMOTE}:${R2_BUCKET}/db-backups/" >> "$LOG" 2>&1; } &&
        { [ "$MEDIA_COUNT" -eq 0 ] ||
          rclone copy "$MEDIA_FILE" "${R2_REMOTE}:${R2_BUCKET}/db-backups/" >> "$LOG" 2>&1; } &&
        { [ "$TEP_VPS_COUNT" -eq 0 ] ||
@@ -670,6 +687,10 @@ fi
 OPS_STATUS_TEMP=$(mktemp "${OPS_STATUS_ENV_DIR}/.backup-status.XXXXXX")
 chmod 600 "$OPS_STATUS_TEMP"
 COMPLETED_AT=$(date -u "+%Y-%m-%dT%H:%M:%SZ")
+# Thiếu tệp phụ: bản chính vẫn dùng được, nhưng `verified: false` làm bộ canh
+# gác nổi SAO_LUU_CU. Mã thoát vẫn 0 để bước đẩy ra ngoài máy chạy tiếp.
+DA_KIEM=true
+[ "$HE_THONG_OK" = 1 ] || DA_KIEM=false
 printf '%s\n' \
   '{' \
   '  "format_version": 1,' \
@@ -677,7 +698,7 @@ printf '%s\n' \
   '  "succeeded": true,' \
   "  \"source_app_env\": \"${SOURCE_APP_ENV}\"," \
   "  \"archive_bytes\": ${ARCHIVE_BYTES}," \
-  '  "verified": true,' \
+  "  \"verified\": ${DA_KIEM}," \
   "  \"offsite_uploaded\": ${R2_UPLOADED}," \
   '  "scope": "public-schema-only"' \
   '}' > "$OPS_STATUS_TEMP"

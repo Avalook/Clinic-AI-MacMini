@@ -559,23 +559,32 @@ test_backup_kem_so_migration_va_app_private() {
   make_psql
 
   # Hỏng ở tệp này (pg_dump lỗi / dump cụt mà vẫn thoát 0 / thiếu app_private) →
-  # KHÔNG công bố gì, không để lại tệp dở, /ops thấy lần này hỏng.
+  # BẢN CHÍNH VẪN PHẢI CÓ (bệnh án không dựng lại được, sổ migration thì được),
+  # không có tệp phụ hay tệp dở, và /ops thấy lần này chưa đạt.
   for kieu in hong cut thieu; do
-    if "${chay[@]}" FAKE_HE_THONG="$kieu" "$ROOT/scripts/backup-db.sh"; then
-      fail "backup accepted a broken _he_thong dump ($kieu)"
+    "${chay[@]}" FAKE_HE_THONG="$kieu" "$ROOT/scripts/backup-db.sh" || \
+      fail "a broken _he_thong dump ($kieu) cost us the main archive"
+    tep="$(find "$dir" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
+    [ -n "$tep" ] && [ -f "$tep.manifest" ] && [ -f "${tep%.sql.gz}_auth.sql.gz" ] || \
+      fail "main archive is incomplete after a broken _he_thong dump ($kieu)"
+    if find "$dir" \( -name '*_he_thong*' -o -name '*.tmp' \) | grep -q .; then
+      fail "a broken _he_thong dump ($kieu) was published or left behind"
     fi
-    if find "$dir" -name 'clinicai_*' | grep -q .; then
-      fail "backup published or left files after a broken _he_thong dump ($kieu)"
+    if grep -q '^he_thong_' "$tep.manifest"; then
+      fail "manifest names a _he_thong companion that was not published ($kieu)"
     fi
-    grep -q '"succeeded": false' "$ops/test/backup-status.json" || \
+    grep -q '"verified": false' "$ops/test/backup-status.json" || \
       fail "broken _he_thong dump ($kieu) was not reported to Ops"
-    rm -f "$ops/test/backup-status.json"
+    env BACKUP_MIN_ARCHIVE_BYTES=1 "$ROOT/scripts/verify-backup.sh" "$tep" >/dev/null 2>&1 || \
+      fail "verifier rejects the main archive after a broken _he_thong dump ($kieu)"
+    rm -rf "$dir" "$ops/test/backup-status.json"
   done
 
   "${chay[@]}" "$ROOT/scripts/backup-db.sh" || fail "backup failed with a good _he_thong dump"
   tep="$(find "$dir" -name '*.sql.gz' ! -name '*_auth.sql.gz' ! -name '*_he_thong.sql.gz' -type f | head -1)"
   kem="${tep%.sql.gz}_he_thong.sql.gz"
   [ -f "$kem" ] || fail "backup did not create the _he_thong companion"
+  grep -q '"verified": true' "$ops/test/backup-status.json" || fail "a complete backup was not reported as verified"
   [ "$(file_mode "$kem")" = "600" ] || fail "_he_thong companion is readable by others"
   grep -qx "he_thong_artifact=$(basename "$kem")" "$tep.manifest" || fail "manifest does not name the _he_thong companion"
   grep -qx 'he_thong_so_migration=2' "$tep.manifest" || fail "manifest does not count ledger rows"
