@@ -251,7 +251,7 @@ export default function QuayThuNgan({
   }, [vuaSang]);
   // Lượt vừa thu xong — để mời Check-out ngay dưới câu "Đã thu…". Gắn với ĐÚNG câu báo
   // ấy (`cau`): câu đổi sang việc khác thì nút tự ẩn, không treo dưới tên người khác.
-  const [vuaThu, setVuaThu] = useState<{ visitId: string; ten: string | null; cau: string } | null>(null);
+  const [vuaThu, setVuaThu] = useState<{ visitId: string; ten: string | null; cau: string; conLai?: boolean } | null>(null);
   // Mã lần thu vừa ghi — nút "In phiếu thu" (có phòng làm dịch vụ) dưới câu "Đã thu…".
   const [phieuVuaThu, setPhieuVuaThu] = useState<string | null>(null);
   // Lượt vừa CHỐT, THU SAU — nút "In phiếu hướng dẫn phòng" (chưa thu nên chưa có phiếu thu).
@@ -632,16 +632,16 @@ export default function QuayThuNgan({
 
   // GHIM KHÁCH ĐANG HIỆN (cùng luật Bàn khám, phòng dịch vụ, Check-out). Khách đang mở
   // rời hàng chờ vì máy khác vừa thu, hay lượt của liên kết không có ở quầy này, thì
-  // khung trống — nhảy sang khách khác là "Tạo bill" thu nhầm người (G4a). Chỉ khi
-  // CHÍNH quầy này vừa thu xong khách ấy mới sang khách kế.
-  const tuThuXong = !!vuaThu && vuaThu.visitId === chonVisit;
+  // khung trống — nhảy sang khách khác là "Tạo bill" thu nhầm người (G4a). Chỉ khi CHÍNH
+  // quầy này thu HẾT mới sang khách kế: thu rồi mà khách còn đây (thu thiếu) thì không.
+  const tuThuXong = !!vuaThu && !vuaThu.conLai && vuaThu.visitId === chonVisit;
   const dangXem =
     conCho.find((l) => l.visit_id === chonVisit) ??
     (!chonVisit || tuThuXong ? (conCho[0] ?? null) : null);
   if (dangXem && dangXem.visit_id !== chonVisit) {
     setChonVisit(dangXem.visit_id);
     if (tuThuXong) setVuaSang(dangXem.visit_id);
-  }
+  } else if (dangXem && tuThuXong) setVuaThu({ ...vuaThu, conLai: true });
   const khachRoiQuay = !!chonVisit && !dangXem && !tuThuXong;
 
   const daThuChoPhong =

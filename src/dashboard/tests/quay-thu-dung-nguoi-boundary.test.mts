@@ -19,22 +19,25 @@ const CHI = { visit_id: "chi" };
 
 /** Khách mà lượt vẽ gần nhất đòi khoá khung (máy vừa tự mở). */
 let khoa: string | null = null;
+/** Dấu "vừa thu" mà lượt vẽ gần nhất để lại cho lượt vẽ sau. */
+let nho: object | null = null;
 
 /** Một lượt vẽ: khách trên khung, có câu "không có trong danh sách" không, ghim ai. */
-function ve(chonVisit: string | null, conCho: { visit_id: string }[], vuaThuAi?: string) {
+function ve(chonVisit: string | null, conCho: { visit_id: string }[], vuaThuAi?: string | object) {
   const doan = man.match(/const tuThuXong =[\s\S]*?(?=\n\n {2}const daThuChoPhong)/)?.[0];
   assert.ok(doan, "không thấy đoạn chọn khách");
   let ghim = chonVisit;
   khoa = null;
   const kq = new Function(
-    "chonVisit", "conCho", "vuaThu", "setChonVisit", "setVuaSang",
+    "chonVisit", "conCho", "vuaThu", "setChonVisit", "setVuaSang", "setVuaThu",
     `${doan}\nreturn { dangXem, khachRoiQuay };`,
   )(
     chonVisit,
     conCho,
-    vuaThuAi ? { visitId: vuaThuAi } : null,
+    (nho = typeof vuaThuAi === "string" ? { visitId: vuaThuAi } : (vuaThuAi ?? null)),
     (v: string) => (ghim = v),
     (v: string) => (khoa = v),
+    (v: object) => (nho = v),
   ) as {
     dangXem: { visit_id: string } | null;
     khachRoiQuay: boolean;
@@ -63,6 +66,21 @@ test("tự thu xong: sang khách kế và ghim khách kế; hết hàng chờ th
 
 test("vừa thu mà lượt còn khoản khác thì ở lại đúng khách ấy", () => {
   assert.equal(ve("binh", [AN, BINH], "binh").khach, "binh");
+});
+
+test("thu thiếu, máy khác thu nốt: khung trống có câu nhắc, không nhảy khách kế", () => {
+  // Quầy này thu một phần của Chi: Chi còn trong hàng chờ, khung ở lại Chi.
+  assert.equal(ve("chi", [AN, CHI], { visitId: "chi", ten: "Chi", cau: "Đã thu 100.000đ" }).khach, "chi");
+  // Câu báo và các nút dưới câu ấy vẫn còn của Chi.
+  assert.deepEqual({ ...nho, conLai: 0 }, { visitId: "chi", ten: "Chi", cau: "Đã thu 100.000đ", conLai: 0 });
+  // Máy khác thu nốt: Chi rời hàng chờ.
+  assert.deepEqual(ve("chi", [AN], nho ?? undefined), { khach: null, nhac: true, ghim: "chi" });
+  assert.equal(khoa, null);
+});
+
+test("thu thiếu rồi chính quầy này thu nốt: vẫn sang khách kế", () => {
+  ve("chi", [AN, CHI], "chi");
+  assert.equal(ve("chi", [AN], "chi").khach, "an"); // lần thu sau đặt dấu mới
 });
 
 test("bấm \"Tạo bill\" hai nhịp: khung của khách máy TỰ mở bị khoá khoảng 1 giây", () => {
