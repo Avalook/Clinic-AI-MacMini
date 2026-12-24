@@ -35,8 +35,11 @@ def cat_theo_so_tien(
     """Các dòng tiền thừa còn hoàn được, cắt cho tổng đúng ``so_tien`` (None = hết).
 
     ``da_thay``: tiền thừa của lượt người bấm đang nhìn thấy. Khác số lúc này (người
-    khác vừa hoàn, bấm hai lần) → 409, không hoàn thêm lần nữa."""
+    khác vừa hoàn, bấm hai lần) → 409, không hoàn thêm lần nữa. Tiền của dịch vụ bỏ
+    lấy trước, tiền khách tự gửi ví lấy sau: khối "Tiền thừa" ở quầy ghi dịch vụ nào
+    thì hoàn của dịch vụ ấy."""
     con = [dict(d) for d in dong if d["con_sl"] > 0 and d["so_tien"] > 0]
+    con.sort(key=lambda d: d.get("loai") == "GUI_VI")
     tong = sum(int(d["so_tien"]) for d in con)
     if da_thay is not None and da_thay != tong:
         raise ConflictError(

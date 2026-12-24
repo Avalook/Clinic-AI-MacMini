@@ -883,8 +883,6 @@ class CashierBoardService:
                 want_svc=want_svc,
                 no_theo_chi_dinh=no_theo_chi_dinh,
             )
-            # Tiền thừa: đã thu cho chỉ định nay bỏ / không làm (hoàn hoặc trừ).
-            thua = await tien_thua_cua_luot(conn, identity.clinic_id, vids)
             # Chỉ định đã xoá: vẫn hiện, gạch ngang, ai / lúc nào / lần mấy.
             da_bo = (
                 await da_bo_cua_cac_luot(conn, identity.clinic_id, vids)
@@ -895,6 +893,13 @@ class CashierBoardService:
             khach = [i.get("clinic_patient_id") for i in out["items"]]
             cong_ty = await cong_ty_cua_khach(conn, identity.clinic_id, khach)
             vi = await vi_cac_khach(conn, identity.clinic_id, khach)
+            # Tiền thừa: đã thu cho chỉ định nay bỏ / không làm (hoàn hoặc trừ).
+            vi_luot = {
+                i["visit_id"]: vi[str(i["clinic_patient_id"])]
+                for i in out["items"]
+                if i.get("clinic_patient_id")
+            }
+            thua = await tien_thua_cua_luot(conn, identity.clinic_id, vids, vi=vi_luot)
             da_tra = await luot_con_dv_da_tra(conn, identity.clinic_id, vids)
             for item in out["items"]:
                 item["tien_thua"] = gan_ly_do_hoan(identity, thua.get(item["visit_id"]))
