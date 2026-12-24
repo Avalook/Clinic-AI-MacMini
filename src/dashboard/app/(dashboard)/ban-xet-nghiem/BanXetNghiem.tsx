@@ -2,8 +2,7 @@
 
 // BÀN XÉT NGHIỆM ĐỐI TÁC — "Việc của đối tác" (ADR-0015). Tab "Việc theo ngày": khung
 // trái một khách một dòng, khung phải "Hành trình xét nghiệm" 5 mốc + thẻ từng việc.
-// Trạng thái, màu chip, mốc nào sáng, nút nào bấm được, khách mang chip gì — đều do máy
-// chủ tính; màn chỉ vẽ và lọc tại chỗ theo mã nó trả.
+// Trạng thái, chip, mốc, nút bấm được: máy chủ tính; màn chỉ vẽ và lọc theo mã nó trả.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -24,7 +23,7 @@ import { useNgheBang } from "../dung-nghe-bang";
 import ConTon from "./ConTon";
 import TienThuHo from "./TienThuHo";
 import KetQuaKhach from "./KetQuaKhach";
-import KhungMauMoi from "./KhungMauMoi";
+import KhungMauMoi, { type MauMoi } from "./KhungMauMoi";
 import { gioMoc, homNayVN, type Ban, type Khach, type Viec } from "./kieu";
 import PopupKhach from "./PopupKhach";
 import TheViec from "./TheViec";
@@ -64,16 +63,15 @@ export default function BanXetNghiem() {
   const [gop, setGop] = useState<string[]>([]);
   const [bao, setBao] = useState<string | null>(null);
   const [loi, setLoi] = useState<string | null>(null);
-  // `ma` null khi công tắc "Hiện mã ống" tắt (máy chủ không trả mã).
-  const [mauMoi, setMauMoi] = useState<{ ma: string | null; hen: string | null } | null>(null);
+  // Mã ống vừa cấp, THEO KHÁCH: máy trả lời muộn cũng không rơi vào khách đang mở khác.
+  const [mauMoi, setMauMoi] = useState<Record<string, MauMoi>>({});
   const [popup, setPopup] = useState<string | null>(null);
   const [moVua, setMoVua] = useState<string | null>(null);
 
   // Ngày đang xem: mặc định hôm nay; chọn được cả ngày cũ hơn cửa sổ 30 ngày.
   const homNay = homNayVN();
   const ngayChon = ngay || homNay;
-  // Bàn đang vẽ là của ngày nào: khác ngày đang chọn ⇒ đang tải (không chớp "trống").
-  // Lượt tải của ngày cũ về muộn (tin realtime, bấm nhanh) không được đè ngày mới.
+  // Bàn đang vẽ là của ngày nào (khác ngày chọn ⇒ đang tải); ngày cũ về muộn không đè.
   const [banNgay, setBanNgay] = useState<string | null>(null);
   const ngayRef = useRef(ngayChon);
   useEffect(() => {
@@ -140,7 +138,7 @@ export default function BanXetNghiem() {
   function boChon() {
     setChon(null);
     setGop([]);
-    setMauMoi(null);
+    setMauMoi({});
   }
   function moKhach(k: Khach) {
     setTab("ngay");
@@ -163,6 +161,8 @@ export default function BanXetNghiem() {
   }
 
   async function layMau(ids: string[]) {
+    if (!dang) return;
+    const { khoa, ten } = dang; // người lúc BẤM — máy trả lời thì có thể đang mở khách khác
     setLoi(null);
     const r = await fetch("/api/xet-nghiem/ban/lay-mau", {
       method: "POST",
@@ -172,12 +172,12 @@ export default function BanXetNghiem() {
     const d = (await r?.json().catch(() => null)) as { ma_mau?: string | null; hen_tra_ngay?: string | null } | null;
     // Thành công xét theo r.ok — công tắc "Hiện mã ống" tắt thì máy chủ không trả mã.
     if (!r?.ok || !d) {
-      setLoi(loiDocDuoc(d, r ? `Chưa lấy mẫu được (HTTP ${r.status}).` : "Mất kết nối — chưa lấy mẫu."));
+      setLoi(`${ten}: ${loiDocDuoc(d, r ? `Chưa lấy mẫu được (HTTP ${r.status}).` : "Mất kết nối — chưa lấy mẫu.")}`);
       return;
     }
-    setMauMoi({ ma: d.ma_mau ?? null, hen: d.hen_tra_ngay ?? null });
+    setMauMoi((m) => ({ ...m, [khoa]: { ma: d.ma_mau ?? null, hen: d.hen_tra_ngay ?? null, ten } }));
     setGop([]);
-    await xong(d.ma_mau ? `Đã lấy mẫu — mã ống ${d.ma_mau}.` : "Đã lấy mẫu.");
+    await xong(`Đã lấy mẫu của ${ten}${d.ma_mau ? ` — mã ống ${d.ma_mau}` : ""}.`);
   }
 
   const soTon = (ban?.viec ?? []).filter((v) => cuaDt(v) && v.trang_thai.con_ton).length;
@@ -388,7 +388,7 @@ export default function BanXetNghiem() {
                   ))}
                 </div>
               ) : null}
-              {mauMoi ? <KhungMauMoi ma={mauMoi.ma} hen={mauMoi.hen} /> : null}
+              {chon && mauMoi[chon] ? <KhungMauMoi {...mauMoi[chon]} /> : null}
               {viecDang.map((v) => (
                 <TheViec key={v.order_id} v={v} moVua={moVua === v.order_id} onXong={(c) => void xong(c)} onLayMau={(ids) => void layMau(ids)} />
               ))}
