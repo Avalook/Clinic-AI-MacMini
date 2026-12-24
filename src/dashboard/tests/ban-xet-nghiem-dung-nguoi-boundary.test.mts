@@ -57,17 +57,18 @@ async function layMau(
   dang: { khoa: string; ten: string },
   traLoi: { ok: boolean; status: number; json: () => Promise<unknown> },
   mauMoi: Record<string, unknown> = {},
+  loi: Record<string, { cau: string; ids: string[] } | null> = {},
 ) {
   const doan = man.match(/async function layMau\([\s\S]*?\n {2}\}/)?.[0];
   assert.ok(doan, "không thấy hàm lấy mẫu");
-  const ghi = { mauMoi, loi: null as string | null, bao: null as string | null };
+  const ghi = { mauMoi, loi, bao: null as string | null };
   await new Function(
     "dang", "fetch", "setLoi", "setGop", "setMauMoi", "xong", "loiDocDuoc",
     `${ts.transpile(doan, { target: ts.ScriptTarget.ES2022 })}\nreturn layMau(["o1"]);`,
   )(
     dang,
     async () => traLoi,
-    (v: string | null) => (ghi.loi = v),
+    (v: unknown) => (ghi.loi = typeof v === "function" ? v(ghi.loi) : (v ?? {})),
     () => {},
     (v: unknown) => (ghi.mauMoi = typeof v === "function" ? v(ghi.mauMoi) : v),
     async (c: string) => (ghi.bao = c),
@@ -91,8 +92,41 @@ test("mã ống về muộn: gắn với người vừa lấy mẫu, không đè
   assert.match(khungMa, /Mã ống của \{ten\} — viết \/ dán lên ống/);
 });
 
+const HONG = { ok: false, status: 500, json: async () => null };
+const DUOC = { ok: true, status: 200, json: async () => ({ ma_mau: "ONG-AN", hen_tra_ngay: null }) };
+
 test("lấy mẫu hỏng: câu lỗi ghi tên người, vì có thể đang xem khách khác", async () => {
-  const kq = await layMau(BINH_THAT, { ok: false, status: 500, json: async () => null });
+  const kq = await layMau(BINH_THAT, HONG);
   assert.deepEqual(kq.mauMoi, {});
-  assert.match(kq.loi ?? "", /^Mô Phỏng Bình: /);
+  assert.match(kq.loi.binh?.cau ?? "", /^Mô Phỏng Bình: /);
+  assert.deepEqual(kq.loi.binh?.ids, ["o1"]);
+});
+
+test("Bình lấy mẫu hỏng, An xong ngay sau: câu lỗi của Bình còn đó", async () => {
+  const cu = (await layMau(BINH_THAT, HONG)).loi;
+  const sau = await layMau({ khoa: "an", ten: "Mô Phỏng An" }, DUOC, {}, cu);
+  assert.match(sau.loi.binh?.cau ?? "", /^Mô Phỏng Bình: /);
+  // An cũng hỏng thì hai câu cùng còn; Bình lấy lại được thì câu của Bình mới hết.
+  const caHai = (await layMau({ khoa: "an", ten: "Mô Phỏng An" }, HONG, {}, cu)).loi;
+  assert.match(caHai.binh?.cau ?? "", /^Mô Phỏng Bình: /);
+  assert.match(caHai.an?.cau ?? "", /^Mô Phỏng An: /);
+  assert.equal((await layMau(BINH_THAT, DUOC, {}, caHai)).loi.binh ?? null, null);
+  // Việc khác xong (thu hộ, tải kết quả) không xoá câu lỗi lấy mẫu của ai.
+  const xong = man.match(/async function xong\([\s\S]*?\n {2}\}/)?.[0] ?? "";
+  assert.match(xong, /setBao\(cau\)/);
+  assert.doesNotMatch(xong, /setLoi/);
+});
+
+test("câu lỗi tự hết khi máy chủ báo mẫu ấy không còn chờ lấy", () => {
+  const doan = khungMa.match(/export function conLoi\([\s\S]*?\n\}/)?.[0];
+  assert.ok(doan, "không thấy hàm lọc câu lỗi");
+  const conLoi = new Function(
+    `${ts.transpile(doan.replace("export ", ""), { target: ts.ScriptTarget.ES2022 })}\nreturn conLoi;`,
+  )() as (loi: unknown, theoId: Map<string, unknown>) => { cau: string }[];
+  const loi = { binh: { cau: "Bình", ids: ["o1", "o2"] }, an: null };
+  const viec = (lay_mau: boolean) => ({ nut: { lay_mau } });
+  assert.equal(conLoi(loi, new Map([["o1", viec(true)], ["o2", viec(false)]])).length, 1);
+  assert.equal(conLoi(loi, new Map([["o1", viec(false)], ["o2", viec(false)]])).length, 0);
+  // Không thấy việc ấy trên bàn (ngày khác, đang tải) thì chưa đủ căn cứ để giấu.
+  assert.equal(conLoi(loi, new Map([["o2", viec(false)]])).length, 1);
 });

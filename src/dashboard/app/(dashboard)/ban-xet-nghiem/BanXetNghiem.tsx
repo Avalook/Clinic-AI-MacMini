@@ -23,7 +23,7 @@ import { useNgheBang } from "../dung-nghe-bang";
 import ConTon from "./ConTon";
 import TienThuHo from "./TienThuHo";
 import KetQuaKhach from "./KetQuaKhach";
-import KhungMauMoi, { type MauMoi } from "./KhungMauMoi";
+import KhungMauMoi, { conLoi, type LoiMau, type MauMoi } from "./KhungMauMoi";
 import { gioMoc, homNayVN, type Ban, type Khach, type Viec } from "./kieu";
 import PopupKhach from "./PopupKhach";
 import TheViec from "./TheViec";
@@ -62,8 +62,8 @@ export default function BanXetNghiem() {
   const [chon, setChon] = useState<string | null>(null);
   const [gop, setGop] = useState<string[]>([]);
   const [bao, setBao] = useState<string | null>(null);
-  const [loi, setLoi] = useState<string | null>(null);
-  // Mã ống vừa cấp, THEO KHÁCH: máy trả lời muộn cũng không rơi vào khách đang mở khác.
+  // Lỗi lấy mẫu và mã ống vừa cấp, THEO KHÁCH: của người này không đè, không xoá của người kia.
+  const [loi, setLoi] = useState<LoiMau>({});
   const [mauMoi, setMauMoi] = useState<Record<string, MauMoi>>({});
   const [popup, setPopup] = useState<string | null>(null);
   const [moVua, setMoVua] = useState<string | null>(null);
@@ -156,14 +156,13 @@ export default function BanXetNghiem() {
 
   async function xong(cau: string) {
     setBao(cau);
-    setLoi(null);
     await tai();
   }
 
   async function layMau(ids: string[]) {
     if (!dang) return;
     const { khoa, ten } = dang; // người lúc BẤM — máy trả lời thì có thể đang mở khách khác
-    setLoi(null);
+    setLoi((l) => ({ ...l, [khoa]: null }));
     const r = await fetch("/api/xet-nghiem/ban/lay-mau", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -172,7 +171,8 @@ export default function BanXetNghiem() {
     const d = (await r?.json().catch(() => null)) as { ma_mau?: string | null; hen_tra_ngay?: string | null } | null;
     // Thành công xét theo r.ok — công tắc "Hiện mã ống" tắt thì máy chủ không trả mã.
     if (!r?.ok || !d) {
-      setLoi(`${ten}: ${loiDocDuoc(d, r ? `Chưa lấy mẫu được (HTTP ${r.status}).` : "Mất kết nối — chưa lấy mẫu.")}`);
+      const cau = `${ten}: ${loiDocDuoc(d, r ? `Chưa lấy mẫu được (HTTP ${r.status}).` : "Mất kết nối — chưa lấy mẫu.")}`;
+      setLoi((l) => ({ ...l, [khoa]: { cau, ids } }));
       return;
     }
     setMauMoi((m) => ({ ...m, [khoa]: { ma: d.ma_mau ?? null, hen: d.hen_tra_ngay ?? null, ten } }));
@@ -337,7 +337,7 @@ export default function BanXetNghiem() {
 
             <div className="flex min-w-0 flex-col gap-3">
               {bao ? <p className="text-meta text-success">{bao}</p> : null}
-              {loi ? <p role="alert" className="text-meta text-danger">{loi}</p> : null}
+              {conLoi(loi, theoId).map((l) => <p key={l.cau} role="alert" className="text-meta text-danger">{l.cau}</p>)}
               {chon && !dang && dsKhach.length ? (
                 <p role="status" className="text-meta text-ink-muted">Khách vừa xem không có trong danh sách đang hiện — chọn khách ở danh sách.</p>
               ) : null}
