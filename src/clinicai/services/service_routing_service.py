@@ -1401,9 +1401,9 @@ class ServiceRoutingService:
             vid,
             oid,
         )
-        if hien == ASSIGNED and o["room_id"] == rid:
-            # Cùng phòng: không tăng revision, không sự kiện xếp phòng. Đổi BÁC SĨ
-            # (nếu lệnh nói) — sự kiện riêng. Xếp từ hôm trước → ghi mốc hôm nay.
+        if hien == ASSIGNED and o["room_id"] == rid and q is not None:
+            # Cùng phòng, còn chỗ chờ: không tăng revision, không sự kiện xếp phòng.
+            # Đổi BÁC SĨ có sự kiện riêng. Hết chỗ chờ thì xếp như mới, ở dưới.
             await ghi_chon_lai_hom_nay(conn, cid, oid, identity.staff_id)
             doi_bs = await self._ghi_bac_si(
                 conn,
@@ -1423,7 +1423,7 @@ class ServiceRoutingService:
                     ASSIGNED,
                     rid,
                     int(o["routing_revision"]),
-                    q["status"] if q else None,
+                    q["status"],
                     ref,
                 ),
                 **_co_bac_si(doi_bs["bac_si_lam_id"]),

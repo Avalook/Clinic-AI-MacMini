@@ -16,6 +16,7 @@ import asyncpg
 import pytest
 
 from clinicai.services import chi_dinh_cu_service
+from clinicai.services.checkout_service import CheckoutService
 from clinicai.services.lenh_kham_core import LuotKhamConflictError
 from clinicai.services.luot_kham_doc import BangLuotKham
 from clinicai.services.luot_kham_service import LuotKhamService
@@ -160,6 +161,46 @@ async def test_quay_chon_lai_dung_phong_cu_thi_phong_thay_khach(
     sau = await _don(pool, order)
     assert sau["routing_revision"] == don["routing_revision"]
     assert len(await _su_kien(pool, "service.routed", order)) == 1
+
+
+@pytest.mark.parametrize("vi_sao_dong", ["cho_da_huy", "luot_da_check_out"])
+async def test_chon_lai_dung_phong_ma_cho_cu_da_dong_thi_co_cho_moi(
+    pool: asyncpg.Pool,  # noqa: F811
+    vi_sao_dong: str,
+) -> None:
+    """Chỗ chờ cũ không còn thì không có gì để làm mới: máy phải xếp như mới, không
+    được trả "ok" trong khi phòng không thấy khách."""
+    ca = await _dung(pool)
+    cu = await _check_in(pool, ca, await _benh_nhan(pool, ca), ca.loai_kham)
+    con, order = await _kham_va_chi_dinh(pool, ca, cu)
+    await LuotKhamService(pool).kham_xong(consultation_id=con, identity=ca.bac_si)
+    await _chon(pool, ca, cu, [order])
+    await _thu(pool, cu, ca.thu_ngan)
+    await chay_hanh_trinh(pool)
+    if vi_sao_dong == "luot_da_check_out":
+        await CheckoutService(pool).close(
+            identity=ca.le_tan, visit_id=cu, override_reason="Khách hẹn hôm khác làm"
+        )
+    else:
+        await pool.execute(
+            "UPDATE queue_entry SET status = 'cancelled' WHERE ref_id = $1::uuid", order
+        )
+    await _lui_ngay(pool, cu)
+    await _lui_xep_phong(pool, order)
+    don = await _don(pool, order)
+    assert await _hang_song(pool, order) == []
+
+    kq = await ServiceRoutingService(pool).assign(
+        order_id=order,
+        room_id=don["room_id"],
+        expected_routing_revision=int(don["routing_revision"]),
+        reason_code="MANUAL_CORRECTION",
+        identity=ca.le_tan,
+        idempotency_key=_khoa(),
+    )
+    assert kq["queue_status"] == "waiting"
+    assert await _hang_song(pool, order) == [cu]
+    assert (await _phong_thay(pool, ca, cu, don["room_id"]))[0] is True
 
 
 async def test_quay_thu_mon_cu_roi_xep_phong_thi_phong_phai_thay_khach(
