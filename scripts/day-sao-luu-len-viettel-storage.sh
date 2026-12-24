@@ -91,9 +91,11 @@ day_len() {
 noi "Đẩy lên $DICH"
 # Sổ migration + app_private. Thiếu thì vẫn đẩy phần còn lại, nhưng phải nói ra.
 # Đẩy TRƯỚC bản chính: script nào chọn "tệp mới nhất theo giờ" trên kho này mà
-# chưa biết tên _he_thong thì vẫn chọn đúng bản chính.
+# chưa biết tên _he_thong thì vẫn chọn đúng bản chính. Chạy trong vỏ con vì
+# `day_len` hỏng là `exit`: tệp phụ kẹt không được giữ bản chính lại trên máy.
 HE_THONG="${MOI_NHAT%.sql.gz}_he_thong.sql.gz"
-if [ -f "$HE_THONG" ]; then day_len "$HE_THONG"
+if [ -f "$HE_THONG" ]; then
+    ( day_len "$HE_THONG" ) || noi "  CẢNH BÁO: không đẩy được $(basename "$HE_THONG") — vẫn đẩy bản chính."
 else noi "  CẢNH BÁO: THIẾU $(basename "$HE_THONG") — bản này nạp lại sẽ không có sổ migration và app_private."; fi
 
 day_len "$MOI_NHAT"

@@ -286,7 +286,8 @@ fi; printf '%s\n' \
     # Bản public dump với --no-acl nên mọi GRANT/REVOKE trên `public` không có ở đây.
     echo "⚠️  QUYỀN TRÊN SCHEMA public CHƯA ĐƯỢC KHÔI PHỤC: người chưa đăng nhập (anon) đang chạy được mọi hàm," >&2
     echo "    người đã đăng nhập thì chưa đọc được bảng nào. ĐỪNG mở máy này ra Internet khi chưa đặt lại quyền" >&2
-    echo "    (cách staging làm: scripts/staging-tu-ban-sao.sh, đoạn GRANT rồi hai migration 20261019100000, 20261019120000)." >&2
+    echo "    (cách staging làm: scripts/staging-tu-ban-sao.sh, đoạn GRANT rồi hai migration 20261019100000, 20261019120000." >&2
+    echo "    CHỈ DÙNG TẠM: cách đó cấp quyền rộng hơn prod, có bốn bảng người đăng nhập xoá được)." >&2
 else
     echo "❌ Restore failed; ON_ERROR_STOP + single transaction rolled back all changes." >&2
     if [ -n "$HE_THONG_PATH" ]; then
