@@ -195,6 +195,8 @@ case "$KIEU" in
   *) echo "!! DEPLOY_KIEU phải là thuong hoặc xanh-lam (đang: $KIEU)" >&2; exit 2 ;;
 esac
 # Nạp ở cả kiểu thường: lần xanh-lam trước có thể dừng dở, khách còn ở bản tạm.
+# Kiểm tệp trước: bash 3.2 (Mac) `source` tệp thiếu là thoát MÃ 0 khi có trap EXIT.
+[ -f "$REPO/scripts/lib/xanh-lam.sh" ] || { echo "!! thiếu scripts/lib/xanh-lam.sh" >&2; exit 2; }
 # shellcheck source=lib/xanh-lam.sh
 . "$REPO/scripts/lib/xanh-lam.sh"
 
