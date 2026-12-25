@@ -156,14 +156,15 @@ def test_ban_moi_hong_khi_docker_van_bao_khoe_thi_ve_ban_cu(chay: Chay) -> None:
     )  # thử trước khi chuyển + 1 vòng tốt, rồi hỏng
     r = chay("xl_len_ban_tam", XL_NGAM_GIAY="20")
     assert r.returncode == 1
-    assert "trang đăng nhập bản mới không mở được (khi đang có khách)" in r.stderr
+    assert "khi đang có khách, trang đăng nhập bản mới không mở được" in r.stderr
     assert chay.dich() == ["dashboard-moi", "dashboard"]
 
 
 def test_truot_dung_mot_lan_thi_khong_bo_ban_moi(chay: Chay) -> None:
     (chay.goc / "login").write_text("1101")
-    r = chay("xl_len_ban_tam")
+    r = chay("xl_len_ban_tam", XL_NGAM_GIAY="3")
     assert r.returncode == 0, r.stderr
+    assert "trượt lần 1" in r.stdout  # lần trượt đã thật sự xảy ra
     assert chay.dich() == ["dashboard-moi"]
 
 

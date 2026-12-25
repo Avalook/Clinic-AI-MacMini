@@ -188,12 +188,13 @@ xl_giu_dong_ra() {
 
 # Gọi THẬT vào bản tạm, đúng đường khách đi. Trạng thái healthcheck của Docker không đủ:
 # interval 15s × retries 5 nên bản đang "healthy" mà hỏng phải hơn 60 giây mới đổi màu —
-# dài bằng cả cửa sổ theo dõi. Trả 1 kèm lý do.
+# dài bằng cả cửa sổ theo dõi. xl_thu_ban_tam <giây chờ>; trả 1 kèm lý do trên stdout.
 xl_thu_ban_tam() {
-  "${COMPOSE[@]}" --profile xanh-lam exec -T dashboard-moi curl -fsS -m 5 http://api-moi:8000/health/db >/dev/null 2>&1 || {
-    echo "giao diện mới không gọi được API mới"; return 1; }
-  "${COMPOSE[@]}" exec -T caddy wget -q -T 5 -O /dev/null http://dashboard-moi:3000/login >/dev/null 2>&1 || {
-    echo "trang đăng nhập bản mới không mở được"; return 1; }
+  local ra
+  ra="$("${COMPOSE[@]}" --profile xanh-lam exec -T dashboard-moi curl -fsS -o /dev/null -m "$1" http://api-moi:8000/health/db 2>&1)" || {
+    echo "giao diện mới không gọi được API mới — ${ra##*$'\n'}"; return 1; }
+  ra="$("${COMPOSE[@]}" exec -T caddy wget -T "$1" -O /dev/null http://dashboard-moi:3000/login 2>&1)" || {
+    echo "trang đăng nhập bản mới không mở được — ${ra##*$'\n'}"; return 1; }
 }
 
 # Bước 1–3. Trả 0: khách ĐANG ở bản tạm. Trả 1: bản chính cũ vẫn chạy; bản tạm đã dọn,
@@ -207,7 +208,7 @@ xl_len_ban_tam() {
   if ! xl_du_ram; then hong="thiếu RAM"
   elif ! "${COMPOSE[@]}" --profile xanh-lam up -d --no-deps api-moi || ! xl_doi_khoe api-moi; then hong="api-moi không lên"
   elif ! "${COMPOSE[@]}" --profile xanh-lam up -d --no-deps dashboard-moi || ! xl_doi_khoe dashboard-moi; then hong="dashboard-moi không lên"
-  elif ! loi="$(xl_thu_ban_tam)"; then hong="$loi"
+  elif ! loi="$(xl_thu_ban_tam 10)"; then hong="$loi"
   elif [ "$XL_HUY" != "0" ]; then hong="người bấm dừng"
   elif ! xl_chuyen dashboard-moi "$cu"; then
     # reload hỏng có thể xảy ra SAU khi Caddy đã nhận cấu hình — cứ kéo về cho chắc.
@@ -222,8 +223,8 @@ xl_len_ban_tam() {
     while [ "$(date +%s)" -lt "$het" ] || [ "$truot" -gt 0 ]; do
       if [ "$XL_HUY" != "0" ]; then hong="người bấm dừng"; break; fi
       if ! xl_khoe api-moi || ! xl_khoe dashboard-moi; then hong="bản mới hết khoẻ khi có khách"; break; fi
-      if loi="$(xl_thu_ban_tam)"; then truot=0; else truot=$((truot + 1)); fi
-      if [ "$truot" -ge 2 ]; then hong="$loi (khi đang có khách)"; break; fi
+      if loi="$(xl_thu_ban_tam 5)"; then truot=0; else truot=$((truot + 1)); echo "   trượt lần $truot: $loi"; fi
+      if [ "$truot" -ge 2 ]; then hong="khi đang có khách, $loi"; break; fi
       sleep 5 || true
     done
     # Đếm để người bấm nhìn, không tự quyết: 5xx có thể từ trước, từ đối tác ngoài.
