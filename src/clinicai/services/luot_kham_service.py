@@ -922,16 +922,21 @@ class LuotKhamService:
         Vòng mà mọi yêu cầu đều đã được bác sĩ miễn hoặc chuyển theo dõi thì
         KHÔNG cần đọc: đóng luôn, không gọi khách về bác sĩ (FOLLOW_UP không giữ
         lượt chờ). Vòng đang đọc (``in_review``) không bị đụng.
+
+        KHÁCH ĐÃ VỀ thì không gọi ai: yêu cầu và vòng rỗng vẫn cập nhật, nhưng
+        vòng đủ kết quả nằm yên tới khi lượt được mở lại (``visit.reopened``).
         """
         cid = identity.clinic_id
         rounds = await conn.fetch(
             """
-            SELECT id::text AS id, round_no, status
-              FROM review_round
-             WHERE clinic_id = $1::uuid AND visit_id = $2::uuid
-               AND status IN ('collecting', 'ready')
-             ORDER BY round_no
-               FOR UPDATE
+            SELECT r.id::text AS id, r.round_no, r.status,
+                   (v.closed_at IS NOT NULL OR v.status = 'INCOMPLETE') AS da_ve
+              FROM review_round r
+              JOIN visit v ON v.clinic_id = r.clinic_id AND v.visit_id = r.visit_id
+             WHERE r.clinic_id = $1::uuid AND r.visit_id = $2::uuid
+               AND r.status IN ('collecting', 'ready')
+             ORDER BY r.round_no
+               FOR UPDATE OF r
             """,
             cid,
             visit_id,
@@ -956,10 +961,7 @@ class LuotKhamService:
                             target,
                         )
                 views.append(view)
-            # VÒNG RỖNG (C18, I3, 02/10/2026): huỷ chỉ định cuối cùng sau "Khám
-            # xong" xoá hết yêu cầu của vòng chưa đóng — vòng không còn gì để
-            # đọc thì ĐÓNG, không treo "đang thu" mãi (tập rỗng vẫn không bao
-            # giờ "sẵn sàng", I5: không tự sinh lần gọi bác sĩ không ai cần).
+            # VÒNG RỖNG (huỷ chỉ định cuối cùng sau "Khám xong"): ĐÓNG, không treo.
             vong_rong = not views
             if vong_rong or rules.vong_khong_can_doc(views):
                 await conn.execute(
@@ -1014,7 +1016,7 @@ class LuotKhamService:
                 )
                 continue
             ready = rules.round_ready(views)
-            if ready and rd["status"] == "collecting":
+            if ready and rd["status"] == "collecting" and not rd["da_ve"]:
                 await conn.execute(
                     "UPDATE review_round SET status = 'ready', ready_at = now(),"
                     " version = version + 1, updated_at = now()"
@@ -1039,9 +1041,8 @@ class LuotKhamService:
                     INSERT INTO consultation
                         (clinic_id, visit_id, round_no, kind, status, doctor_staff_id)
                     VALUES ($1::uuid, $2::uuid, $3, 'REVIEW', 'queued', $4::uuid)
-                    -- Phiên đọc đã HUỶ (hoàn tác khám xong 01/10/2026 bỏ vòng
-                    -- đọc chưa ai nhận) thì mở lại — không để chỗ chờ trỏ vào
-                    -- một phiên đã huỷ, bác sĩ bấm Bắt đầu sẽ bị từ chối.
+                    -- Phiên đọc đã HUỶ thì mở lại: chỗ chờ trỏ vào phiên đã huỷ
+                    -- thì bác sĩ bấm Bắt đầu sẽ bị từ chối.
                     ON CONFLICT (visit_id, round_no) DO UPDATE SET updated_at = now(),
                         status = CASE WHEN consultation.status = 'cancelled'
                                       THEN 'queued' ELSE consultation.status END
@@ -1116,12 +1117,9 @@ class LuotKhamService:
     ) -> bool:
         """Khép phần khám của lượt khi rail mới nói không còn gì phải chờ.
 
-        Một chỗ cho mọi lối khép (Slice 1). Trước đây chỉ bấm "khám xong" với
-        kết quả NO_SERVICES/DONE mới khép, nên hai ca kẹt thật:
-          * bác sĩ đọc xong (DONE) khi còn một chỉ định chưa làm — chỉ định ấy
-            làm xong sau đó thì không ai khép lượt, quầy thu tiền chờ mãi;
-          * mọi dịch vụ chuyển theo dõi (không mở vòng đọc) — không có phiên
-            nào kết thúc bằng DONE nữa.
+        Một chỗ cho mọi lối khép, vì hai ca không có lần bấm "khám xong" nào khép:
+          * bác sĩ đọc xong khi còn một chỉ định chưa làm, sau đó mới làm xong;
+          * mọi dịch vụ chuyển theo dõi (không mở vòng đọc).
 
         Điều kiện: đã có ít nhất một phiên khám xong; không phiên nào đang chờ
         hay đang khám; không vòng đọc nào còn mở; không chỉ định đã duyệt nào
@@ -1181,8 +1179,9 @@ class LuotKhamService:
             vid,
         )
         vua_khep = await conn.execute(
-            "UPDATE visit SET exam_completed_at = coalesce("
-            "exam_completed_at, now()), updated_at = now()"
+            # Khách đã về thì "khám xong" không thể muộn hơn giờ về.
+            "UPDATE visit SET exam_completed_at = coalesce(closed_at, now()),"
+            " updated_at = now()"
             " WHERE clinic_id = $1::uuid AND visit_id = $2::uuid"
             " AND exam_completed_at IS NULL",
             cid,

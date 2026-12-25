@@ -2,7 +2,8 @@
 
 // "DỊCH VỤ ĐÃ VỀ CÒN CHỜ" ở tab Việc còn tồn (tài chính chặng 5, Q4 — Tuyền chốt
 // 22/12/2026). Dịch vụ khách ĐÃ TRẢ TIỀN, đã về mà chưa làm xong. Ba nút mỗi dòng:
-//   [Đã làm (quên bấm)] → sang màn phòng; phòng tự bấm Bắt đầu → Xong.
+//   [Đã làm (quên bấm)] → sang màn phòng; phòng tự bấm Bắt đầu → Xong. Phòng không
+//                         còn thấy khách thì hiện câu vì sao, không hiện nút.
 //   [Làm đợt sau]       → ghi hẹn (không đổi tiền); dòng sang nhóm "Đã hẹn", có [Bỏ hẹn].
 //   [Khách không làm]   → bỏ chỉ định (lệnh có sẵn), tiền tự vào ví khách; [Hoàn tác].
 // Danh sách, số tiền, ai bấm được: máy chủ tính (`/api/tai-chinh/da-ve-con-cho`).
@@ -31,7 +32,10 @@ type Dong = {
   luc: string | null;
   phong: string | null;
   dang_lam: boolean;
-  phong_href: string;
+  /** null: phòng không còn thấy khách → hiện `ly_do_khong_bam` thay cho nút. */
+  phong_href: string | null;
+  ly_do_khong_bam: string | null;
+  dau_ket_qua: string | null;
   hen_id: string | null;
   hen_luc: string | null;
   hen_ghi_chu: string | null;
@@ -126,6 +130,7 @@ export default function DaVeConCho({ coSo }: { coSo: string }) {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <b>{d.ten_dv ?? "—"}</b> <span className="tabular-nums text-ink-muted">· {tien(d.so_tien)}</span>
+            {d.dau_ket_qua ? <span className="font-semibold text-ink"> · {d.dau_ket_qua}</span> : null}
             <span className="block text-meta text-ink-muted">
               {d.ten ?? "—"} ({d.ma_bn ?? "—"}) · về {ngayGio(d.luc)} · {daTon(d.luc)}
               {d.phong ? ` · ${d.phong}` : ""}
@@ -135,12 +140,14 @@ export default function DaVeConCho({ coSo }: { coSo: string }) {
               <span className="block text-meta text-ink-muted">
                 Đã hẹn {ngayGio(d.hen_luc)}{d.hen_ghi_chu ? ` — ${d.hen_ghi_chu}` : ""}
               </span>
+            ) : d.ly_do_khong_bam ? (
+              <span className="block text-meta text-ink-muted">{d.ly_do_khong_bam}</span>
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            {d.hen_id ? null : (
+            {d.phong_href && !d.hen_id ? (
               <Link href={d.phong_href} className={buttonClass("secondary", "sm")}>Đã làm (quên bấm)</Link>
-            )}
+            ) : null}
             {d.co_the_hen ? (
               <Button type="button" size="sm" variant="secondary" disabled={dang} onClick={() => (setMo({ id: d.order_id, viec: "hen" }), setChu(""))}>
                 Làm đợt sau
@@ -163,7 +170,7 @@ export default function DaVeConCho({ coSo }: { coSo: string }) {
             cau={
               dangMo === "hen"
                 ? "Ghi đã hẹn khách làm đợt sau. Tiền vẫn giữ cho khách; khách quay lại thì bàn khám bấm Làm hôm nay."
-                : `${tien(d.so_tien)} trừ phần khách còn thiếu của lượt này (nếu có), còn lại vào ví khách (buổi liệu trình thì giữ trong gói). Hoàn tác được ngay sau bước này.`
+                : `${d.dau_ket_qua ? `Dịch vụ này ${d.dau_ket_qua}. ` : ""}${tien(d.so_tien)} trừ phần khách còn thiếu của lượt này (nếu có), còn lại vào ví khách (buổi liệu trình thì giữ trong gói). Hoàn tác được ngay sau bước này.`
             }
             nhanDongY={dangMo === "hen" ? "Ghi làm đợt sau" : "Ghi khách không làm"}
             onDongY={() => void (dangMo === "hen" ? hen(d) : khongLam(d))}

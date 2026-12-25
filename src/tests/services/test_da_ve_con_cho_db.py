@@ -63,7 +63,9 @@ async def test_chi_hien_khi_khach_da_ve(pool: asyncpg.Pool) -> None:  # noqa: F8
     assert _cua(ds, v) == {o["sa"]: 500 * K, o["xn"]: 300 * K}
     dong = next(d for d in ds["dong"] if d["order_id"] == o["sa"])
     assert (dong["co_the_hen"], dong["co_the_bo"]) == (True, True)
-    assert dong["phong_href"].startswith("/phong")
+    # Chưa phòng nào nhận: không có nút cụt, có câu vì sao (25/12/2026).
+    assert dong["phong_href"] is None
+    assert "Chưa phòng nào nhận" in dong["ly_do_khong_bam"]
 
 
 async def test_hen_lam_dot_sau_roi_bo_hen(pool: asyncpg.Pool) -> None:  # noqa: F811

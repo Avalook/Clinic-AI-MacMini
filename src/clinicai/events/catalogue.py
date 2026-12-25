@@ -1835,7 +1835,7 @@ DANH_MUC: dict[str, SuKien] = {
             source_module="reception",
             payload=LuotMoLai,
             nhan="Hoàn tác check-out — mở lại lượt",
-            consumers=[DONG_THOI_GIAN_LUOT, SO_NO],
+            consumers=[DONG_THOI_GIAN_LUOT, SO_NO, VONG_DOC],
         ),
         SuKien(
             # Đối tượng là PHIẾU, không phải chỉ định. Hai module cùng đánh số
