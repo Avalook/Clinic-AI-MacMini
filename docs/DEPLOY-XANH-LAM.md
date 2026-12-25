@@ -81,15 +81,17 @@ Phải chắc `dashboard` đang khoẻ trước khi làm.
 
 | Ca | Lượt bấm | Lỗi | Request 6 giây lỗi |
 |---|---|---|---|
-| Bản mới tốt | 2.216 | 0 | 0 |
-| Bản mới không khoẻ | 1.271 | 0 | 0 |
-| Người bấm dừng lúc theo dõi | 1.345 | 0 | 0 |
-| Bản chính hỏng sau khi chuyển | 6.115 | 0 | 0 |
-| Lần trước bị giết giữa chừng, bản này hỏng | 1.631 | 0 | 0 |
-| Lần trước bị giết giữa chừng, bản này tốt | 2.727 | 0 | 0 |
-| Quay về đúng lúc Caddy mất cổng đổi cấu hình | 1.792 | 322 | 823 |
-| Đối chứng: deploy kiểu thường | 793 | 304 | 857 |
+| Bản mới tốt | 2.193 | 0 | 0 |
+| Bản mới không khoẻ | 1.272 | 0 | 0 |
+| Người bấm dừng lúc theo dõi | 1.388 | 0 | 0 |
+| Bản chính hỏng sau khi chuyển | 6.430 | 0 | 0 |
+| Lần trước bị giết giữa chừng, bản này hỏng | 1.633 | 0 | 0 |
+| Lần trước bị giết giữa chừng, bản này tốt | 2.683 | 0 | 0 |
+| Bản tạm hỏng khi đã có khách | 1.738 | 400 | 0 |
+| Quay về đúng lúc Caddy mất cổng đổi cấu hình | 1.869 | 279 | 900 |
+| Đối chứng: deploy kiểu thường | 665 | 164 | 672 |
 
+Ca "bản tạm hỏng": khoảng 10 giây lỗi, từ lúc trang đăng nhập hỏng tới lúc khách về bản cũ.
 Ca "mất cổng đổi" phải khởi động lại Caddy nên có khoảng 10 giây gián đoạn; đây là đường
 cuối cùng, chỉ đi khi reload hỏng. Cột cuối đếm cả lần thử lại nên lớn hơn số người thật.
 
