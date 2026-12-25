@@ -4,7 +4,7 @@
 # dashboard là máy chủ giả. Trong lúc deploy có người "bấm" liên tục và những
 # request 6 giây đang dở — đếm xem bao nhiêu lượt hỏng.
 #
-#   ./scripts/tests/thu-xanh-lam.sh          # ~10 phút, chạy hết 8 ca
+#   ./scripts/tests/thu-xanh-lam.sh          # ~10 phút, chạy hết 9 ca
 #
 # Không nằm trong CI (cần Docker, lâu). CI canh logic bằng src/tests/test_deploy_xanh_lam.py.
 # Dùng tên project `clinicai_staging` trên MÁY DEV; đã có container tên đó thì từ chối.
@@ -69,8 +69,20 @@ CHINH = os.environ.get("CLINIC_API_URL", "") == "http://api:8000"
 HONG = BAN.startswith("hong-moi") or (BAN.startswith("hong-chinh") and CHINH)
 
 
+# hong-sau: bản tạm qua hết phép thử, nhận khách rồi mới hỏng; /health vẫn xanh.
+HONG_SAU = BAN.startswith("hong-sau") and not CHINH
+so_login = 0
+
+
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
+        global so_login
+        if self.path == "/login" and HONG_SAU:
+            so_login += 1
+            if so_login > 100:
+                self.send_response(500)
+                self.end_headers()
+                return
         if self.path.startswith("/health") and HONG:
             self.send_response(500)
             self.end_headers()
@@ -209,7 +221,7 @@ ca() { # ca <mô tả> <kiểu> <bản> <mã thoát mong: 0|khac0> <bản phải
   case "$6" in
     khong) [ "$hong$cham_hong" = 00 ] || dung="$dung [có lượt lỗi]" ;;
     co)    [ "$hong" -gt 0 ] || dung="$dung [phép đo không thấy gián đoạn]" ;;
-    chap)  ;; # Caddy khởi động lại: có vài lượt lỗi là đúng, chỉ in ra
+    chap)  ;; # Caddy khởi động lại, hoặc bản tạm hỏng khi có khách: vài lượt lỗi là đúng
   esac
   if [ -z "$dung" ]; then dung=ĐẠT; else
     DO=1; dung="HỎNG$dung"; echo "--- deploy-$N.log"; tail -30 "$NOI/deploy-$N.log"
@@ -228,7 +240,8 @@ deploy thuong v1 || { cat "$NOI/deploy-1.log"; exit 1; }
 ca "xanh-lam, bản tốt"                         xanh-lam v2           0    v2 khong
 ca "xanh-lam, bản mới không khoẻ"              xanh-lam hong-moi     khac0 v2 khong
 NGAM=30 DUNG_SAU=1 ca "xanh-lam, người bấm dừng khi theo dõi" xanh-lam v3 khac0 v2 khong
-ca "xanh-lam, bản chính hỏng sau khi chuyển"   xanh-lam hong-chinh   khac0 v2 khong
+NGAM=60 ca "xanh-lam, bản tạm hỏng khi đã có khách" xanh-lam hong-sau  khac0 v2 chap
+ca "xanh-lam, bản chính hỏng sau khi chuyển"  xanh-lam hong-chinh   khac0 v2 khong
 NGAM=30 DUNG_SAU=1 MAT_CONG=1 ca "xanh-lam, quay về khi Caddy mất cổng đổi" xanh-lam v3 khac0 v2 chap
 giet_giua_chung bo-do
 ca "xanh-lam sau khi lần trước bị giết, bản hỏng" xanh-lam hong-moi  khac0 v2 khong

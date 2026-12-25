@@ -26,8 +26,12 @@ cổng đổi cấu hình cho Caddy. Bật sớm thì script dừng ngay, chưa 
    không âm thầm đổi sang kiểu có gián đoạn.
 2. Dựng ảnh, chạy `api-moi` + `dashboard-moi`. Khách vẫn ở bản cũ.
 3. Hai bản mới khoẻ, gọi được nhau, mở được trang đăng nhập → Caddy chuyển khách sang.
-4. Theo dõi 60 giây (`XL_NGAM_GIAY`). Hỏng hoặc bấm **Ctrl-C** → về bản cũ ngay.
-5. Thay bản chính và các worker bằng bản mới, trong lúc khách ở bản tạm.
+4. Theo dõi 60 giây (`XL_NGAM_GIAY`): cứ 5 giây gọi thật trang đăng nhập và API nối
+   database của bản mới. Trượt hai lần liền, hoặc bấm **Ctrl-C** → về bản cũ. Bản mới hỏng
+   lúc này thì khách thấy lỗi khoảng 10–30 giây. Nó **không** thấy được lỗi riêng của một
+   màn; người deploy phải tự bấm thử trong 60 giây ấy.
+5. Thay bản chính và các worker bằng bản mới, trong lúc khách ở bản tạm. **Từ đây đừng
+   bấm Ctrl-C:** bước thay bị huỷ và script lùi về bản cũ (khách không mất phục vụ).
 6. Chuyển khách về bản chính, chờ 30 giây (`XL_THAO_GIAY`) cho ai đang lưu dở, xoá bản tạm.
 
 Bản tạm chỉ sống vài phút và tên container chính không đổi, nên Uptime Kuma, màn Ops và
@@ -42,13 +46,15 @@ các script dọn dữ liệu chạy như cũ.
 | `khách VẪN Ở BẢN TẠM` (mã thoát 6) | bản mới đã chạy và đã ghi mốc, nhưng Caddy không chuyển về được | khách vẫn dùng bình thường; **đừng xoá** `dashboard-moi`, `api-moi`; kiểm Caddy rồi deploy lại |
 | `KHÔNG CHẮC khách đã về bản chính` | bỏ bản mới nhưng không xác nhận được Caddy đã về | mở thử trang web; **đừng xoá** bản tạm; kiểm Caddy ngay |
 | `còn bản tạm của lần deploy trước` | lần trước bị cắt ngang (máy tắt, bị giết) | script tự đưa khách về rồi mới dọn; không phải làm gì |
+| `another ClinicAI deploy is active` nhưng không ai đang deploy | lần trước bị giết, khoá còn sót | chắc chắn không còn `deploy-backend.sh` nào chạy thì `rmdir /tmp/clinicai-deploy.lock`, rồi deploy lại |
 
 **Luật của script: chưa chắc khách đã về bản chính thì không xoá bản tạm.** Lần deploy sau,
 dù kiểu nào, đều đưa khách về trước. Nếu lúc ấy bản chính đang hỏng thì kiểu `xanh-lam`
 dừng lại, còn kiểu `thuong` đi tiếp để sửa bản chính rồi mới đưa khách về.
 
-Mất SSH lúc đang deploy: còn đang theo dõi thì quay về bản cũ; đã sang bước thay bản chính
-thì script chạy nốt. Đọc lại ở `.deploy-xanh-lam.log`, cạnh tệp `.env.prod`.
+Mất SSH lúc đang theo dõi: script quay về bản cũ, hoặc chạy nốt tới bản mới nếu lệnh được
+gọi kiểu `ssh máy "lệnh"` (không có tín hiệu báo mất phiên). Mất SSH từ bước thay bản
+chính: chạy nốt. Đọc lại ở `.deploy-xanh-lam.log`, cạnh tệp `.env.prod`.
 
 Đường về cuối cùng: khởi động lại Caddy là khách về bản chính, vì đích không lưu ở đâu cả.
 Phải chắc `dashboard` đang khoẻ trước khi làm.

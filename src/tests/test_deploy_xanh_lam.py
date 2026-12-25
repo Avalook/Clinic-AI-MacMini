@@ -49,7 +49,13 @@ case "$lenh" in
   *"caddy validate"*) [ ! -e "$GIA/hong-validate" ] ;;
   "restart "*) [ ! -e "$GIA/hong-restart" ] ;;
   *"config --services") printf '%s\n' caddy api dashboard su-kien api-moi dozzle ;;
-  *"wget"*) [ ! -e "$GIA/hong-login" ] ;;
+  *"health/db"*) [ ! -e "$GIA/hong-db" ] ;;
+  *"wget"*)
+    [ ! -e "$GIA/hong-login" ] || exit 1
+    # Kịch bản từng lần hỏi, ví dụ "110": tốt, tốt, trượt, rồi lặp lại ký tự cuối.
+    [ -e "$GIA/login" ] || exit 0
+    k=$(cat "$GIA/login"); [ "${#k}" -le 1 ] || echo "${k:1}" > "$GIA/login"
+    [ "${k:0:1}" = 1 ] ;;
 esac
 """
 
@@ -143,7 +149,25 @@ def test_ban_moi_tot_thi_khach_sang_ban_tam(chay: Chay) -> None:
     assert chay.ban_tam() == HAI_BAN
 
 
-@pytest.mark.parametrize("cho", ["api-moi", "dashboard-moi", "login"])
+def test_ban_moi_hong_khi_docker_van_bao_khoe_thi_ve_ban_cu(chay: Chay) -> None:
+    """Docker phải hơn 60 giây mới đổi sang `unhealthy` (15s × 5) — không chờ nó."""
+    (chay.goc / "login").write_text(
+        "110"
+    )  # thử trước khi chuyển + 1 vòng tốt, rồi hỏng
+    r = chay("xl_len_ban_tam", XL_NGAM_GIAY="20")
+    assert r.returncode == 1
+    assert "trang đăng nhập bản mới không mở được (khi đang có khách)" in r.stderr
+    assert chay.dich() == ["dashboard-moi", "dashboard"]
+
+
+def test_truot_dung_mot_lan_thi_khong_bo_ban_moi(chay: Chay) -> None:
+    (chay.goc / "login").write_text("1101")
+    r = chay("xl_len_ban_tam")
+    assert r.returncode == 0, r.stderr
+    assert chay.dich() == ["dashboard-moi"]
+
+
+@pytest.mark.parametrize("cho", ["api-moi", "dashboard-moi", "login", "db"])
 def test_ban_moi_khong_khoe_thi_khach_khong_bi_dong_toi(chay: Chay, cho: str) -> None:
     chay.hong(cho)
     r = chay("xl_len_ban_tam")

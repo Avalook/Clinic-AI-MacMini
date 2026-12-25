@@ -186,10 +186,20 @@ xl_giu_dong_ra() {
   ) 2>&1
 }
 
+# Gọi THẬT vào bản tạm, đúng đường khách đi. Trạng thái healthcheck của Docker không đủ:
+# interval 15s × retries 5 nên bản đang "healthy" mà hỏng phải hơn 60 giây mới đổi màu —
+# dài bằng cả cửa sổ theo dõi. Trả 1 kèm lý do.
+xl_thu_ban_tam() {
+  "${COMPOSE[@]}" --profile xanh-lam exec -T dashboard-moi curl -fsS -m 5 http://api-moi:8000/health/db >/dev/null 2>&1 || {
+    echo "giao diện mới không gọi được API mới"; return 1; }
+  "${COMPOSE[@]}" exec -T caddy wget -q -T 5 -O /dev/null http://dashboard-moi:3000/login >/dev/null 2>&1 || {
+    echo "trang đăng nhập bản mới không mở được"; return 1; }
+}
+
 # Bước 1–3. Trả 0: khách ĐANG ở bản tạm. Trả 1: bản chính cũ vẫn chạy; bản tạm đã dọn,
 # trừ khi không chắc khách đã về (lúc ấy báo rõ và giữ nó).
 xl_len_ban_tam() {
-  local cu da_chuyen=0 hong="" het cid
+  local cu da_chuyen=0 hong="" het cid loi truot=0
   [ -z "$(xl_cid_tam)" ] || { xl_loi "còn bản tạm của lần trước — không đè lên"; return 1; }
   cu="$(xl_caddyfile "$PREVIOUS_RELEASE")"
   trap 'XL_HUY=1' INT TERM HUP
@@ -197,8 +207,7 @@ xl_len_ban_tam() {
   if ! xl_du_ram; then hong="thiếu RAM"
   elif ! "${COMPOSE[@]}" --profile xanh-lam up -d --no-deps api-moi || ! xl_doi_khoe api-moi; then hong="api-moi không lên"
   elif ! "${COMPOSE[@]}" --profile xanh-lam up -d --no-deps dashboard-moi || ! xl_doi_khoe dashboard-moi; then hong="dashboard-moi không lên"
-  elif ! "${COMPOSE[@]}" --profile xanh-lam exec -T dashboard-moi curl -fsS -m 10 http://api-moi:8000/health/db >/dev/null; then hong="giao diện mới không gọi được API mới"
-  elif ! "${COMPOSE[@]}" exec -T caddy wget -q -T 10 -O /dev/null http://dashboard-moi:3000/login; then hong="trang đăng nhập bản mới không mở được"
+  elif ! loi="$(xl_thu_ban_tam)"; then hong="$loi"
   elif [ "$XL_HUY" != "0" ]; then hong="người bấm dừng"
   elif ! xl_chuyen dashboard-moi "$cu"; then
     # reload hỏng có thể xảy ra SAU khi Caddy đã nhận cấu hình — cứ kéo về cho chắc.
@@ -208,9 +217,13 @@ xl_len_ban_tam() {
     echo "==> [4a] xanh-lam: theo dõi ${XL_NGAM_GIAY}s — Ctrl-C để quay về bản cũ ngay"
     het=$(( $(date +%s) + XL_NGAM_GIAY ))
     cid="$(xl_caddy_cid)"
-    while [ "$(date +%s)" -lt "$het" ]; do
+    # Trượt một lần có thể chỉ là chậm nhất thời: hai lần liền mới bỏ, và không hết giờ
+    # khi lần cuối còn đang trượt.
+    while [ "$(date +%s)" -lt "$het" ] || [ "$truot" -gt 0 ]; do
       if [ "$XL_HUY" != "0" ]; then hong="người bấm dừng"; break; fi
       if ! xl_khoe api-moi || ! xl_khoe dashboard-moi; then hong="bản mới hết khoẻ khi có khách"; break; fi
+      if loi="$(xl_thu_ban_tam)"; then truot=0; else truot=$((truot + 1)); fi
+      if [ "$truot" -ge 2 ]; then hong="$loi (khi đang có khách)"; break; fi
       sleep 5 || true
     done
     # Đếm để người bấm nhìn, không tự quyết: 5xx có thể từ trước, từ đối tác ngoài.
@@ -220,7 +233,11 @@ xl_len_ban_tam() {
   # hai sẽ cắt ngang lúc chờ người đang lưu dở.
   trap '' INT TERM HUP
   [ -n "$hong" ] || [ "$XL_HUY" = "0" ] || hong="người bấm dừng"
-  [ -n "$hong" ] || return 0
+  if [ -z "$hong" ]; then
+    # `docker compose` tự nghe Ctrl-C dù script đã chặn: bấm lúc này là huỷ bước thay.
+    echo "   bản mới ổn — bắt đầu thay bản chính. ĐỪNG bấm Ctrl-C nữa."
+    return 0
+  fi
   xl_loi "BỎ BẢN MỚI: $hong"
   xl_tra_the_anh
   if [ "$da_chuyen" = "1" ]; then

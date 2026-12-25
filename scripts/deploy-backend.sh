@@ -345,6 +345,7 @@ fi
 echo "==> [2/6] snapshot current images for rollback"
 # Ảnh của container ĐANG CHẠY, không phải ảnh mang thẻ: lần deploy trước bị giết sau
 # bước dựng ảnh thì thẻ đã trỏ sang bản chưa ai chạy. Không có container mới hỏi thẻ.
+# (Bị giết SAU `up` mà chưa kịp kiểm khoẻ thì đây vẫn là bản chưa xác minh.)
 anh_dang_chay() {
   local cid anh=""
   cid="$("${COMPOSE[@]}" ps -q "$1" 2>/dev/null | head -1 || true)"
