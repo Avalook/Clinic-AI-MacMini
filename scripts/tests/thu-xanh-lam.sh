@@ -4,7 +4,7 @@
 # dashboard là máy chủ giả. Trong lúc deploy có người "bấm" liên tục và những
 # request 6 giây đang dở — đếm xem bao nhiêu lượt hỏng.
 #
-#   ./scripts/tests/thu-xanh-lam.sh          # ~6 phút, chạy hết 5 ca
+#   ./scripts/tests/thu-xanh-lam.sh          # ~10 phút, chạy hết 8 ca
 #
 # Không nằm trong CI (cần Docker, lâu). CI canh logic bằng src/tests/test_deploy_xanh_lam.py.
 # Dùng tên project `clinicai_staging` trên MÁY DEV; đã có container tên đó thì từ chối.
@@ -164,14 +164,31 @@ thoi_bam() { # để request đang dở chạy nốt rồi mới đếm
   cat "$NOI"/bam.? > "$NOI/bam.log"; cat "$NOI"/cham.? > "$NOI/cham.log"
 }
 
+cua() { docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1"; }
+
+# Deploy bị giết hẳn (máy tắt, kill -9) đúng lúc khách đang ở bản tạm. Khoá deploy còn
+# nằm lại: người vận hành phải tự xoá, như ngoài đời.
+giet_giua_chung() {
+  NGAM=60 deploy xanh-lam "$1" & local pid=$!
+  while ! grep -q 'theo dõi' "$NOI/deploy-$((N + 1)).log" 2>/dev/null; do sleep 0.5; done
+  kill -KILL "$(cat "$NOI/pid")"
+  wait "$pid" 2>/dev/null || true
+  N=$((N + 1))
+  rmdir "$NOI/khoa"
+  [ "$(curl -s -m 5 -H Host:thu.test "http://127.0.0.1:$CONG/login")" = "$1" ] || {
+    DO=1; echo "!! dựng cảnh hỏng: khách không ở bản tạm $1"; }
+}
+
 DO=0
-ca() { # ca <mô tả> <kiểu> <bản> <mã thoát mong: 0|khac0> <bản phải đang chạy> <hỏng: khong|co>
+ca() { # ca <mô tả> <kiểu> <bản> <mã thoát mong: 0|khac0> <bản phải đang chạy> <hỏng: khong|co|chap>
   local ma=0 tong hong cham_hong dang dung="" truoc=$SECONDS
   bam
   if [ -n "${DUNG_SAU:-}" ]; then
     deploy "$2" "$3" & local pid=$!
     while ! grep -q 'theo dõi' "$NOI/deploy-$((N + 1)).log" 2>/dev/null; do sleep 0.5; done
     sleep 2
+    # Mất cổng đổi cấu hình đúng lúc phải quay về → buộc đi đường khởi động lại Caddy.
+    [ -z "${MAT_CONG:-}" ] || docker exec "$(cua caddy)" rm -f /run/caddy-admin.sock
     kill -TERM "$(cat "$NOI/pid")" || true
     wait "$pid" || ma=$?
     N=$((N + 1))
@@ -189,7 +206,11 @@ ca() { # ca <mô tả> <kiểu> <bản> <mã thoát mong: 0|khac0> <bản phải
   # Ảnh mang thẻ :staging phải là bản đang chạy — không thì lần `up` sau dựng nhầm.
   [ "$(docker run --rm clinicai-dashboard:staging cat /ban)" = "$5" ] || dung="$dung [thẻ ảnh lệch]"
   [ -z "$(docker ps -aq --filter "label=com.docker.compose.service=dashboard-moi")" ] || dung="$dung [còn bản tạm]"
-  if [ "$6" = khong ]; then [ "$hong$cham_hong" = 00 ] || dung="$dung [có lượt lỗi]"; else [ "$hong" -gt 0 ] || dung="$dung [phép đo không thấy gián đoạn]"; fi
+  case "$6" in
+    khong) [ "$hong$cham_hong" = 00 ] || dung="$dung [có lượt lỗi]" ;;
+    co)    [ "$hong" -gt 0 ] || dung="$dung [phép đo không thấy gián đoạn]" ;;
+    chap)  ;; # Caddy khởi động lại: có vài lượt lỗi là đúng, chỉ in ra
+  esac
   if [ -z "$dung" ]; then dung=ĐẠT; else
     DO=1; dung="HỎNG$dung"; echo "--- deploy-$N.log"; tail -30 "$NOI/deploy-$N.log"
     echo "--- mã trả về: bấm / 6 giây"; sort "$NOI/bam.log" | uniq -c; sort "$NOI/cham.log" | uniq -c
@@ -208,5 +229,10 @@ ca "xanh-lam, bản tốt"                         xanh-lam v2           0    v2
 ca "xanh-lam, bản mới không khoẻ"              xanh-lam hong-moi     khac0 v2 khong
 NGAM=30 DUNG_SAU=1 ca "xanh-lam, người bấm dừng khi theo dõi" xanh-lam v3 khac0 v2 khong
 ca "xanh-lam, bản chính hỏng sau khi chuyển"   xanh-lam hong-chinh   khac0 v2 khong
+NGAM=30 DUNG_SAU=1 MAT_CONG=1 ca "xanh-lam, quay về khi Caddy mất cổng đổi" xanh-lam v3 khac0 v2 chap
+giet_giua_chung bo-do
+ca "xanh-lam sau khi lần trước bị giết, bản hỏng" xanh-lam hong-moi  khac0 v2 khong
+giet_giua_chung bo-do-2
+ca "xanh-lam sau khi lần trước bị giết, bản tốt" xanh-lam v5         0    v5 khong
 ca "đối chứng: kiểu thường phải thấy gián đoạn" thuong  v4           0    v4 co
 [ "$DO" = 0 ] && echo "== TẤT CẢ ĐẠT ==" || { echo "== CÓ CA HỎNG =="; exit 1; }

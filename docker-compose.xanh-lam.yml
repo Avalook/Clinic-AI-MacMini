@@ -17,6 +17,10 @@ services:
       service: api
     profiles: ["xanh-lam"]
     build: !reset null
+    environment:
+      # Vài phút có HAI api cùng giữ kết nối Postgres (trần chung 100): bản tạm 12,
+      # không lấy đủ 20 như bản chính.
+      POOL_MAX_SIZE: ${XL_POOL_MAX_SIZE:-12}
     # Bản tạm sống vài phút nên không cần trần dung lượng; driver theo máy chủ để
     # log của nó vẫn vào journald, tra được sau khi container đã xoá.
     logging: !override

@@ -684,10 +684,10 @@
     },
     {
      "mau": "xanh",
-     "chu": "Caddy chạy admin off; healthcheck tách riêng localhost nên không có đèn đỏ giả.",
+     "chu": "Cổng quản trị Caddy chỉ là tệp socket trong container, không mở ra mạng; healthcheck tách riêng localhost nên không có đèn đỏ giả.",
      "neo": {
       "tep": "caddy/Caddyfile",
-      "tim": "admin off"
+      "tim": "admin unix/"
      }
     }
    ],

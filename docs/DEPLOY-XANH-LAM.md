@@ -39,7 +39,16 @@ các script dọn dữ liệu chạy như cũ.
 |---|---|---|
 | `CHƯA LÀM GÌ` | thiếu điều kiện, prod còn nguyên | đọc dòng ngay trên nó |
 | `BỎ BẢN MỚI: …` | bản mới hỏng, khách đã ở / về bản cũ | sửa mã rồi deploy lại |
-| `khách VẪN Ở BẢN TẠM` | bản chính đã khoẻ nhưng Caddy không chuyển về được | khách vẫn dùng bình thường; **đừng xoá** `dashboard-moi`; deploy lại |
+| `khách VẪN Ở BẢN TẠM` (mã thoát 6) | bản mới đã chạy và đã ghi mốc, nhưng Caddy không chuyển về được | khách vẫn dùng bình thường; **đừng xoá** `dashboard-moi`, `api-moi`; kiểm Caddy rồi deploy lại |
+| `KHÔNG CHẮC khách đã về bản chính` | bỏ bản mới nhưng không xác nhận được Caddy đã về | mở thử trang web; **đừng xoá** bản tạm; kiểm Caddy ngay |
+| `còn bản tạm của lần deploy trước` | lần trước bị cắt ngang (máy tắt, bị giết) | script tự đưa khách về rồi mới dọn; không phải làm gì |
+
+**Luật của script: chưa chắc khách đã về bản chính thì không xoá bản tạm.** Lần deploy sau,
+dù kiểu nào, đều đưa khách về trước. Nếu lúc ấy bản chính đang hỏng thì kiểu `xanh-lam`
+dừng lại, còn kiểu `thuong` đi tiếp để sửa bản chính rồi mới đưa khách về.
+
+Mất SSH lúc đang deploy: còn đang theo dõi thì quay về bản cũ; đã sang bước thay bản chính
+thì script chạy nốt. Đọc lại ở `.deploy-xanh-lam.log`, cạnh tệp `.env.prod`.
 
 Đường về cuối cùng: khởi động lại Caddy là khách về bản chính, vì đích không lưu ở đâu cả.
 Phải chắc `dashboard` đang khoẻ trước khi làm.
@@ -48,25 +57,35 @@ Phải chắc `dashboard` đang khoẻ trước khi làm.
 
 - **Migration phải chạy được với cả hai bản.** Có lúc hai bản cùng đọc ghi một database:
   thêm cột thì được; xoá hay đổi tên cột phải tách thành hai đợt deploy.
-- **Tab mở sẵn** đang ở bản giao diện cũ có thể phải tải lại trang khi bấm sang màn mới.
+- **Việc nền chạy trễ một nhịp.** Trong vài phút theo dõi, api mới đã nhận khách nhưng
+  worker (`su-kien`, `day-tep`) còn là bản cũ. Đợt nào thêm loại sự kiện mới thì worker cũ
+  chưa biết xử lý — đợt ấy deploy kiểu thường.
+- **Tab mở sẵn** đang ở bản giao diện cũ có thể phải tải lại trang khi bấm sang màn mới,
+  hoặc bấm nút báo lỗi một lần rồi tải lại là được.
 - **Tệp lớn đang tải lên** quá 30 giây đúng lúc chuyển có thể phải gửi lại.
 - **Dựng ảnh vẫn tốn CPU của VPS**, nên vẫn deploy ngoài giờ khám.
-- Đổi chính Caddyfile hoặc `docker-compose.yml` của Caddy: Caddy bị tạo lại, có vài giây
-  gián đoạn như trước.
+- **Đổi phần Caddy trong `docker-compose.yml`**: Caddy bị tạo lại, có vài giây gián đoạn.
+  Chỉ sửa `Caddyfile` thì không: tệp mới được nạp bằng reload lúc đưa khách về.
 
 ## Thử lại sau khi sửa
 
 - CI: `src/tests/test_deploy_xanh_lam.py` (docker giả, vài giây).
-- Trên Mac, Docker và Caddy thật: `./scripts/tests/thu-xanh-lam.sh` (khoảng 6 phút). Có
+- Trên Mac, Docker và Caddy thật: `./scripts/tests/thu-xanh-lam.sh` (khoảng 10 phút). Có
   người "bấm" liên tục suốt lúc deploy. Kết quả 25/12/2026:
 
-| Ca | Lượt bấm | Lỗi | Request 6 giây bị cắt |
+| Ca | Lượt bấm | Lỗi | Request 6 giây lỗi |
 |---|---|---|---|
-| Bản mới tốt | 2.066 | 0 | 0 |
-| Bản mới không khoẻ | 1.172 | 0 | 0 |
-| Người bấm dừng lúc theo dõi | 1.370 | 0 | 0 |
-| Bản chính hỏng sau khi chuyển | 5.980 | 0 | 0 |
-| Đối chứng: deploy kiểu thường | 728 | 276 | 610 |
+| Bản mới tốt | 2.216 | 0 | 0 |
+| Bản mới không khoẻ | 1.271 | 0 | 0 |
+| Người bấm dừng lúc theo dõi | 1.345 | 0 | 0 |
+| Bản chính hỏng sau khi chuyển | 6.115 | 0 | 0 |
+| Lần trước bị giết giữa chừng, bản này hỏng | 1.631 | 0 | 0 |
+| Lần trước bị giết giữa chừng, bản này tốt | 2.727 | 0 | 0 |
+| Quay về đúng lúc Caddy mất cổng đổi cấu hình | 1.792 | 322 | 823 |
+| Đối chứng: deploy kiểu thường | 793 | 304 | 857 |
+
+Ca "mất cổng đổi" phải khởi động lại Caddy nên có khoảng 10 giây gián đoạn; đây là đường
+cuối cùng, chỉ đi khi reload hỏng. Cột cuối đếm cả lần thử lại nên lớn hơn số người thật.
 
 ## Khi nào bỏ kiểu thường
 
