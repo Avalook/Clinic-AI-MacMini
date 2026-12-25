@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 from pathlib import Path
 
@@ -109,7 +110,10 @@ class Chay:
             text=True,
             timeout=30,
             check=False,
-            start_new_session=True,  # `kill -INT 0` như Ctrl-C ở cửa sổ thật
+            # Như cửa sổ thật: nhóm tiến trình riêng, Ctrl-C còn nghe được. `ci-may.sh`
+            # chạy test ở nền nên SIGINT bị tắt sẵn, mà bash không bật lại được.
+            start_new_session=True,
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
         )
 
     def log(self) -> list[str]:
