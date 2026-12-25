@@ -363,6 +363,10 @@ async def test_chi_dinh_roi_doi_ten_ba_man_hien_ten_moi_kem_truoc_day(
     dieu_phoi = await DispatchService(kb.pool).chi_dinh(
         clinic_id=cid, visit_id=kb.visit_id
     )
+    await kb.pool.execute(  # trả bảng giá như cũ: tệp chạy sau dùng chung DB này
+        "DELETE FROM service_price WHERE \"group\" = 'vat_tu' AND service_code = $1",
+        kb.ma_sa,
+    )
     ma_cua = {
         str(r["id"]): r["service_code"]
         for r in await kb.pool.fetch(
