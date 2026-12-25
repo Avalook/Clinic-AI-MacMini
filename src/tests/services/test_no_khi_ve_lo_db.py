@@ -9,6 +9,7 @@ câu SQL không tăng theo số khách.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import asyncpg
@@ -17,6 +18,7 @@ import pytest
 from clinicai.services.cong_no_service import CongNoService, no_khi_ve
 from clinicai.services.hoan_tac_service import HoanTacService
 from clinicai.services.no_khi_ve_lo import gan_trang_thai_tien, no_khi_ve_lo
+from tests.lo_thu import cap_lo
 from tests.services.test_check_in_lai_sau_hoan_tac_db import (  # noqa: F401
     CLINIC,
     pool,
@@ -84,6 +86,68 @@ async def test_tinh_gop_dung_nhu_tinh_tung_khach(pool: asyncpg.Pool) -> None:  #
     }
     assert gop[k["ghi_no"]].ghi_no is not None
     assert all(gop[v].ghi_no is None for ten, v in k.items() if ten != "ghi_no")
+
+
+async def _ke_thuoc(
+    pool: asyncpg.Pool,  # noqa: F811
+    visit: str,
+    *,
+    gia: int,
+    so: int,
+    mua: int | None,
+) -> None:
+    """Một dòng đơn `so` viên giá `gia`; `mua` = số quầy đã ghi khách mua."""
+    duoi = uuid.uuid4().hex[:8]
+    thuoc = await pool.fetchval(
+        "INSERT INTO drug_catalog (clinic_id, name_base, name_raw, unit_price)"
+        " VALUES ($1::uuid, $2, $2, $3) RETURNING id::text",
+        CLINIC,
+        f"Thuốc thử {duoi}",
+        gia,
+    )
+    await cap_lo(pool, thuoc)
+    await pool.execute(
+        "INSERT INTO prescription (clinic_id, source_ref, visit_id, clinic_patient_id,"
+        " drug_name_raw, quantity, quantity_num, unit, drug_catalog_id, purchased_qty,"
+        " drug_mapped_by, drug_mapped_at)"
+        " SELECT $1::uuid, $2, v.visit_id, v.clinic_patient_id, $2, $3, $4, 'viên',"
+        " $5::uuid, $6, (SELECT id FROM staff ORDER BY id LIMIT 1), now()"
+        " FROM visit v WHERE v.visit_id = $7::uuid",
+        CLINIC,
+        f"test-rx-{duoi}",
+        f"{so} viên",
+        so,
+        thuoc,
+        mua,
+        visit,
+    )
+
+
+async def test_tien_thuoc_khong_lan_giua_cac_khach(pool: asyncpg.Pool) -> None:  # noqa: F811
+    ca = await _dung(pool)
+    a, _ = await _luot(pool, ca)
+    b, _ = await _luot(pool, ca)
+    chua_mua, _ = await _luot(pool, ca)
+    khong_don, _ = await _luot(pool, ca)
+    await _ke_thuoc(pool, a, gia=5_000, so=10, mua=10)
+    await _ke_thuoc(pool, b, gia=7_000, so=3, mua=3)
+    await _ke_thuoc(pool, chua_mua, gia=9_000, so=2, mua=None)
+    luot = [a, b, chua_mua, khong_don]
+
+    async with pool.acquire() as conn:
+        ds = await gan_trang_thai_tien(
+            conn,
+            CLINIC,
+            [
+                {"visit_id": v, "has_drug": v != khong_don, "paid_drug": False}
+                for v in luot
+            ],
+        )
+        gop = await no_khi_ve_lo(conn, clinic_id=CLINIC, visit_ids=luot)
+    assert [gop[v].tong for v in luot] == [50_000, 21_000, 0, 0]
+    assert [d["no_khi_ve"]["tong"] for d in ds] == [50_000, 21_000, 0, 0]
+    # Kê mà khách chưa mua: còn tiền thuốc trên hoá đơn, nhưng chưa phải nợ.
+    assert [d["con_no_thuoc"] for d in ds] == [True, True, True, False]
 
 
 async def test_man_check_out_dung_nguoi_dung_tien_va_so_cau_khong_tang(

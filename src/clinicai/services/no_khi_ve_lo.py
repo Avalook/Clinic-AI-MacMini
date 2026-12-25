@@ -148,7 +148,7 @@ async def no_khi_ve_lo(
     for v in vids:
         dong = loc_no_dich_vu(dv[v], [r["id"] for r in da_lam[v]])
         if chua_thu[v]:
-            dong.extend(loc_no_thuoc(thuoc[v], [r["id"] for r in chua_thu[v]]))
+            dong.extend(loc_no_thuoc(thuoc[vids[0]],[r["id"] for r in chua_thu[v]]))
         ra[v] = NoKhiVe(visit_id=v, dong=dong)
 
     no_dv = [v for v in vids if DICH_VU in ra[v].loai_co_no()]
