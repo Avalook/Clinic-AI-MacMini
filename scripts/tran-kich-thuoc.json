@@ -236,7 +236,7 @@
     "src/tests/services/test_lam_them_tai_quay_db.py": 649,
     "src/tests/services/test_lay_mau_doi_tac_db.py": 477,
     "src/tests/services/test_lich_su_notion_db.py": 558,
-    "src/tests/services/test_lieu_trinh_db.py": 1100,
+    "src/tests/services/test_lieu_trinh_db.py": 1098,
     "src/tests/services/test_lieu_trinh_tien_db.py": 692,
     "src/tests/services/test_lieu_trinh_tien_dung_db.py": 657,
     "src/tests/services/test_loc_co_so_nhom_a_db.py": 426,

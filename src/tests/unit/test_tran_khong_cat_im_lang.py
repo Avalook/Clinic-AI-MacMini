@@ -29,7 +29,7 @@ CAT_CO_CHU_Y: dict[str, str] = {
     "services/consent_service.py": "20 bản đồng ý gần nhất",
     "services/console_service.py": "20 dòng bảng điều khiển chủ sản phẩm",
     "services/xem_luot_service.py": "lịch sử/sinh hiệu của MỘT lượt, 20–30 dòng",
-    "services/thong_bao_service.py": "50 thông báo gần nhất của một người",
+    "services/chuong_sql.py": "50 thông báo gần nhất của một người",
     "services/patient_service.py": "10 gợi ý trùng số điện thoại",
     "services/man_khach_hang_service.py": "bản xuất dữ liệu, 5000 dòng",
     "services/config_service.py": "danh mục cấu hình",

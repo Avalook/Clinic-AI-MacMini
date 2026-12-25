@@ -635,26 +635,24 @@ async def test_luot_dieu_tri_mot_buoi_quay_ra_hoa_don_dung_gia(
 
     # Bỏ tick dịch vụ duy nhất → hoá đơn rỗng, rời "chờ thu" — nhưng khối
     # "Khách đã bỏ dịch vụ" còn tick lại được (thao tác hoàn tác được).
-    async def mot() -> dict[str, Any]:
+    async def cua_luot() -> list[tuple[bool, bool]]:
         b = await CashierBoardService(pool).board(
             identity=ca.thu_ngan, modes=["dich_vu"]
         )
-        (i,) = [i for i in b["items"] if i["visit_id"] == v]
-        return dict(i)
+        cua_v = [i for i in b["items"] if i["visit_id"] == v]
+        return [(i["cho_thu"], i["tick_lai"]) for i in cua_v]
 
     await dat_trang_thai(ca, o, selection_status="NOT_SELECTED")
-    i = await mot()
-    assert (i["cho_thu"], i["tick_lai"]) == (False, True)
+    assert await cua_luot() == [(False, True)]
     await dat_trang_thai(ca, o, selection_status="SELECTED")
-    i = await mot()
-    assert (i["cho_thu"], i["tick_lai"]) == (True, False)
-    # Khách đã về: không còn gì để tick lại ở quầy.
+    assert await cua_luot() == [(True, False)]
+    # Khách đã về: không còn gì để thu hay tick lại → lượt rời hẳn bảng quầy
+    # (25/12/2026, `quay_gon.bo_luot_khong_hien`).
     await dat_trang_thai(ca, o, selection_status="NOT_SELECTED")
     await pool.execute(
         "UPDATE visit SET closed_at = now() WHERE visit_id = $1::uuid", v
     )
-    i = await mot()
-    assert (i["cho_thu"], i["tick_lai"]) == (False, False)
+    assert await cua_luot() == []
 
 
 @pytest.mark.db

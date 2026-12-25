@@ -13,6 +13,7 @@ import dataclasses
 import random
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import asyncpg
 import pytest
@@ -47,7 +48,7 @@ SELECT t.id, t.muc_do, t.tao_luc,
                     'day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh')
                 AT TIME ZONE 'Asia/Ho_Chi_Minh'))
 )
-SELECT id::text FROM cua_toi WHERE rn = 1
+SELECT id::text, muc_do, tao_luc FROM cua_toi WHERE rn = 1
  ORDER BY (muc_do = 'KHAN') DESC, tao_luc DESC LIMIT 50
 """
 
@@ -102,6 +103,19 @@ async def _rac_ngau_nhien(
             )
 
 
+def _theo_gio(rows: list[Any]) -> list[tuple[tuple[bool, datetime], set[str]]]:
+    """Gom hàng CÙNG mức độ + CÙNG giờ, giữ thứ tự nhóm.
+
+    Thông báo tạo trong một giao dịch trùng giờ tới micro giây (DB test có rác của
+    test khác, prod cũng có); câu cũ không định thứ tự giữa chúng nên không so.
+    """
+    khoa = [(r["muc_do"] == "KHAN", r["tao_luc"]) for r in rows]
+    nhom: dict[tuple[bool, datetime], set[str]] = {k: set() for k in khoa}
+    for k, r in zip(khoa, rows, strict=True):
+        nhom[k].add(str(r["id"]))
+    return list(nhom.items())
+
+
 @pytest.mark.parametrize("hat", range(6))
 async def test_ra_dung_nhu_cau_cu(pool: asyncpg.Pool, hat: int) -> None:
     rd = random.Random(hat)
@@ -114,9 +128,12 @@ async def test_ra_dung_nhu_cau_cu(pool: asyncpg.Pool, hat: int) -> None:
         for vai in ([], ["CSKH"], ["CSKH", "MANAGEMENT"], sorted(_VAI)):
             for ai in (toi, khac):
                 tham = (CLINIC, vai, str(ai.staff_id))
-                cu = [r["id"] for r in await conn.fetch(_CHUAN_SQL, *tham)]
-                moi = [str(r["id"]) for r in await conn.fetch(CHUONG_50_DAU_SQL, *tham)]
-                assert moi == cu, (hat, vai)
+                cu = _theo_gio(await conn.fetch(_CHUAN_SQL, *tham))
+                moi = _theo_gio(await conn.fetch(CHUONG_50_DAU_SQL, *tham))
+                assert [k for k, _ in moi] == [k for k, _ in cu], (hat, vai)
+                # Nhóm cuối có thể bị cắt ở dòng 50 giữa các hàng cùng giờ.
+                assert moi[:-1] == cu[:-1], (hat, vai)
+                assert [len(n) for _, n in moi] == [len(n) for _, n in cu]
                 dem += len(cu)
     assert dem > 100, "dữ liệu thử quá ít, không đo được gì"
 
@@ -129,13 +146,12 @@ async def test_cua_toi_tra_dung_thu_tu_do_len_dau(pool: asyncpg.Pool) -> None:
         await _rac_ngau_nhien(
             conn, random.Random(99), str(toi.staff_id), str(khac.staff_id), 120
         )
-        cu = [
-            r["id"]
-            for r in await conn.fetch(
-                _CHUAN_SQL, CLINIC, toi.ds_vai(), str(toi.staff_id)
-            )
-        ]
+        cu = _theo_gio(
+            await conn.fetch(_CHUAN_SQL, CLINIC, toi.ds_vai(), str(toi.staff_id))
+        )
     ra = await ThongBaoService(pool).cua_toi(identity=toi)
-    assert [t["id"] for t in ra] == cu
+    moi = _theo_gio(ra)
+    assert [k for k, _ in moi] == [k for k, _ in cu]
+    assert moi[:-1] == cu[:-1]
     do = [t["muc_do"] == "KHAN" for t in ra]
     assert do == sorted(do, reverse=True)
