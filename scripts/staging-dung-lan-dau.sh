@@ -222,7 +222,7 @@ if [ "$STAGING_KIEU" = "chung" ]; then
             fi
             dung "caddy validate KHÔNG qua — đã gỡ site mới, Caddy prod giữ nguyên, không khởi động lại."
         fi
-        xong "caddy validate qua — khởi động lại Caddy prod (admin off nên không reload được)"
+        xong "caddy validate qua — khởi động lại Caddy prod "
         docker restart "$CADDY_PROD" >/dev/null
         for _ in $(seq 1 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' "$CADDY_PROD")" = "healthy" ] && break

@@ -1,0 +1,179 @@
+# shellcheck shell=bash
+# DEPLOY KHÔNG GIÁN ĐOẠN — dùng bởi scripts/deploy-backend.sh khi DEPLOY_KIEU=xanh-lam.
+# `source`, không chạy. Tài liệu: docs/DEPLOY-XANH-LAM.md.
+#
+# Deploy thường tạo lại api + dashboard tại chỗ: nhân viên thấy 502 khoảng một phút.
+# Kiểu này:
+#   1. dựng bản mới SONG SONG (api-moi, dashboard-moi), bản cũ vẫn phục vụ;
+#   2. bản mới khoẻ → Caddy chuyển khách sang (reload, không ngắt ai);
+#   3. theo dõi XL_NGAM_GIAY giây — hỏng hoặc Ctrl-C thì chuyển về bản cũ ngay;
+#   4. thay bản chính + các worker bằng bản mới (khách đang ở bản tạm);
+#   5. chuyển khách về bản chính, xoá bản tạm.
+#
+# ĐÍCH CỦA CADDY KHÔNG LƯU Ở ĐÂU: Caddyfile ghi `{$DASHBOARD_DICH:dashboard}`, lúc
+# chuyển thì truyền biến cho đúng một lệnh `caddy reload`. Caddy khởi động lại vì bất
+# cứ lý do gì là về `dashboard` — bản chính, lúc nào cũng là đích đúng khi yên.
+#
+# Dùng của deploy-backend.sh: COMPOSE, PREVIOUS_RELEASE, OLD_API, OLD_DASH, TAG, env_value.
+
+XL_SOCK="/run/caddy-admin.sock"
+XL_RAM_MB="${XL_RAM_MB:-1536}"
+XL_NGAM_GIAY="${XL_NGAM_GIAY:-60}"
+XL_THAO_GIAY="${XL_THAO_GIAY:-30}"
+XL_CHO_LAN="${XL_CHO_LAN:-60}"
+XL_HUY=0
+
+xl_loi() { echo "!! xanh-lam: $*" >&2; }
+
+xl_caddy_cid() { "${COMPOSE[@]}" ps -q caddy 2>/dev/null | head -1; }
+
+# Caddyfile của một cây mã nguồn (bản cũ: ảnh chụp bản đang chạy; bản mới: repo).
+xl_caddyfile() {
+  local ten
+  ten="$(env_value CADDY_FILE)"
+  ten="${ten:-./caddy/Caddyfile}"
+  case "$ten" in /*) printf '%s\n' "$ten" ;; *) printf '%s\n' "$1/${ten#./}" ;; esac
+}
+
+# xl_chuyen <dashboard|dashboard-moi> <Caddyfile trên máy> — 0 khi Caddy ĐÃ đổi đích.
+xl_chuyen() {
+  local dich="$1" tep="$2" cid
+  cid="$(xl_caddy_cid)"
+  [ -n "$cid" ] || { xl_loi "không thấy container Caddy"; return 1; }
+  # Đưa tệp vào bằng `docker cp`: Caddyfile gắn dạng MỘT FILE nên container còn thấy
+  # inode cũ sau khi git thay tệp.
+  docker cp "$tep" "$cid:/tmp/Caddyfile.xanh-lam" >/dev/null || return 1
+  # Caddyfile không có chỗ đổi đích thì reload vẫn báo thành công mà không chuyển gì.
+  docker exec -e "DASHBOARD_DICH=$dich" "$cid" \
+    caddy adapt --config /tmp/Caddyfile.xanh-lam --adapter caddyfile 2>/dev/null \
+    | grep -q "\"$dich:3000\"" || { xl_loi "Caddyfile không trỏ được sang $dich"; return 1; }
+  docker exec -e "DASHBOARD_DICH=$dich" "$cid" \
+    caddy reload --config /tmp/Caddyfile.xanh-lam --adapter caddyfile \
+    --address "unix/$XL_SOCK" >/dev/null 2>&1 || { xl_loi "caddy reload hỏng — khách vẫn ở đích cũ"; return 1; }
+  echo "   khách đang được phục vụ bởi: $dich"
+}
+
+xl_xoa_ban_tam() { "${COMPOSE[@]}" --profile xanh-lam rm -sf dashboard-moi api-moi >/dev/null 2>&1 || true; }
+
+# Thẻ ảnh đã trỏ sang bản mới từ bước dựng ảnh. Bỏ bản mới thì trả thẻ về bản đang
+# chạy, không thì lần `up` tình cờ sau đó dựng nhầm bản vừa bị loại.
+xl_tra_the_anh() {
+  [ -z "$OLD_API" ] || docker tag "$OLD_API" "clinicai-api:${TAG}"
+  [ -z "$OLD_DASH" ] || docker tag "$OLD_DASH" "clinicai-dashboard:${TAG}"
+}
+
+xl_khoe() {
+  local cid
+  cid="$("${COMPOSE[@]}" --profile xanh-lam ps -q "$1" 2>/dev/null | head -1)"
+  [ -n "$cid" ] && [ "$(docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null)" = "healthy" ]
+}
+
+xl_doi_khoe() {
+  local _
+  for _ in $(seq 1 "$XL_CHO_LAN"); do
+    xl_khoe "$1" && return 0
+    [ "$XL_HUY" = "0" ] || return 1
+    sleep 2
+  done
+  xl_loi "$1 không khoẻ sau $((XL_CHO_LAN * 2)) giây"
+  return 1
+}
+
+xl_du_ram() {
+  [ -r /proc/meminfo ] || { echo "   (không đọc được /proc/meminfo — bỏ qua kiểm RAM)"; return 0; }
+  local con
+  con="$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)"
+  [ "${con:-0}" -ge "$XL_RAM_MB" ] || {
+    xl_loi "RAM khả dụng ${con:-0}MB < ${XL_RAM_MB}MB — không đủ chỗ chạy hai bản cùng lúc"
+    return 1
+  }
+  echo "   RAM khả dụng ${con}MB (cần ${XL_RAM_MB}MB)"
+}
+
+# Kiểm TRƯỚC KHI DỰNG ẢNH. Không đủ điều kiện thì DỪNG, không âm thầm lùi về kiểu
+# có gián đoạn: người bấm tưởng khách không thấy gì.
+xl_kiem_truoc() {
+  local cid tep
+  echo "==> [2b] xanh-lam: kiểm điều kiện chạy song song"
+  cid="$(xl_caddy_cid)"
+  if [ -z "$cid" ] || ! docker exec "$cid" test -S "$XL_SOCK"; then
+    xl_loi "Caddy đang chạy chưa mở cổng đổi cấu hình ($XL_SOCK)"
+    return 1
+  fi
+  if [ -z "$PREVIOUS_RELEASE" ] || [ -z "$OLD_API" ] || [ -z "$OLD_DASH" ]; then
+    xl_loi "không có đủ bản đang chạy (mã nguồn + ảnh) để quay về"
+    return 1
+  fi
+  tep="$(xl_caddyfile "$PREVIOUS_RELEASE")"
+  if ! grep -q 'DASHBOARD_DICH' "$tep" 2>/dev/null; then
+    xl_loi "bản prod đang chạy chưa hỗ trợ đổi đích"
+    return 1
+  fi
+  xl_du_ram
+}
+
+# Bước 1–3. Trả 0: khách ĐANG ở bản tạm. Trả 1: bản chính cũ vẫn phục vụ, đã dọn sạch.
+xl_len_ban_tam() {
+  local cu da_chuyen=0 hong="" het cid
+  cu="$(xl_caddyfile "$PREVIOUS_RELEASE")"
+  trap 'XL_HUY=1' INT TERM
+  xl_xoa_ban_tam
+  echo "==> [4/6] xanh-lam: dựng bản mới song song (bản cũ vẫn phục vụ)"
+  if ! xl_du_ram; then hong="thiếu RAM"
+  elif ! "${COMPOSE[@]}" --profile xanh-lam up -d --no-deps api-moi || ! xl_doi_khoe api-moi; then hong="api-moi không lên"
+  elif ! "${COMPOSE[@]}" --profile xanh-lam up -d --no-deps dashboard-moi || ! xl_doi_khoe dashboard-moi; then hong="dashboard-moi không lên"
+  elif ! "${COMPOSE[@]}" --profile xanh-lam exec -T dashboard-moi curl -fsS -m 10 http://api-moi:8000/health/db >/dev/null; then hong="giao diện mới không gọi được API mới"
+  elif ! "${COMPOSE[@]}" exec -T caddy wget -q -T 10 -O /dev/null http://dashboard-moi:3000/login; then hong="trang đăng nhập bản mới không mở được"
+  elif [ "$XL_HUY" != "0" ]; then hong="người bấm dừng"
+  elif ! xl_chuyen dashboard-moi "$cu"; then
+    # reload hỏng có thể xảy ra SAU khi Caddy đã nhận cấu hình — cứ kéo về cho chắc.
+    da_chuyen=1; hong="không chuyển được khách"
+  else
+    da_chuyen=1
+    echo "==> [4a] xanh-lam: theo dõi ${XL_NGAM_GIAY}s — Ctrl-C để quay về bản cũ ngay"
+    het=$(( $(date +%s) + XL_NGAM_GIAY ))
+    cid="$(xl_caddy_cid)"
+    while [ "$(date +%s)" -lt "$het" ]; do
+      if [ "$XL_HUY" != "0" ]; then hong="người bấm dừng"; break; fi
+      if ! xl_khoe api-moi || ! xl_khoe dashboard-moi; then hong="bản mới hết khoẻ khi có khách"; break; fi
+      sleep 5 || true
+    done
+    # Đếm để người bấm nhìn, không tự quyết: 5xx có thể từ trước, từ đối tác ngoài.
+    echo "   lỗi 5xx Caddy trả trong lúc theo dõi: $(docker logs --since "${XL_NGAM_GIAY}s" "$cid" 2>/dev/null | grep -cE '"status":5[0-9][0-9]' || true)"
+  fi
+  [ -n "$hong" ] || [ "$XL_HUY" = "0" ] || hong="người bấm dừng"
+  if [ -z "$hong" ]; then
+    # Từ đây bản chính bắt đầu bị thay: dừng giữa chừng là để dở dang, nên bỏ qua Ctrl-C.
+    trap '' INT TERM
+    return 0
+  fi
+  xl_loi "BỎ BẢN MỚI: $hong"
+  if [ "$da_chuyen" = "1" ] && ! xl_chuyen dashboard "$cu"; then
+    # Đường cuối: Caddy khởi động lại luôn về bản chính (đích mặc định).
+    docker restart "$(xl_caddy_cid)" >/dev/null || xl_loi "KHỞI ĐỘNG LẠI CADDY HỎNG — kiểm ngay"
+  fi
+  # Request đang dở ở bản tạm phải chạy nốt rồi mới xoá nó (thử thật 25/12: xoá ngay
+  # là 502 cho đúng những người vừa bấm lưu).
+  [ "$da_chuyen" = "0" ] || sleep "$XL_THAO_GIAY" || true
+  xl_xoa_ban_tam
+  xl_tra_the_anh
+  echo "   bản cũ vẫn đang phục vụ, không bị đụng tới." >&2
+  return 1
+}
+
+# Bước 5: khách về bản chính, chờ việc đang dở ở bản tạm xong rồi xoá. Bản chính phải
+# KHOẺ trước khi gọi. Không chuyển được thì GIỮ bản tạm — nó đang phục vụ khách.
+xl_ve_ban_chinh() {
+  xl_chuyen dashboard "$(xl_caddyfile "$1")" || {
+    xl_loi "khách VẪN Ở BẢN TẠM (dashboard-moi). Giữ nguyên nó; sửa rồi deploy lại."
+    return 1
+  }
+  sleep "$XL_THAO_GIAY"
+  xl_xoa_ban_tam
+}
+
+# Service được dựng lại khi lùi bản: bỏ Caddy và công cụ theo dõi. Dựng lại Caddy từ
+# ảnh chụp bản cũ là đổi đường gắn tệp → container bị tạo lại → khách bị ngắt.
+xl_service_lui() {
+  "${COMPOSE[@]}" config --services | grep -vxE 'caddy|uptime-kuma|dozzle|cloudflared|api-moi|dashboard-moi'
+}

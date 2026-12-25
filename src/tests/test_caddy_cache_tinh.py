@@ -66,7 +66,9 @@ def test_snippet_chi_gom_tai_nguyen_tinh_khong_gan_phien() -> None:
 
 
 def test_import_dung_truoc_handle_bat_het_o_moi_site_nhan_dashboard() -> None:
-    bat_het = r"^\thandle \{\n\t\treverse_proxy dashboard:3000\n\t\}$"
+    bat_het = (
+        r"^\thandle \{\n\t\treverse_proxy \{\$DASHBOARD_DICH:dashboard\}:3000\n\t\}$"
+    )
     for tep in (CADDYFILE, CADDYFILE_STAGING):
         # Bỏ phần định nghĩa snippet, chỉ xét thân các site.
         than = tep.read_text(encoding="utf-8").replace(_snippet(tep), "")

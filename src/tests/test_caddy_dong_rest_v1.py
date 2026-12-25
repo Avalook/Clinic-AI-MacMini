@@ -97,5 +97,5 @@ def test_chi_co_cac_matcher_da_biet(tep: Path) -> None:
 def test_khoi_chan_dung_truoc_khoi_bat_het(tep: Path) -> None:
     s = _khong_comment(tep)
     chan = s.index("\thandle @dong_supabase {")
-    bat_het = s.index("\thandle {\n\t\treverse_proxy dashboard:3000")
+    bat_het = s.index("\thandle {\n\t\treverse_proxy {$DASHBOARD_DICH:dashboard}:3000")
     assert chan < bat_het
