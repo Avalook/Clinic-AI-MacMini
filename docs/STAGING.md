@@ -90,7 +90,7 @@ Caddy — không database, không api nào của hai bên.
   Khung giờ nằm ở MỘT chỗ, `scripts/lib/gio-kham.sh`, dùng chung với chặn giờ khám
   của deploy prod (`deploy-backend.sh`); đổi khung = sửa tệp đó bằng PR (không còn
   biến `GIO_KHAM_TU` / `GIO_KHAM_DEN`). Giờ và thứ tính từ UTC+7 (= Asia/Ho_Chi_Minh),
-  không phụ thuộc múi giờ của VPS. Chỉ áp kiểu `chung` (staging VPS riêng không xét).
+  không phụ thuộc múi giờ của VPS. Chỉ áp kiểu `chung` (máy văn phòng không xét).
   `nice -n 19` + `ionice -c3` (client) và builder buildx `cpu-shares 128` đã có từ
   trước; chúng chỉ nhường lúc tranh chấp, không thay được việc né giờ khám.
 - **Bộ nhớ đệm tài nguyên tĩnh (14/10):** Caddy (prod + staging) đặt
@@ -170,13 +170,75 @@ ssh clinic-vps-moi "rm ~/clinicai/caddy/them/staging.caddy && docker exec clinic
 (thay `@STAGING_DIR@`, `@USER@`, `@STAGING_KIEU@`), rồi
 `sudo systemctl daemon-reload && sudo systemctl enable --now clinicai-staging-nap.timer`.
 
-## Kiểu `rieng` (VPS riêng cho staging)
+## Máy văn phòng (kiểu `van-phong`)
 
-`STAGING_KIEU=rieng STAGING_REPO_URL=… BAN_SAO_SSH=clinicai@222.255.214.133 bash staging-dung-lan-dau.sh`
-— Caddy staging tự nghe 80/443 và xin TLS; bản sao lưu kéo bằng `rsync` CHỈ ĐỌC
-từ prod (nên khoá ssh hạn chế bằng `rrsync -ro` trên prod). Sổ migration lấy
-theo git (`SO_MIGRATION=theo-git`, gần đúng) vì không đọc được database prod.
-Viettel CFS gắn được thì đặt `BAN_SAO_DIR` trỏ thư mục sao lưu trên CFS.
+Staging chạy trên một máy Ubuntu riêng ở văn phòng, **địa chỉ và tài khoản giữ nguyên**:
+
+```
+khách ─► staging.dr4women.io.vn ─► Caddy PROD (VPS, giữ TLS) ─► WireGuard ─► Caddy STAGING (máy văn phòng)
+máy văn phòng ─► VPS: kéo bản sao lưu đêm bằng khoá SSH chỉ-đọc
+```
+
+- Máy văn phòng gọi ra VPS nên router không phải mở cổng, không cần IP tĩnh.
+- VPS chỉ gọi được cổng web staging (8080). Máy văn phòng không mở được kết nối nào
+  vào container của prod. Luật chặn nằm trong `wg0.conf` do `noi-wireguard-staging.sh`
+  viết; phép thử thật: `scripts/tests/thu-may-van-phong.sh`.
+- Máy tắt hoặc mất mạng → staging báo 502, prod không ảnh hưởng.
+- Bản sao lưu kéo về là dữ liệu CHƯA CHE: nằm trong thư mục riêng (700) lúc nạp và bị
+  xoá khi script thoát, kể cả khi hỏng. Ổ đĩa của máy nên mã hoá.
+
+### Dựng
+
+Máy: x86-64, RAM ≥ 8 GB (nên 16), trống ≥ 100 GB, Ubuntu LTS, dây mạng. Cài Docker Engine
+theo https://docs.docker.com/engine/install/ubuntu/ (kèm buildx, compose), `git`, `rsync`,
+`python3`; đặt múi giờ (hẹn giờ 03:30 tính theo giờ máy):
+
+```bash
+sudo timedatectl set-timezone Asia/Ho_Chi_Minh
+```
+
+1. **Nối WireGuard** — `scripts/noi-wireguard-staging.sh`, ba bước ghi ở đầu tệp: `khoa`
+   trên cả hai máy → `vps <khoá máy văn phòng>` trên VPS → `van-phong <khoá VPS> <địa
+   chỉ VPS>` ở máy văn phòng. Khoá in ra là khoá công khai; khoá riêng không rời máy.
+2. **Khoá kéo bản sao lưu.** Ở máy văn phòng tạo khoá SSH riêng, đặt bí danh
+   `vps-sao-luu` trong `~/.ssh/config` (HostName `10.77.0.1`, User `clinicai`,
+   IdentityFile khoá đó). Trên VPS thêm vào `~/.ssh/authorized_keys` MỘT dòng:
+   `from="10.77.0.2",restrict,command="rrsync -ro /home/clinicai/backups/clinicai" <khoá công khai>`.
+   Kiểm: `rsync --list-only vps-sao-luu:/` ra danh sách, `ssh vps-sao-luu ls` bị từ chối.
+3. **Dựng.** Clone repo vào `~/clinicai-staging`, rồi:
+
+   ```bash
+   cd ~/clinicai-staging && STAGING_KIEU=van-phong STAGING_DIA_CHI_NOI=10.77.0.2 BAN_SAO_SSH=vps-sao-luu bash scripts/staging-dung-lan-dau.sh
+   ```
+
+   Máy này không có `.env.prod`, nên hai cờ nghiệp vụ `MO_QUYEN_TAM_THOI` và
+   `KET_QUA_VIDEO_UPLOAD_ENABLED` phải đặt đứng đầu lệnh nếu prod đang bật. Lần sau mọi
+   lệnh đọc kiểu máy từ `.env.staging`, không phải nhắc lại.
+
+### Chuyển tên miền sang, và quay về
+
+Chỉ chuyển khi: hai đêm nạp liền không lỗi · đúng bản code đang ở staging cũ · 0 tên và
+0 SĐT khách thật · tắt/bật máy thì staging tự lên lại · đăng nhập được, có dải vàng.
+Bấm thử trước khi chuyển: mở `http://10.77.0.2:8080` bằng trình duyệt trên chính máy
+văn phòng (máy khác trong văn phòng không vào được địa chỉ này).
+
+```bash
+ssh clinic-vps-moi "cd ~/clinicai-staging && ./scripts/staging-chuyen-may.sh van-phong"
+```
+
+```bash
+ssh clinic-vps-moi "cd ~/clinicai-staging && ./scripts/staging-chuyen-may.sh vps"
+```
+
+Script từ chối trong giờ khám hoặc khi prod đang deploy, và tự trả lại đích cũ nếu prod
+hay staging không mở được. Sau khi chuyển: **dừng** staging cũ trên VPS (mục "Tắt
+staging", lệnh tạm dừng) nhưng giữ dữ liệu ít nhất 7 ngày làm đường lùi; lùi thì bật nó
+lên trước rồi mới chạy lệnh `vps`.
+
+**Drive kết quả đối tác** (`GOOGLE_DRIVE_SA_KEY_FILE`): để trống ở máy mới tới khi staging
+cũ đã dừng — hai bản cùng đọc một thư mục thử là giành tệp của nhau.
+
+Các lệnh ở mục "Lệnh" phía trên chạy nguyên trên máy văn phòng, chỉ khác máy để ssh vào.
 
 ## Rủi ro — đọc trước khi mở cho nhiều người
 
@@ -191,7 +253,9 @@ Viettel CFS gắn được thì đặt `BAN_SAO_DIR` trỏ thư mục sao lưu t
    tắt) trong văn bản khám có thể sót — ghi chú tự do vì vậy bị thay hẳn. Cột
    định danh mới ở migration sau → test `test_staging_che_du_lieu.py` đỏ cho tới
    khi được xếp loại.
-4. **Sổ migration:** lấy từ database prod (SELECT). Migration áp lên prod SAU
+4. **Sổ migration:** lấy từ manifest của chính bản sao lưu (`backup-db.sh` ghi dòng
+   `migrations=`). Bản sao cũ chưa có dòng đó: kiểu `chung` đọc database prod, máy văn
+   phòng đoán theo nhánh main (sai nếu prod đi trước main). Migration áp lên prod SAU
    02:15 thì staging thiếu nó tới đêm sau.
 5. **Rollback deploy prod** chạy compose từ bản sao `git archive` (không có
    `caddy/them/staging.caddy`) → site staging mất tới lần deploy prod sau, hoặc

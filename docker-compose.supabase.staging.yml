@@ -25,13 +25,14 @@ services:
     # /dev/shm là tmpfs, phần đã dùng tính vào mem_limit — 512mb của prod vượt
     # trần, truy vấn song song lớn sẽ bị OOM-kill thay vì báo lỗi.
     shm_size: ${STG_DB_SHM_SIZE:-128mb}
-    # Bỏ wal_level=logical (chỉ Realtime cần). shared_buffers nhỏ cho vừa trần.
+    # Bỏ wal_level=logical (chỉ Realtime cần). shared_buffers nhỏ cho vừa trần;
+    # máy văn phòng (kiểu van-phong) nâng cả ba biến STG_DB_* trong .env.staging.
     command:
       - postgres
       - -c
       - shared_preload_libraries=pg_stat_statements
       - -c
-      - shared_buffers=64MB
+      - shared_buffers=${STG_DB_SHARED_BUFFERS:-64MB}
       - -c
       - max_connections=60
       # Nạp lại đêm (staging-nap-ban-sao.sh) DROP + tạo lại ~300 bảng kèm chỉ

@@ -15,7 +15,7 @@
 #   caddy     Caddy RIÊNG của staging, file caddy/Caddyfile.staging.
 #             Kiểu `chung`: chỉ nghe 127.0.0.1:8080 + mạng cầu `clinicai_staging_edge`;
 #             Caddy của prod giữ TLS cho tên miền staging rồi chuyển hết sang đây.
-#             Kiểu `rieng` (VPS riêng): nghe 0.0.0.0:80/443, tự xin TLS.
+#             Kiểu `van-phong` (máy riêng): chỉ nghe <địa chỉ WireGuard>:8080.
 #   day-tep   TẮT — staging không đẩy tệp sang kho Viettel CFS.
 #   uptime-kuma, dozzle  TẮT — theo dõi là việc của prod.
 

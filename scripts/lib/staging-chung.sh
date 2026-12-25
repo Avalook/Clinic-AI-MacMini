@@ -9,7 +9,16 @@
 # tên của prod — một script staging trỏ nhầm sang database phòng khám là kiểu
 # hỏng không chữa được.
 
-STAGING_KIEU="${STAGING_KIEU:-chung}"           # chung | rieng (VPS riêng)
+# env_get FILE KEY — giá trị đầu tiên, bỏ nháy. Không in giá trị bí mật ra màn.
+env_get() {
+    grep -E "^${2}=" "$1" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r"' || true
+}
+
+# KIỂU MÁY: chung (chung VPS với prod) | van-phong (máy riêng ở văn phòng, Caddy
+# prod chuyển request sang qua WireGuard). Không đặt biến thì đọc từ .env.staging:
+# máy văn phòng gõ `deploy-staging.sh` trần mà rơi về `chung` là đi tìm Caddy prod.
+STAGING_KIEU="${STAGING_KIEU:-$(env_get "${STAGING_ENV_FILE:-}" STAGING_KIEU)}"
+STAGING_KIEU="${STAGING_KIEU:-chung}"
 STG_APP_PROJECT="${STG_APP_PROJECT:-clinicai_staging}"
 STG_SB_PROJECT="${STG_SB_PROJECT:-clinicai_stg_db}"
 STG_PREFIX="${STG_PREFIX:-clinicai_stg}"
@@ -36,11 +45,6 @@ xong() { printf '\033[32m    %s\033[0m\n' "$*"; }
 canh() { printf '\033[33m!! %s\033[0m\n' "$*" >&2; }
 dung() { printf '\033[31m!! DỪNG: %s\033[0m\n' "$*" >&2; exit 1; }
 
-# env_get FILE KEY — giá trị đầu tiên, bỏ nháy. Không in giá trị bí mật ra màn.
-env_get() {
-    grep -E "^${2}=" "$1" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r"' || true
-}
-
 compose_sb() {
     docker compose --env-file "$STAGING_ENV_FILE" \
         -f "$STAGING_DIR/docker-compose.supabase.yml" \
@@ -62,13 +66,47 @@ kiem_ten_staging() {
     [ "$STG_SB_PROJECT" != "clinicai_db" ] || dung "STG_SB_PROJECT=clinicai_db là bộ Supabase PROD."
     [ "$STG_APP_PROJECT" != "$PROD_APP_PROJECT" ] || dung "STG_APP_PROJECT trùng project prod."
     [ "$STG_SB_NETWORK" != "$PROD_SB_NETWORK" ] || dung "mạng Supabase staging trùng mạng PROD."
-    case "$STAGING_KIEU" in chung|rieng) ;; *) dung "STAGING_KIEU phải là chung hoặc rieng (đang: $STAGING_KIEU)";; esac
+    case "$STAGING_KIEU" in chung|van-phong) ;; *) dung "STAGING_KIEU phải là chung hoặc van-phong (đang: $STAGING_KIEU)";; esac
+}
+
+# ── Địa chỉ Caddy staging nghe ───────────────────────────────────────────────
+# IPv4 của mạng riêng (10/8, 172.16/12, 192.168/16)? Địa chỉ công cộng hay
+# 0.0.0.0 là phơi bản thử ra Internet / mạng văn phòng.
+la_dia_chi_rieng() {
+    local o='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+    printf '%s\n' "$1" | grep -Eq \
+        "^(10\.$o|172\.(1[6-9]|2[0-9]|3[01])|192\.168)\.$o\.$o\$"
+}
+
+# Địa chỉ `host:cổng` gõ được TRÊN CHÍNH MÁY NÀY để tới web staging.
+dia_chi_web_staging() {
+    local bind
+    bind="$(env_get "$STAGING_ENV_FILE" CADDY_BIND_ADDRESS)"
+    case "$bind" in ''|0.0.0.0) bind=127.0.0.1 ;; esac
+    printf '%s:%s\n' "$bind" "$(env_get "$STAGING_ENV_FILE" CADDY_HTTP_PORT)"
+}
+
+# Kiểu van-phong: địa chỉ WireGuard phải có thật trên máy, không thì Docker không
+# mở được cổng và báo một câu khó hiểu.
+kiem_dia_chi_noi() {
+    [ "$STAGING_KIEU" = "van-phong" ] || return 0
+    la_dia_chi_rieng "${1:-}" || \
+        dung "địa chỉ nối '${1:-}' phải là IPv4 mạng riêng của WireGuard (vd 10.77.0.2) — không 0.0.0.0, không địa chỉ công cộng."
+    ip -4 -o addr show 2>/dev/null | grep -qF " inet $1/" || \
+        dung "máy này chưa có địa chỉ $1 — WireGuard chưa chạy? Xem: sudo systemctl status wg-quick@wg0"
 }
 
 # ── Chốt ENV: .env.staging đúng là của staging, không mang khoá thật ─────────
 kiem_env_staging() {
     local f="$STAGING_ENV_FILE" k v
     [ -f "$f" ] || dung "thiếu $f (staging-dung-lan-dau.sh sinh tệp này)."
+    v="$(env_get "$f" STAGING_KIEU)"
+    [ "${v:-chung}" = "$STAGING_KIEU" ] || \
+        dung "STAGING_KIEU đang là $STAGING_KIEU nhưng $f sinh cho kiểu ${v:-chung} — chạy nhầm máy?"
+    if [ "$STAGING_KIEU" = "van-phong" ]; then
+        la_dia_chi_rieng "$(env_get "$f" CADDY_BIND_ADDRESS)" || \
+            dung "CADDY_BIND_ADDRESS trong $f phải là địa chỉ WireGuard của máy này (vd 10.77.0.2)."
+    fi
     [ "$(env_get "$f" APP_ENV)" = "staging" ] || dung "APP_ENV trong $f phải là staging."
     [ "$(env_get "$f" COMPOSE_PROJECT_NAME)" = "$STG_APP_PROJECT" ] || dung "COMPOSE_PROJECT_NAME phải là $STG_APP_PROJECT."
     [ "$(env_get "$f" IMAGE_TAG)" = "staging" ] || dung "IMAGE_TAG phải là staging (ảnh prod mang tag prod — không được đè)."
@@ -115,13 +153,15 @@ kiem_db_la_staging() {
     case " $mang " in *" $PROD_SB_NETWORK "*) dung "$c đang nối vào mạng PROD $PROD_SB_NETWORK." ;; esac
 }
 
-# ── Chốt TÀI NGUYÊN (chỉ kiểu chung): prod không bao giờ phải nhường ─────────
+# ── Chốt TÀI NGUYÊN: đĩa cho mọi kiểu; RAM + khoá deploy prod chỉ kiểu chung ──
+# (chung máy thì prod không bao giờ phải nhường).
 kiem_tai_nguyen() {
-    [ "$STAGING_KIEU" = "chung" ] || return 0
-    if [ -e "$PROD_DEPLOY_LOCK" ]; then
+    if [ "$STAGING_KIEU" = "chung" ] && [ -e "$PROD_DEPLOY_LOCK" ]; then
         dung "prod đang deploy ($PROD_DEPLOY_LOCK) — staging nhường, chạy lại sau."
     fi
-    if [ -r /proc/meminfo ]; then
+    if [ "$STAGING_KIEU" != "chung" ]; then
+        :
+    elif [ -r /proc/meminfo ]; then
         local con_mb
         con_mb=$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)
         [ "${con_mb:-0}" -ge "$STG_RAM_TOI_THIEU_MB" ] || \
@@ -133,7 +173,7 @@ kiem_tai_nguyen() {
     local con_gb
     con_gb=$(df -Pk "$STAGING_DIR" | awk 'NR==2{print int($4/1048576)}')
     [ "${con_gb:-0}" -ge "$STG_DIA_TOI_THIEU_GB" ] || \
-        dung "đĩa còn ${con_gb}G < ${STG_DIA_TOI_THIEU_GB}G — không dựng staging (đầy đĩa là prod chết)."
+        dung "đĩa còn ${con_gb}G < ${STG_DIA_TOI_THIEU_GB}G — không dựng staging (đầy đĩa là database chết theo, chung máy thì cả prod)."
     xong "đĩa còn ${con_gb}G (ngưỡng ${STG_DIA_TOI_THIEU_GB}G)"
 }
 
@@ -169,14 +209,19 @@ tao_mang_cau() {
             --label clinicai.vai=cau-caddy-prod-staging "$STAGING_EDGE_NETWORK" >/dev/null
 }
 
+# Container Caddy của prod ĐANG CHẠY (rỗng nếu không có).
+cid_caddy_prod() {
+    docker ps -q --filter "label=com.docker.compose.project=${PROD_APP_PROJECT}" \
+        --filter "label=com.docker.compose.service=caddy" | head -1
+}
+
 # Nối Caddy prod vào mạng cầu — KHÔNG alias, KHÔNG khởi động lại (đi ngay).
 # Mất khi container Caddy prod bị TẠO LẠI; deploy-backend.sh nối lại sau mỗi
 # lần deploy prod, script staging cũng gọi lại hàm này mỗi lần chạy.
 noi_caddy_prod_vao_cau() {
     [ "$STAGING_KIEU" = "chung" ] || return 0
     local cid mang
-    cid="$(docker ps -q --filter "label=com.docker.compose.project=${PROD_APP_PROJECT}" \
-        --filter "label=com.docker.compose.service=caddy" | head -1)"
+    cid="$(cid_caddy_prod)"
     [ -n "$cid" ] || { canh "không thấy Caddy prod đang chạy — site staging chưa vào được từ ngoài."; return 0; }
     mang="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$cid")"
     case " $mang " in

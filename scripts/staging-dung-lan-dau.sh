@@ -17,32 +17,38 @@
 #   4. Dựng bộ Supabase staging (db, auth, rest, gateway, auth-guard)
 #   5. Nạp bản sao lưu prod + che dữ liệu khách (staging-nap-ban-sao.sh)
 #   6. Deploy code lên staging (deploy-staging.sh)
-#   7. Kiểu chung: thêm site staging vào Caddy prod (caddy/them/staging.caddy) —
-#      sao lưu, `caddy validate`, rồi mới khởi động lại Caddy prod (~1–2 giây).
+#   7. Kiểu chung: thêm site staging vào Caddy prod (scripts/lib/staging-site.sh).
+#      Kiểu van-phong: KHÔNG đụng prod — kiểm web tại địa chỉ WireGuard; chuyển tên
+#      miền sang là lệnh riêng chạy trên VPS (scripts/staging-chuyen-may.sh).
 #   8. Bật hẹn giờ nạp lại mỗi đêm 03:30 (systemd)
 #
+# KIỂU `van-phong` (25/12/2026): máy Ubuntu riêng ở văn phòng, WireGuard đã nối tới
+# VPS. Các bước đủ: docs/STAGING.md mục "Máy văn phòng".
+#
 # THỨ DUY NHẤT NÓ ĐỤNG Ở PROD (kiểu chung): ghi caddy/them/staging.caddy (tệp
-# không theo git) + nối Caddy prod vào mạng cầu + khởi động lại Caddy prod khi
-# site staging mới/đổi. Không đụng container, ảnh, database, env nào khác của prod.
+# không theo git) + nối Caddy prod vào mạng cầu + nạp lại Caddy prod khi site
+# staging mới/đổi. Không đụng container, ảnh, database, env nào khác của prod.
 #
 # Biến:
-#   STAGING_KIEU      chung (mặc định) | rieng
+#   STAGING_KIEU      chung (mặc định) | van-phong. Đã có .env.staging thì đọc từ đó
+#   STAGING_DIA_CHI_NOI  kiểu van-phong: địa chỉ WireGuard của máy này (vd 10.77.0.2)
 #   STAGING_REF       nhánh/tag để đứng lần đầu (mặc định main)
 #   STAGING_DIR       mặc định ~/clinicai-staging
 #   STAGING_DATA      mặc định ~/clinicai-staging-data (tệp tải lên của staging)
 #   STAGING_TEN_MIEN  mặc định staging.dr4women.io.vn
-#   STAGING_REPO_URL  kiểu rieng: địa chỉ git để clone (chung: lấy từ ~/clinicai)
-#   BAN_SAO_SSH       kiểu rieng: user@may-prod để kéo bản sao lưu (xem staging-nap-ban-sao.sh)
+#   STAGING_REPO_URL  kiểu van-phong: địa chỉ git để clone (chung: lấy từ ~/clinicai)
+#   BAN_SAO_SSH       kiểu van-phong: máy prod để kéo bản sao lưu (xem staging-nap-ban-sao.sh)
 #   BO_HEN_GIO=1      không cài systemd timer
 #   STAGING_DEN_BUOC  dừng sau bước N (thử từng phần; mặc định chạy hết 8 bước)
 
 set -euo pipefail
 
-STAGING_KIEU="${STAGING_KIEU:-chung}"
 STAGING_REF="${STAGING_REF:-main}"
 STAGING_DIR="${STAGING_DIR:-$HOME/clinicai-staging}"
 STAGING_DATA="${STAGING_DATA:-$HOME/clinicai-staging-data}"
 STAGING_ENV_FILE="${STAGING_ENV_FILE:-$STAGING_DIR/.env.staging}"
+STAGING_KIEU="${STAGING_KIEU:-$(sed -n 's/^STAGING_KIEU=//p' "$STAGING_ENV_FILE" 2>/dev/null || true)}"
+STAGING_KIEU="${STAGING_KIEU:-chung}"
 PROD_DIR="${PROD_DIR:-$HOME/clinicai}"
 export STAGING_KIEU STAGING_REF STAGING_DIR STAGING_DATA STAGING_ENV_FILE PROD_DIR
 
@@ -52,7 +58,7 @@ dung0() { printf '\033[31m!! DỪNG: %s\033[0m\n' "$*" >&2; exit 1; }
 # ── 1. Clone riêng của staging ───────────────────────────────────────────────
 if [ "${1:-}" != "--da-clone" ]; then
     in_buoc "1/8  Code staging ở $STAGING_DIR (đứng ở $STAGING_REF)"
-    case "$STAGING_KIEU" in chung|rieng) ;; *) dung0 "STAGING_KIEU phải là chung hoặc rieng";; esac
+    case "$STAGING_KIEU" in chung|van-phong) ;; *) dung0 "STAGING_KIEU phải là chung hoặc van-phong";; esac
     [ "$(cd "$STAGING_DIR" 2>/dev/null && pwd -P)" != "$(cd "$PROD_DIR" 2>/dev/null && pwd -P)" ] || \
         dung0 "STAGING_DIR trùng thư mục prod $PROD_DIR."
     if [ ! -d "$STAGING_DIR/.git" ]; then
@@ -88,12 +94,21 @@ fi
 cd "$STAGING_DIR"
 # shellcheck source=lib/staging-chung.sh
 . "$STAGING_DIR/scripts/lib/staging-chung.sh"
+# shellcheck source=lib/staging-site.sh
+. "$STAGING_DIR/scripts/lib/staging-site.sh"
 kiem_ten_staging
 den_buoc() { [ "${STAGING_DEN_BUOC:-8}" -gt "$1" ] || { echo "(dừng sau bước $1 theo STAGING_DEN_BUOC)"; exit 0; }; }
 
 # ── 2. Chốt tài nguyên ───────────────────────────────────────────────────────
 buoc "2/8  Chốt tài nguyên (kiểu $STAGING_KIEU)"
 kiem_tai_nguyen
+if [ "$STAGING_KIEU" = "van-phong" ]; then
+    STAGING_DIA_CHI_NOI="${STAGING_DIA_CHI_NOI:-$(env_get "$STAGING_ENV_FILE" CADDY_BIND_ADDRESS)}"
+    BAN_SAO_SSH="${BAN_SAO_SSH:-$(env_get "$STAGING_ENV_FILE" BAN_SAO_SSH)}"
+    kiem_dia_chi_noi "$STAGING_DIA_CHI_NOI"
+    [ -n "$BAN_SAO_SSH" ] || dung "thiếu BAN_SAO_SSH — máy này không có bản sao lưu prod, phải kéo từ VPS."
+    xong "nghe ở $STAGING_DIA_CHI_NOI (WireGuard) · bản sao lưu từ $BAN_SAO_SSH"
+fi
 
 den_buoc 2
 
@@ -106,27 +121,38 @@ else
     KHOA="$(python3 "$STAGING_DIR/scripts/sinh-khoa-supabase.py")"
     lay() { printf '%s\n' "$KHOA" | sed -n "s/^$1=//p" | head -1; }
     DB_PASS="$(lay SUPABASE_DB_PASSWORD)"
-    if [ "$STAGING_KIEU" = "rieng" ]; then
-        SITE="$STAGING_TEN_MIEN"; BIND=0.0.0.0; HTTP=80; HTTPS=443
-    else
-        SITE=":80"; BIND=127.0.0.1; HTTP=8080; HTTPS=8443
-    fi
-    # Cờ NGHIỆP VỤ chép từ prod để staging cư xử y hệt (không chép bí mật nào).
+    # Kiểu nào cũng HTTP trần, TLS do Caddy prod giữ. van-phong chỉ nghe địa chỉ
+    # WireGuard: máy khác trong mạng văn phòng không mở được cổng này.
+    BIND=127.0.0.1
+    [ "$STAGING_KIEU" != "van-phong" ] || BIND="$STAGING_DIA_CHI_NOI"
     AI_GIA="sk-staging-khong-phai-khoa-that"   # khoá GIẢ — staging không gọi AI thật
-    co_prod() { [ -f "$PROD_DIR/.env.prod" ] && env_get "$PROD_DIR/.env.prod" "$1" || true; }
+    # Cờ NGHIỆP VỤ chép từ prod để staging cư xử y hệt (không chép bí mật nào).
+    # Máy văn phòng không có .env.prod → lấy từ biến cùng tên đứng đầu lệnh.
+    co_prod() {
+        if [ -f "$PROD_DIR/.env.prod" ]; then env_get "$PROD_DIR/.env.prod" "$1"; else printf '%s\n' "${!1:-}"; fi
+    }
     umask 077
     {
         echo "# STAGING — sinh bởi scripts/staging-dung-lan-dau.sh lúc $(date '+%F %T')."
         echo "# BÍ MẬT RIÊNG CỦA STAGING. Không chép sang prod, không dán vào chat."
+        echo "STAGING_KIEU=$STAGING_KIEU"
+        if [ "$STAGING_KIEU" = "van-phong" ]; then
+            echo "BAN_SAO_SSH=$BAN_SAO_SSH"
+            # Không phải nhường RAM cho prod: bộ đệm 64MB của kiểu chung là nghi can
+            # số một của lượt nạp đêm gần 2 tiếng (đo 25/12/2026).
+            echo "STG_DB_SHARED_BUFFERS=512MB"
+            echo "STG_DB_MEMORY_LIMIT=2g"
+            echo "STG_DB_SHM_SIZE=256mb"
+        fi
         echo "APP_ENV=staging"
         echo "COMPOSE_PROJECT_NAME=$STG_APP_PROJECT"
         echo "IMAGE_TAG=staging"
         echo "COMPOSE_PROFILES="
-        echo "SITE_ADDRESS=$SITE"
+        echo "SITE_ADDRESS=:80"
         echo "SITE_URL=https://$STAGING_TEN_MIEN"
         echo "CADDY_BIND_ADDRESS=$BIND"
-        echo "CADDY_HTTP_PORT=$HTTP"
-        echo "CADDY_HTTPS_PORT=$HTTPS"
+        echo "CADDY_HTTP_PORT=8080"
+        echo "CADDY_HTTPS_PORT=8443"
         echo "CADDY_FILE=./caddy/Caddyfile.staging"
         echo "STAGING_EDGE_NETWORK=$STAGING_EDGE_NETWORK"
         echo "SUPABASE_PREFIX=$STG_PREFIX"
@@ -195,51 +221,24 @@ den_buoc 6
 # ── 7. Site staging trên Caddy prod ──────────────────────────────────────────
 if [ "$STAGING_KIEU" = "chung" ]; then
     buoc "7/8  Site $STAGING_TEN_MIEN trên Caddy prod"
-    CADDY_PROD="$(docker ps -q --filter "label=com.docker.compose.project=${PROD_APP_PROJECT}" \
-        --filter "label=com.docker.compose.service=caddy" | head -1)"
-    [ -n "$CADDY_PROD" ] || dung "không thấy Caddy prod đang chạy."
-    docker exec "$CADDY_PROD" test -d /etc/caddy/them || \
-        dung "Caddy prod chưa gắn caddy/them — deploy prod bản có thư mục này trước (PR staging online)."
-    THEM="$PROD_DIR/caddy/them"
-    [ -d "$THEM" ] || dung "thiếu $THEM — prod chưa ở bản có caddy/them."
-    MOI="$(mktemp)"
-    sed "s/__STAGING_TEN_MIEN__/$STAGING_TEN_MIEN/" "$STAGING_DIR/caddy/staging-tren-prod.caddy.mau" > "$MOI"
-    if [ -f "$THEM/staging.caddy" ] && cmp -s "$MOI" "$THEM/staging.caddy"; then
-        xong "site staging đã có, không đổi — không khởi động lại Caddy prod"
-        rm -f "$MOI"
-    else
-        LUC="$(date +%Y%m%d%H%M%S)"
-        # Sao lưu trước khi sửa: Caddyfile prod đang chạy + site cũ (nếu có).
-        docker exec "$CADDY_PROD" cat /etc/caddy/Caddyfile > "$THEM/Caddyfile.bak.$LUC"
-        [ ! -f "$THEM/staging.caddy" ] || cp "$THEM/staging.caddy" "$THEM/staging.caddy.bak.$LUC"
-        install -m 644 "$MOI" "$THEM/staging.caddy"
-        rm -f "$MOI"
-        if ! docker exec "$CADDY_PROD" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
-            if [ -f "$THEM/staging.caddy.bak.$LUC" ]; then
-                mv "$THEM/staging.caddy.bak.$LUC" "$THEM/staging.caddy"
-            else
-                rm -f "$THEM/staging.caddy"
-            fi
-            dung "caddy validate KHÔNG qua — đã gỡ site mới, Caddy prod giữ nguyên, không khởi động lại."
-        fi
-        xong "caddy validate qua — khởi động lại Caddy prod (admin off nên không reload được)"
-        docker restart "$CADDY_PROD" >/dev/null
-        for _ in $(seq 1 30); do
-            [ "$(docker inspect -f '{{.State.Health.Status}}' "$CADDY_PROD")" = "healthy" ] && break
-            sleep 2
-        done
-        [ "$(docker inspect -f '{{.State.Health.Status}}' "$CADDY_PROD")" = "healthy" ] || \
-            dung "Caddy prod CHƯA healthy sau khởi động lại — kiểm ngay: docker logs $CADDY_PROD"
-    fi
     noi_caddy_prod_vao_cau
-    PROD_SITE="$(env_get "$PROD_DIR/.env.prod" SITE_ADDRESS)"
-    if [ -n "$PROD_SITE" ] && [ "${PROD_SITE#:}" = "$PROD_SITE" ]; then
-        xong "prod  https://$PROD_SITE/login → $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$PROD_SITE/login" || echo loi)"
+    DANG="$(site_staging_dang_tro)"
+    if [ -n "$DANG" ] && [ "$DANG" != "$STG_SITE_DICH_VPS" ]; then
+        # Tên miền đã chuyển sang máy văn phòng: dựng lại staging ở đây không được
+        # lặng lẽ kéo nó về. Muốn quay về thì chạy staging-chuyen-may.sh vps.
+        canh "$STAGING_TEN_MIEN đang trỏ $DANG — giữ nguyên. Quay về VPS: ./scripts/staging-chuyen-may.sh vps"
+    else
+        doi_site_staging "$STG_SITE_DICH_VPS"
     fi
+    xong "prod /login → $(ma_web_prod)"
+    xong "staging https://$STAGING_TEN_MIEN/login → $(ma_web "https://$STAGING_TEN_MIEN/login") (khác 200: DNS/TLS chưa xong?)"
 else
-    buoc "7/8  Kiểu rieng — Caddy staging tự giữ TLS cho $STAGING_TEN_MIEN, không đụng Caddy nào khác"
+    WEB_NOI="$(dia_chi_web_staging)"
+    buoc "7/8  Kiểu van-phong — web tại chỗ, không đụng prod"
+    xong "http://$WEB_NOI/login → $(ma_web "http://$WEB_NOI/login")"
+    echo "    Kiểm xong mới chuyển tên miền sang, chạy TRÊN VPS:"
+    echo "    cd ~/clinicai-staging && STAGING_DICH_VAN_PHONG=$WEB_NOI ./scripts/staging-chuyen-may.sh van-phong"
 fi
-xong "staging https://$STAGING_TEN_MIEN/login → $(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$STAGING_TEN_MIEN/login" || echo 'chưa vào được (DNS/TLS chưa xong?)')"
 
 den_buoc 7
 
@@ -263,4 +262,8 @@ fi
 echo
 docker stats --no-stream --format '{{.Name}}\t{{.MemUsage}}' | grep -E "^(${STG_APP_PROJECT}|${STG_PREFIX})" || true
 echo
-echo "XONG — https://$STAGING_TEN_MIEN (đăng nhập bằng tài khoản prod). Tắt: docs/STAGING.md."
+if [ "$STAGING_KIEU" = "van-phong" ]; then
+    echo "XONG — staging chạy ở http://$WEB_NOI. $STAGING_TEN_MIEN CHƯA trỏ sang đây (xem bước 7)."
+else
+    echo "XONG — https://$STAGING_TEN_MIEN (đăng nhập bằng tài khoản prod). Tắt: docs/STAGING.md."
+fi

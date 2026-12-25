@@ -159,12 +159,17 @@ class TestChotTaiNguyen:
         assert r.returncode != 0
         assert "đĩa còn" in r.stderr
 
-    def test_kieu_rieng_khong_xet_khoa_prod(self, tmp_path: Path) -> None:
+    def test_may_van_phong_khong_xet_khoa_prod_nhung_van_xet_dia(
+        self, tmp_path: Path
+    ) -> None:
         (tmp_path / "prod.lock").mkdir()
-        r = _goi_lib(
-            tmp_path, "kiem_tai_nguyen && echo QUA", them={"STAGING_KIEU": "rieng"}
-        )
+        vp = {"STAGING_KIEU": "van-phong", "STG_DIA_TOI_THIEU_GB": "0"}
+        r = _goi_lib(tmp_path, "kiem_tai_nguyen && echo QUA", them=vp)
         assert r.returncode == 0, r.stderr
+        r = _goi_lib(
+            tmp_path, "kiem_tai_nguyen", them={**vp, "STG_DIA_TOI_THIEU_GB": "999999"}
+        )
+        assert r.returncode != 0 and "đĩa còn" in r.stderr
 
     # Khoá giờ khám (kiem_gio_kham, scripts/lib/gio-kham.sh): test_gio_kham_deploy.py.
 
@@ -297,10 +302,12 @@ class TestCaddy:
         assert (REPO / "caddy" / "them" / "README.md").exists()
 
     def test_mau_site_staging_chi_goi_mot_ten(self) -> None:
+        # Đích do scripts/lib/staging-site.sh điền — test_staging_van_phong.py.
         mau = (REPO / "caddy" / "staging-tren-prod.caddy.mau").read_text(
             encoding="utf-8"
         )
-        assert "reverse_proxy clinicai-staging-cong:80" in mau
+        assert mau.count("reverse_proxy ") == 1
+        assert "reverse_proxy __STAGING_DICH__" in mau
         assert "dashboard:" not in mau and "clinicai_supabase_gateway" not in mau
         assert "X-Robots-Tag" in mau
 

@@ -85,6 +85,7 @@ else
 fi
 xong "$NGUON → $(git log --oneline -1 "$SHA")"
 kiem_env_staging
+kiem_dia_chi_noi "$(env_get "$STAGING_ENV_FILE" CADDY_BIND_ADDRESS)"
 
 buoc "2/6  Builder riêng của staging (trần RAM $STG_BUILDER_RAM, cpu-shares $STG_BUILDER_CPU_SHARES)"
 BUILDER_ARGS=()
@@ -157,7 +158,7 @@ if [ "$OK" = "1" ]; then
     API_CID="$(cid_dich_vu "$STG_APP_PROJECT" api)"
     docker exec "$API_CID" curl -fsS http://localhost:8000/health/db >/dev/null || OK=0
     WEB="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $STAGING_TEN_MIEN" \
-        "http://127.0.0.1:$(env_get "$STAGING_ENV_FILE" CADDY_HTTP_PORT)/login" || echo loi)"
+        "http://$(dia_chi_web_staging)/login" || echo loi)"
     [ "$WEB" = "200" ] || OK=0
     xong "api /health/db ok · web /login → $WEB"
 fi

@@ -4,12 +4,12 @@ Caddy prod đọc mọi `*.caddy` trong thư mục này (`import /etc/caddy/them
 ở cuối `caddy/Caddyfile`). Không có tệp nào thì không có gì thêm — prod như cũ.
 
 Tệp `*.caddy` ở đây KHÔNG vào git (`.gitignore`): chúng do script trên máy chủ
-viết ra, ví dụ `staging.caddy` do `scripts/staging-dung-lan-dau.sh` viết từ mẫu
+viết ra. `staging.caddy` chỉ có MỘT chỗ viết: `scripts/lib/staging-site.sh`, từ mẫu
 `caddy/staging-tren-prod.caddy.mau`. Không vào git nên cây prod vẫn sạch và
 `deploy-backend.sh` không từ chối deploy.
 
-Sửa tay một tệp ở đây xong phải: kiểm (`caddy validate`) rồi khởi động lại Caddy
-prod — `admin off` nên không `caddy reload` được. Script staging làm đủ hai bước.
+Đừng sửa tay `staging.caddy`: đổi staging giữa VPS và máy văn phòng bằng
+`scripts/staging-chuyen-may.sh` (kiểm, nạp lại Caddy, hỏng thì tự trả lại).
 
 Lưu ý: deploy prod mà phải ROLLBACK thì compose chạy từ thư mục bản cũ (bản sao
 `git archive`, không có tệp ở đây) → site phụ mất tới lần deploy prod sau, hoặc

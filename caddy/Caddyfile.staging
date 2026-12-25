@@ -1,11 +1,9 @@
 # Caddy CỦA STAGING (01/10/2026) — xem docs/STAGING.md.
 #
-# Hai kiểu chạy, cùng một file:
-#   chung  (mặc định) staging nằm chung VPS prod. SITE_ADDRESS=:80, HTTP trần.
-#          Caddy PROD giữ TLS cho tên miền staging (caddy/them/staging.caddy)
-#          rồi chuyển mọi request sang đây qua mạng cầu `clinicai_staging_edge`.
-#   rieng  staging có VPS riêng. SITE_ADDRESS=staging.dr4women.io.vn, Caddy này
-#          tự xin chứng chỉ Let's Encrypt và nghe 80/443.
+# Hai kiểu chạy, cùng một file, đều SITE_ADDRESS=:80 (HTTP trần): Caddy PROD giữ TLS
+# cho tên miền staging (caddy/them/staging.caddy) rồi chuyển mọi request sang đây.
+#   chung      (mặc định) chung VPS prod, qua mạng cầu `clinicai_staging_edge`.
+#   van-phong  máy riêng ở văn phòng, qua WireGuard (chỉ nghe địa chỉ WireGuard).
 #
 # Khác Caddyfile của prod ở ba chỗ:
 #   1. Tên gateway/guard MẶC ĐỊNH là của staging (clinicai_stg_*). Thiếu biến
@@ -28,7 +26,7 @@
 }
 
 # Healthcheck của compose gõ http://localhost:80/health — giữ được cả khi
-# SITE_ADDRESS là tên miền thật (kiểu rieng). Xem giải thích ở caddy/Caddyfile.
+# SITE_ADDRESS là tên miền thật. Xem giải thích ở caddy/Caddyfile.
 http://localhost, http://127.0.0.1 {
 	handle /health {
 		log_skip

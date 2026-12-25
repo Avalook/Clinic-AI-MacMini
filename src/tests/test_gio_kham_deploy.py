@@ -101,10 +101,10 @@ def test_ngoai_gio_kham_khong_doi_hanh_vi(tmp_path: Path, thu: int, gio: int) ->
     assert r.stderr == ""
 
 
-def test_staging_kieu_rieng_khong_xet_gio_kham(tmp_path: Path) -> None:
+def test_staging_may_van_phong_khong_xet_gio_kham(tmp_path: Path) -> None:
     r = _goi(
         "kiem_gio_kham && echo QUA",
-        {"STAGING_KIEU": "rieng", "PATH": _dong_ho_gia(tmp_path, 6, 12)},
+        {"STAGING_KIEU": "van-phong", "PATH": _dong_ho_gia(tmp_path, 6, 12)},
     )
     assert r.returncode == 0, r.stderr
     assert r.stderr == ""
