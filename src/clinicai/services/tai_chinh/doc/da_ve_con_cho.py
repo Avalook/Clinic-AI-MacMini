@@ -8,7 +8,8 @@ thứ hai.
 Màn Việc tồn bày ba nút mỗi dòng (máy chủ trả cờ, màn chỉ vẽ):
 
 - [Đã làm — quên bấm] → dẫn sang đúng màn phòng (``phong_href``); phòng tự bấm Bắt
-  đầu → Xong để đúng người làm, đúng trừ vật tư. Không có lệnh mới.
+  đầu → Xong để đúng người làm, đúng trừ vật tư. Không có lệnh mới. Phòng không còn
+  thẻ của khách thì KHÔNG có nút, có câu ``ly_do_khong_bam`` thay vào.
 - [Làm đợt sau] → ``ghi/hen_lam_dot_sau.py``: dòng đã hẹn rời nhóm chờ, sang nhóm
   "đã hẹn" (có [Bỏ hẹn]).
 - [Khách không làm] → lệnh bỏ chỉ định của quầy (Q1, tiền vào ví).
@@ -26,7 +27,13 @@ from clinicai.core.clock import iso
 from clinicai.permissions.can import can
 from clinicai.services.co_so_bao_cao import sql_loc_ton
 from clinicai.services.hoan_tac_service import tien_da_thu_cua_chi_dinh
+from clinicai.services.khach_trong_phong import the_o_phong_sql
 from clinicai.services.lenh_kham_core import ma_uuid
+from clinicai.services.luot_kham_chung import (
+    CHE_DO_KET_QUA_SQL,
+    DA_CO_KET_QUA_SQL,
+    PHIEU_KET_QUA_XONG_SQL,
+)
 from clinicai.services.tai_chinh.doc.nghia_vu import sql_luot_da_ve
 from clinicai.services.tai_chinh.ghi.khach_khong_lam import (
     QUYEN_CHI_DINH,
@@ -39,13 +46,15 @@ SO_NGAY_XET = 90
 QUYEN_XEM_TAI_CHINH = "accounting.finance.full"
 
 _CO_SO = "coalesce(v.location_id, a.location_id)"
+_NGAY_LUOT = (
+    "(coalesce(v.checked_in_at, v.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
+)
 _SQL = f"""
 SELECT o.id::text AS order_id, o.visit_id::text AS visit_id, o.service_name AS ten_dv,
        o.exec_status, o.room_id::text AS room_id, r.name AS phong,
        coalesce(v.closed_at, o.updated_at) AS luc, v.closed_at AS luot_dong_luc,
        p.clinic_patient_id::text AS patient_id, p.full_name AS ten,
-       (coalesce(v.checked_in_at, v.created_at)
-        AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS ngay_luot,
+       {_NGAY_LUOT} AS ngay_luot,
        p.patient_code AS ma_bn, h.id::text AS hen_id, h.luc AS hen_luc,
        h.ghi_chu AS hen_ghi_chu
   FROM public.service_order o
@@ -68,6 +77,21 @@ SELECT o.id::text AS order_id, o.visit_id::text AS visit_id, o.service_name AS t
    AND ($4::text[] IS NULL OR o.visit_id::text = ANY($4::text[]))
  ORDER BY luc, o.id
 """
+#: Phiếu đã Hoàn tất chỉ là kết quả khi dịch vụ ra kết quả ngay tại phòng. Phiếu lấy
+#: mẫu gửi đi, hay việc làm bên ngoài (cần tệp đã xác nhận), thì chưa.
+_SQL_KET_QUA = f"""
+SELECT o.id::text AS order_id,
+       ({DA_CO_KET_QUA_SQL}
+        OR (NOT coalesce(nd.lam_ben_ngoai, false)
+            AND {PHIEU_KET_QUA_XONG_SQL}
+            AND {CHE_DO_KET_QUA_SQL} = 'INLINE')) AS da_co_ket_qua,
+       o.doi_tac_cho_tai_lieu_luc IS NOT NULL AS doi_tac_nhan_mau
+  FROM public.service_order o
+  LEFT JOIN public.node_definition nd
+    ON nd.clinic_id = o.clinic_id AND nd.code = o.node_code
+ WHERE o.clinic_id = $1::uuid AND o.id = ANY($2::uuid[])
+"""
+_SQL_THE_O_PHONG = the_o_phong_sql(_NGAY_LUOT)
 
 
 async def dich_vu_da_ve_con_cho(
@@ -98,6 +122,29 @@ async def dich_vu_da_ve_con_cho(
     return out
 
 
+async def _kem_co_cho_man(
+    conn: asyncpg.Connection, clinic_id: str, rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Thêm cờ mà riêng Việc tồn cần (phòng còn thẻ không, đã có kết quả chưa). Tách
+    khỏi ``_SQL`` để bảng hoá đơn, vốn dùng chung danh sách, không phải tính."""
+    if not rows:
+        return []
+    ids = [r["order_id"] for r in rows]
+    the = {r["order_id"]: r for r in await conn.fetch(_SQL_THE_O_PHONG, clinic_id, ids)}
+    ket_qua = {
+        r["order_id"]: dict(r) for r in await conn.fetch(_SQL_KET_QUA, clinic_id, ids)
+    }
+    out = []
+    for r in rows:
+        t = the.get(r["order_id"])
+        co = {
+            "phong_con_the": bool(t and t["con_the"]),
+            "mai_con_the": bool(t and t["mai_con_the"]),
+        }
+        out.append({**r, **ket_qua[r["order_id"]], **co})
+    return out
+
+
 async def co_quyen_xu_ly(conn: asyncpg.Connection, identity: StaffIdentity) -> bool:
     """Ai được bấm ba nút: người thu tiền dịch vụ hoặc người chỉ định (Q1)."""
     return await can(conn, identity, QUYEN_THU_DV) or await can(
@@ -105,9 +152,35 @@ async def co_quyen_xu_ly(conn: asyncpg.Connection, identity: StaffIdentity) -> b
     )
 
 
+def _cho_bam_bu(r: dict[str, Any]) -> tuple[str | None, str | None]:
+    """(link sang phòng, None) khi mở phòng ra có thẻ của khách; không thì (None, câu
+    vì sao) (thuần)."""
+    if not r["room_id"]:
+        return None, "Chưa phòng nào nhận dịch vụ này nên chưa có chỗ bấm “Đã làm”."
+    if r["phong_con_the"]:
+        # Đúng ngày của lượt và đúng dịch vụ.
+        ngay = r["ngay_luot"].isoformat()
+        return f"/phong/{r['room_id']}?ngay={ngay}&chi_dinh={r['order_id']}", None
+    if r["mai_con_the"]:
+        return None, (
+            "Khách về hôm nay nên phòng không còn thấy khách. Mở lại lượt khám ở"
+            " Tiếp đón khách rồi phòng bấm, hoặc chờ sang ngày mai."
+        )
+    return None, "Phòng không còn thấy khách này nên chưa có chỗ bấm “Đã làm”."
+
+
+def _dau_ket_qua(r: dict[str, Any]) -> str | None:
+    """Dấu cạnh tên dịch vụ: người bấm "Khách không làm" phải biết món này đã có
+    kết quả, hoặc mẫu đã ở chỗ đối tác (thuần)."""
+    if r["da_co_ket_qua"]:
+        return "đã có kết quả"
+    return "đối tác đã nhận mẫu" if r["doi_tac_nhan_mau"] else None
+
+
 def _dong_cho_man(r: dict[str, Any], co_quyen: bool) -> dict[str, Any]:
     """Một dòng + cờ cho màn (thuần)."""
     dang_lam = r["exec_status"] == "in_progress"
+    phong_href, ly_do_khong_bam = _cho_bam_bu(r)
     return {
         "order_id": r["order_id"],
         "visit_id": r["visit_id"],
@@ -120,14 +193,9 @@ def _dong_cho_man(r: dict[str, Any], co_quyen: bool) -> dict[str, Any]:
         "phong": r["phong"],
         "dang_lam": dang_lam,
         "luot_da_dong": r["luot_dong_luc"] is not None,
-        # Phòng tự bấm Bắt đầu → Xong, mở đúng ngày của lượt và đúng dịch vụ; chưa
-        # xếp phòng thì mở danh sách phòng.
-        "phong_href": (
-            f"/phong/{r['room_id']}?ngay={r['ngay_luot'].isoformat()}"
-            f"&chi_dinh={r['order_id']}"
-            if r["room_id"]
-            else "/phong"
-        ),
+        "phong_href": phong_href,
+        "ly_do_khong_bam": ly_do_khong_bam,
+        "dau_ket_qua": _dau_ket_qua(r),
         "hen_id": r["hen_id"],
         "hen_luc": iso(r["hen_luc"]) if r["hen_luc"] else None,
         "hen_ghi_chu": r["hen_ghi_chu"],
@@ -156,11 +224,9 @@ async def da_ve_con_cho(
             or identity.co_vai([ClinicRole.MANAGEMENT])
             or await can(conn, identity, QUYEN_XEM_TAI_CHINH)
         )
-        rows = (
-            await dich_vu_da_ve_con_cho(conn, identity.clinic_id, co_so=cs)
-            if xem
-            else []
-        )
+        cid = identity.clinic_id
+        rows = await dich_vu_da_ve_con_cho(conn, cid, co_so=cs) if xem else []
+        rows = await _kem_co_cho_man(conn, cid, rows)
     cho = [_dong_cho_man(r, co_quyen) for r in rows if r["hen_id"] is None]
     return {
         "duoc_xem": bool(xem),

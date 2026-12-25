@@ -659,11 +659,10 @@ MODULE: dict[str, Module] = {
         Module(
             ma="vong_doc",
             ten="Vòng đọc kết quả + khép lượt",
-            # 24/09/2026: kết quả/dịch vụ xong ở BẤT KỲ lối nào (phòng, phiếu,
-            # đối tác, tệp) → mở chỗ chờ "có kết quả" cho bác sĩ chính, khép
-            # phần khám khi hết việc. Trước đây chỉ lối gọi thẳng mới chạy.
-            # Luật vòng đọc + điều kiện khép vẫn nằm trong khối Khám (đợt bóc
-            # sau chuyển hẳn sang đây); khối này là CỬA sự kiện duy nhất.
+            # Kết quả/dịch vụ xong ở BẤT KỲ lối nào (phòng, phiếu, đối tác, tệp),
+            # hoặc lượt mở lại → mở chỗ chờ "có kết quả" cho bác sĩ chính, khép
+            # phần khám khi hết việc. Luật vòng đọc + điều kiện khép vẫn nằm
+            # trong khối Khám; khối này là CỬA sự kiện duy nhất.
             phat=["visit.exam_completed"],
             nghe=[
                 "service_selection.confirmed",
@@ -678,6 +677,7 @@ MODULE: dict[str, Module] = {
                 "result_file.revoked",
                 "result_file.deleted",
                 "result_file.restored",
+                "visit.reopened",
             ],
             ben_nhan=["vong_doc_luot_kham"],
             bang=["review_round"],

@@ -116,21 +116,9 @@ CHI_DINH_CON_VIEC_GIU_LUOT_SQL = (
 """
 )
 
-#: "YÊU CẦU CỦA VÒNG ĐỌC ĐÃ CÓ KẾT QUẢ CHƯA" — một chỗ cho mọi câu đọc vòng
-#: (chạy lại vòng, "chờ bác sĩ quyết"). Đòi alias `o` (service_order) và `nd`
-#: (node_definition, LEFT JOIN).
-#:
-#: VIỆC ĐỐI TÁC: NHẬN MẪU LÀ XONG (Tuyền 29/09/2026 — *"Phải xong để bác sĩ,
-#: điều dưỡng, TKYK cùng thao tác cho khách còn về, chứ không 1 ca khám bao giờ
-#: mới kết thúc"*). Mốc nhận mẫu (`doi_tac_cho_tai_lieu_luc`, chỉ bàn đối tác
-#: ghi được) thoả yêu cầu — cả bước làm bên ngoài lẫn MẪU GỬI ĐỐI TÁC. Kết quả
-#: đối tác về sau KHÔNG giữ vòng: nó báo chuông, ai cũng xem được.
-#: Phòng đối tác (16/10/2026): "Đã nhận mẫu" ở phòng ghi CẢ "đã làm" lẫn mốc nhận
-#: mẫu trong một lệnh → yêu cầu đạt ngay lúc bấm, khách đi thanh toán và về.
-#: Còn lại như cũ: làm bên ngoài cần tệp HOP_LE; nội bộ cần `ket_qua_luc`.
-CO_KET_QUA_VONG_SQL = """(
-    o.doi_tac_cho_tai_lieu_luc IS NOT NULL
-    OR CASE
+#: "CHỈ ĐỊNH ĐÃ CÓ KẾT QUẢ THẬT CHƯA": làm bên ngoài cần tệp HOP_LE; nội bộ cần
+#: `ket_qua_luc`. Đòi alias `o` (service_order) và `nd` (node_definition, LEFT JOIN).
+DA_CO_KET_QUA_SQL = """CASE
          WHEN coalesce(nd.lam_ben_ngoai, false) THEN
            EXISTS (
              SELECT 1 FROM public.v_tep_ket_qua_hieu_luc t_kq
@@ -139,7 +127,40 @@ CO_KET_QUA_VONG_SQL = """(
                 AND t_kq.xac_nhan_trang_thai = 'HOP_LE'
            )
          ELSE o.ket_qua_luc IS NOT NULL
-       END
+       END"""
+
+#: "PHIẾU KẾT QUẢ CỦA CHỈ ĐỊNH ĐÃ HOÀN TẤT CHƯA". Hoàn tất phiếu KHÔNG ghi
+#: `ket_qua_luc`, nên hỏi riêng. Bản nháp không tính. Đòi alias `o` (service_order).
+PHIEU_KET_QUA_XONG_SQL = """EXISTS (
+         SELECT 1 FROM public.form_instance f_kq
+          WHERE f_kq.clinic_id = o.clinic_id
+            AND f_kq.service_order_id = o.id
+            AND f_kq.trang_thai = 'READY')"""
+
+#: "PHIẾU CỦA DỊCH VỤ NÀY CÓ PHẢI LÀ KẾT QUẢ KHÔNG": `INLINE` = phải; `LATER` (lấy
+#: mẫu gửi đi) / `NONE` = Hoàn tất phiếu chưa phải có kết quả. Chưa cấu hình →
+#: `INLINE`. Đòi alias `o` (service_order).
+CHE_DO_KET_QUA_SQL = """coalesce((
+         SELECT d_kq.result_mode FROM public.dich_vu_mau_ket_qua d_kq
+          WHERE d_kq.clinic_id = o.clinic_id
+            AND d_kq.service_code = o.service_code
+          ORDER BY CASE d_kq.result_mode WHEN 'INLINE' THEN 0 ELSE 1 END
+          LIMIT 1), 'INLINE')"""
+
+#: "YÊU CẦU CỦA VÒNG ĐỌC ĐÃ CÓ KẾT QUẢ CHƯA" — một chỗ cho mọi câu đọc vòng
+#: (chạy lại vòng, "chờ bác sĩ quyết"). Cùng alias với `DA_CO_KET_QUA_SQL`.
+#:
+#: VIỆC ĐỐI TÁC: NHẬN MẪU LÀ XONG (Tuyền 29/09/2026 — *"Phải xong để bác sĩ,
+#: điều dưỡng, TKYK cùng thao tác cho khách còn về, chứ không 1 ca khám bao giờ
+#: mới kết thúc"*). Mốc nhận mẫu (`doi_tac_cho_tai_lieu_luc`, chỉ bàn đối tác
+#: ghi được) thoả yêu cầu — cả bước làm bên ngoài lẫn MẪU GỬI ĐỐI TÁC. Kết quả
+#: đối tác về sau KHÔNG giữ vòng: nó báo chuông, ai cũng xem được.
+#: Phòng đối tác (16/10/2026): "Đã nhận mẫu" ở phòng ghi CẢ "đã làm" lẫn mốc nhận
+#: mẫu trong một lệnh → yêu cầu đạt ngay lúc bấm, khách đi thanh toán và về.
+#: Còn lại: phải có kết quả thật (`DA_CO_KET_QUA_SQL`).
+CO_KET_QUA_VONG_SQL = f"""(
+    o.doi_tac_cho_tai_lieu_luc IS NOT NULL
+    OR {DA_CO_KET_QUA_SQL}
 )"""
 
 # Ai đọc được nội dung khám (ghi chú, kết quả). Lễ tân và trưởng ca làm việc

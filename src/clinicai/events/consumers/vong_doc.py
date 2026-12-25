@@ -12,6 +12,7 @@ Nay mọi lối chỉ việc PHÁT sự kiện (vốn đã phát); khối này n
     partner.sample_received (đối tác nhận mẫu = việc đối tác XONG, 29/09/2026)
     result.ready / result.corrected
     result_file.uploaded / result_file.confirmed / result_file.revoked
+    visit.reopened (mở lại lượt đã check-out: kết quả về lúc khách vắng, 25/12)
         → chạy lại vòng đọc (mở / rút chỗ chờ REVIEW của bác sĩ chính)
         → khép phần khám của lượt nếu hết việc (phát `visit.exam_completed`)
         → cập nhật "khách đang ở đâu"
@@ -72,7 +73,7 @@ async def xu_ly_vong_doc(conn: asyncpg.Connection, su_kien: SuKienDaNhan) -> Non
     # ĐÃ CHECK-OUT (`closed_at`, trạng thái vẫn IN_PROGRESS — check-out không
     # khoá bệnh án) cũng vậy: staging 07/10/2026, dịch vụ xong 5 phút SAU
     # check-out mở vòng đọc → khách đã về lại nằm "Kết quả cần đọc" ở bàn khám.
-    # Mở lại lượt (`mo_lai_luot`) thì sự kiện kế tiếp chạy vòng đọc như thường.
+    # Mở lại lượt thì `visit.reopened` chạy vòng đọc: lúc ấy khách mới được gọi.
     if luot is None or luot["status"] not in ("OPEN", "IN_PROGRESS"):
         return
     if luot["closed_at"] is not None:

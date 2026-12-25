@@ -17,6 +17,11 @@ pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 async def test_gom_theo_viec_va_phong(kb: KichBan) -> None:
     ai = kb.le_tan
     async with kb.pool.acquire() as conn:
+        # Màn chỉ đọc 300 dòng đầu. DB của worker CI còn sổ do tệp khác bỏ lại, đủ
+        # 300 người thì người của bài này rơi khỏi danh sách (CI đỏ 25/12).
+        await conn.execute(
+            "DELETE FROM quyen_chay_bong WHERE clinic_id = $1::uuid", ai.clinic_id
+        )
         await ve_goi_mau_cu(conn, ai)
         # Có lego tiếp đón, chưa xếp lịch: hai lần bấm sẽ bị chặn.
         await doi_quyen(conn, ai, "reception.checkin.perform")

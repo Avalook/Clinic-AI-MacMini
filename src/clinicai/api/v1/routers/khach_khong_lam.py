@@ -61,7 +61,11 @@ class DongDaVeConCho(BaseModel):
     phong: str | None
     dang_lam: bool
     luot_da_dong: bool
-    phong_href: str
+    #: None: mở phòng ra không có thẻ của khách → màn hiện ``ly_do_khong_bam``.
+    phong_href: str | None
+    ly_do_khong_bam: str | None
+    #: "đã có kết quả" / "đối tác đã nhận mẫu" / None.
+    dau_ket_qua: str | None
     hen_id: str | None
     hen_luc: str | None
     hen_ghi_chu: str | None

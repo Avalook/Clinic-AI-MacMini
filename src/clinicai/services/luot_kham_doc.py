@@ -32,7 +32,7 @@ from clinicai.services.bac_si_phu_trach import (
     bac_si_trong_ca_hoac_ca_ngay,
 )
 from clinicai.services.doi_tac_service import chu_trang_thai_doi_tac, trang_thai_doi_tac
-from clinicai.services.khach_trong_phong import trong_ngay_sql
+from clinicai.services.khach_trong_phong import con_hien_sql, trong_ngay_sql
 from clinicai.services.lan_bac_si import (
     bac_si_cua_lan,
     can_chon_bac_si,
@@ -43,6 +43,7 @@ from clinicai.services.lan_bac_si import (
 )
 from clinicai.services.lenh_kham_core import ma_uuid as _uuid
 from clinicai.services.luot_kham_chung import (
+    PHIEU_KET_QUA_XONG_SQL,
     _cung_ngay_vn,
     _num,
     _theo_luat_xep_hang,
@@ -216,10 +217,7 @@ class BangLuotKham:
                            lam.phong AS lam_phong,
                            -- Có phiếu kết quả đã hoàn tất để bác sĩ mở đọc
                            -- (nhóm 3 nợ, 24/09) + đã có ai chuyên môn xem chưa.
-                           EXISTS (SELECT 1 FROM form_instance f
-                                    WHERE f.clinic_id = o.clinic_id
-                                      AND f.service_order_id = o.id
-                                      AND f.trang_thai = 'READY') AS co_phieu,
+                           {PHIEU_KET_QUA_XONG_SQL} AS co_phieu,
                            o.da_xem_ket_qua_luc,
                            -- Khách trả TRỰC TIẾP cho đối tác (27/09/2026): đối
                            -- tác đã ghi nhận thu chưa — sổ của khối Đối tác.
@@ -960,22 +958,9 @@ class BangLuotKham:
                    AND coalesce(v.location_id, ap.location_id, $8::uuid)
                        IS NOT DISTINCT FROM
                        coalesce($8::uuid, v.location_id, ap.location_id)
-                   AND (q.status IN ('blocked', 'waiting', 'called', 'serving', 'done')
-                        -- Ngày cũ: cả chỗ chờ khách đã về (`left`) — quay lại
-                        -- làm / sửa được (Tuyền 29/09/2026).
-                        OR (q.status = 'left' AND NOT $7::boolean)
-                        -- NHẬN CHÉO (07/10/2026): khách đã sang phòng khác mà
-                        -- lần làm ở phòng này còn mở — thẻ vẫn ở đây tới khi
-                        -- phòng bấm Xong / Gián đoạn (chỗ chờ mới nhất của chỉ
-                        -- định, đúng phòng của chỉ định).
-                        OR (q.status = 'cancelled' AND q.reason = 'SERVICE'
-                            AND o.execution_status = 'IN_PROGRESS'
-                            AND o.room_id = q.room_id
-                            AND q.id = (SELECT q2.id FROM queue_entry q2
-                                         WHERE q2.clinic_id = q.clinic_id
-                                           AND q2.reason = 'SERVICE'
-                                           AND q2.ref_id = q.ref_id
-                                         ORDER BY q2.updated_at DESC LIMIT 1)))
+                   AND """
+                + con_hien_sql("$7::boolean")
+                + """
                    AND (
                         ($2::uuid IS NOT NULL AND q.lane = 'ROOM'
                              AND q.room_id = $2::uuid)

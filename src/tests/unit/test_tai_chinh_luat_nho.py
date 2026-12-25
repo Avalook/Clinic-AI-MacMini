@@ -96,10 +96,27 @@ def _r(room_id: str | None) -> dict[str, Any]:
         "hen_id": None,
         "hen_luc": None,
         "hen_ghi_chu": None,
+        "phong_con_the": room_id is not None,
+        "mai_con_the": room_id is not None,
+        "da_co_ket_qua": False,
+        "doi_tac_nhan_mau": False,
     }
 
 
 def test_link_sang_phong_dung_ngay_dung_dich_vu() -> None:
-    href = _dong_cho_man(_r("p1"), True)["phong_href"]
-    assert href == "/phong/p1?ngay=2026-12-20&chi_dinh=cd1"
-    assert _dong_cho_man(_r(None), True)["phong_href"] == "/phong"
+    d = _dong_cho_man(_r("p1"), True)
+    assert d["phong_href"] == "/phong/p1?ngay=2026-12-20&chi_dinh=cd1"
+    assert d["ly_do_khong_bam"] is None
+
+
+def test_phong_khong_con_the_thi_khong_co_nut_ma_co_cau_vi_sao() -> None:
+    """25/12/2026: nút dẫn tới màn phòng không có khách là nút cụt."""
+    chua_phong = _r(None)
+    ve_hom_nay = {**_r("p1"), "phong_con_the": False}
+    mat_the = {**ve_hom_nay, "mai_con_the": False}
+    cau = []
+    for r in (chua_phong, ve_hom_nay, mat_the):
+        d = _dong_cho_man(r, True)
+        assert d["phong_href"] is None
+        cau.append(d["ly_do_khong_bam"])
+    assert all(cau) and len(set(cau)) == 3
