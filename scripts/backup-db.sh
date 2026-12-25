@@ -246,6 +246,28 @@ sha256_file() {
     fi
 }
 
+# hoi_db <SQL> — hỏi database nguồn: qua container (cùng cầu nối với pg_dump trên
+# VPS) hoặc psql. Mỗi dòng một bản ghi, cột cách nhau bằng tab.
+hoi_db() {
+    if [ -n "${CLINIC_DB_CONTAINER:-}" ]; then
+        docker exec -i "$CLINIC_DB_CONTAINER" psql -U "${PGUSER:-postgres}" -d "${PGDATABASE:-postgres}" \
+            -v ON_ERROR_STOP=1 -AtF "$(printf '\t')" -c "$1"
+    elif command -v psql >/dev/null 2>&1; then
+        psql -v ON_ERROR_STOP=1 -AtF "$(printf '\t')" -c "$1"
+    else
+        return 127
+    fi
+}
+
+# SỔ MIGRATION đi cùng bản sao (25/12/2026). Bản dump chỉ có schema public, không
+# có sổ supabase_migrations; staging ở máy khác không hỏi được database prod nên
+# phải đoán theo nhánh main — sai mỗi khi prod đi trước main (10/12, 13/12).
+# Đọc NGAY TRƯỚC pg_dump. Hỏng thì chỉ cảnh báo: bản sao vẫn khôi phục được.
+SO_MIGRATION="$(hoi_db 'SELECT version FROM supabase_migrations.schema_migrations ORDER BY 1' 2>> "$LOG" \
+    | tr -d ' \r' | grep -E '^[0-9]+$' | paste -sd, - || true)"
+SO_MIGRATION_DEM=$(printf '%s' "$SO_MIGRATION" | tr ',' '\n' | grep -c . || true)
+[ -n "$SO_MIGRATION" ] || log "WARNING: không đọc được sổ migration — manifest thiếu sổ, staging máy riêng sẽ đoán theo git"
+
 # Run pg_dump and compress. pipefail is mandatory: gzip can succeed on an empty
 # stream even when pg_dump was not found or exited non-zero.
 log "Dumping database..."
@@ -432,21 +454,9 @@ TEP_VPS_BYTES=0
 TEP_VPS_SOURCE=none
 TEP_VPS_SQL="SELECT khoa, so_byte FROM public.tep_ket_qua WHERE vi_tri = 'vps' AND da_don_tep_luc IS NULL ORDER BY tai_len_luc, id"
 
-# Hỏi database: qua container (cùng cầu nối với pg_dump trên VPS) hoặc psql.
-tep_vps_hoi_db() {
-    if [ -n "${CLINIC_DB_CONTAINER:-}" ]; then
-        docker exec -i "$CLINIC_DB_CONTAINER" psql -U "${PGUSER:-postgres}" -d "${PGDATABASE:-postgres}" \
-            -v ON_ERROR_STOP=1 -AtF "$(printf '\t')" -c "$TEP_VPS_SQL"
-    elif command -v psql >/dev/null 2>&1; then
-        psql -v ON_ERROR_STOP=1 -AtF "$(printf '\t')" -c "$TEP_VPS_SQL"
-    else
-        return 127
-    fi
-}
-
 if [ -d "$TEP_VPS_DIR" ]; then
     : > "$TEP_VPS_ALL"
-    if tep_vps_hoi_db > "$TEP_VPS_ALL" 2>> "$LOG"; then
+    if hoi_db "$TEP_VPS_SQL" > "$TEP_VPS_ALL" 2>> "$LOG"; then
         TEP_VPS_SOURCE=database
     else
         # Không hỏi được database: lấy MỌI tệp trên ổ VPS (tập lớn hơn — gồm cả
@@ -522,6 +532,8 @@ tep_chua_day_count=${TEP_VPS_COUNT}
 tep_chua_day_skipped=${TEP_VPS_SKIPPED}
 tep_chua_day_source=${TEP_VPS_SOURCE}
 tep_chua_day_bytes=${TEP_VPS_BYTES}
+migration_count=${SO_MIGRATION_DEM}
+migrations=${SO_MIGRATION}
 restore_order=auth-then-public
 EOF
 

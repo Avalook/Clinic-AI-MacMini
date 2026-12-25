@@ -9,8 +9,10 @@
 #
 # LÀM GÌ, THEO ĐÚNG THỨ TỰ:
 #   1. Chọn bản sao lưu mới nhất (cặp public + _auth), kiểm sha256 theo manifest.
-#      Kiểu `rieng` (VPS riêng): kéo cặp mới nhất từ prod qua rsync CHỈ ĐỌC trước.
-#   2. Lấy danh sách migration prod đã áp (SELECT trên database prod — chỉ đọc).
+#      Có BAN_SAO_SSH (kiểu `van-phong`): kéo cặp mới nhất từ prod qua rsync CHỈ
+#      ĐỌC trước. Bản kéo về là dữ liệu CHƯA CHE → thư mục riêng quyền 700, xoá
+#      ngay khi script thoát (xong, hỏng hay bị ngắt).
+#   2. Lấy danh sách migration prod đã áp (ghi sẵn trong manifest của bản sao).
 #   3. Dừng api / su-kien / dashboard + GoTrue / PostgREST của staging.
 #   4. MỘT giao dịch: gỡ public → thay auth.users/identities → tạo lại extension
 #      → nạp public → quyền → sổ migration → CHE DỮ LIỆU KHÁCH. Hỏng bất cứ đâu
@@ -19,17 +21,20 @@
 #   5. Áp migration mà code staging có nhưng prod chưa có (nhánh đang thử).
 #   6. Bật lại dịch vụ, kiểm: 0 tên khách thật còn lại.
 #
-# KHÔNG đụng prod: chỉ đọc tệp sao lưu + một câu SELECT sổ migration.
+# KHÔNG đụng prod: chỉ đọc tệp sao lưu (bản cũ thiếu sổ thì thêm một câu SELECT).
 #
 # Biến (mặc định đúng cho VPS):
 #   STAGING_DIR         thư mục code staging (mặc định: repo chứa script này)
 #   STAGING_ENV_FILE    mặc định $STAGING_DIR/.env.staging
 #   BAN_SAO_DIR         mặc định $HOME/backups/clinicai
-#   BAN_SAO_SSH         kiểu rieng: user@may-prod để rsync bản sao về BAN_SAO_DIR
-#   BAN_SAO_SSH_DIR     thư mục sao lưu trên máy prod (mặc định /home/clinicai/backups/clinicai)
+#   BAN_SAO_SSH         kiểu van-phong: máy prod để rsync bản sao (tên trong
+#                       ~/.ssh/config hoặc user@máy); mặc định đọc .env.staging
+#   BAN_SAO_SSH_DIR     thư mục sao lưu nhìn từ khoá SSH. Mặc định / vì khoá bị
+#                       giới hạn bằng `rrsync -ro <thư mục sao lưu>` trên prod
 #   STG_DB_CONTAINER    mặc định clinicai_stg_db
-#   SO_MIGRATION        prod-db | theo-git | theo-code (mặc định: prod-db nếu
-#                       thấy container database prod, không thì theo-git)
+#   SO_MIGRATION        theo-ban-sao | prod-db | theo-git | theo-code. Mặc định:
+#                       theo-ban-sao nếu manifest có sổ, không thì prod-db nếu
+#                       thấy container database prod, không nữa thì theo-git
 
 set -euo pipefail
 
@@ -39,8 +44,11 @@ STAGING_ENV_FILE="${STAGING_ENV_FILE:-$STAGING_DIR/.env.staging}"
 . "$STAGING_DIR/scripts/lib/staging-chung.sh"
 
 BAN_SAO_DIR="${BAN_SAO_DIR:-$HOME/backups/clinicai}"
-BAN_SAO_SSH="${BAN_SAO_SSH:-}"
-BAN_SAO_SSH_DIR="${BAN_SAO_SSH_DIR:-/home/clinicai/backups/clinicai}"
+BAN_SAO_SSH="${BAN_SAO_SSH:-$(env_get "$STAGING_ENV_FILE" BAN_SAO_SSH)}"
+BAN_SAO_SSH_DIR="${BAN_SAO_SSH_DIR:-/}"
+# Chỗ để bản CHƯA CHE vừa kéo về. Tên cố định (không mktemp) để lần chạy sau dọn
+# được bản sót của một lần mất điện giữa chừng; khoá deploy bảo đảm một người dùng.
+TAM_CHUA_CHE="${STAGING_STATE_DIR:-$HOME/.local/state}/clinicai-ban-sao-chua-che"
 CHE_SQL="$STAGING_DIR/scripts/staging-che-du-lieu.sql"
 
 # Bản MỚI NHẤT theo mốc giờ trong tên (…_YYYYMMDD_HHMMSS.sql.gz), KHÔNG theo
@@ -70,25 +78,33 @@ don_dep() {
         # shellcheck disable=SC2086
         docker start $DA_DUNG >/dev/null 2>&1 || true
     fi
+    rm -rf "$TAM_CHUA_CHE"
     rmdir "$STAGING_DEPLOY_LOCK" 2>/dev/null || true
 }
-trap don_dep EXIT INT TERM
+trap don_dep EXIT
+# Phải THOÁT khi bị ngắt: bẫy chỉ dọn mà không thoát thì script chạy tiếp với bản
+# sao đã bị xoá và khoá đã nhả.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # ── 1. Chọn bản sao lưu ──────────────────────────────────────────────────────
 buoc "1/6  Chọn bản sao lưu"
 if [ -n "$BAN_SAO_SSH" ]; then
-    mkdir -p "$BAN_SAO_DIR"
-    MOI="$(ssh -o BatchMode=yes "$BAN_SAO_SSH" "ls -1 '$BAN_SAO_SSH_DIR'" | moi_nhat || true)"
-    [ -n "$MOI" ] || dung "không thấy bản sao lưu nào trên $BAN_SAO_SSH:$BAN_SAO_SSH_DIR"
-    GOC="${MOI%.sql.gz}"
-    rsync -t -e "ssh -o BatchMode=yes" \
-        "$BAN_SAO_SSH:$BAN_SAO_SSH_DIR/$MOI" \
-        "$BAN_SAO_SSH:$BAN_SAO_SSH_DIR/$MOI.manifest" \
-        "$BAN_SAO_SSH:$BAN_SAO_SSH_DIR/${GOC}_auth.sql.gz" "$BAN_SAO_DIR/"
-    chmod 600 "$BAN_SAO_DIR"/clinicai_production_* 2>/dev/null || true
-    # Giữ 3 bản gần nhất trên máy staging.
-    find "$BAN_SAO_DIR" -name 'clinicai_production_*' -mtime +3 -delete 2>/dev/null || true
-    xong "đã kéo $MOI từ $BAN_SAO_SSH"
+    rm -rf "$TAM_CHUA_CHE"
+    mkdir -p "$(dirname "$TAM_CHUA_CHE")"
+    mkdir -m 700 "$TAM_CHUA_CHE"
+    BAN_SAO_DIR="$TAM_CHUA_CHE"
+    NGUON="$BAN_SAO_SSH:${BAN_SAO_SSH_DIR%/}"
+    SSH_LENH="ssh -o BatchMode=yes -o ConnectTimeout=20"
+    # `rsync --list-only`, KHÔNG `ssh … ls`: khoá `rrsync -ro` chỉ cho rsync. Chọn
+    # theo manifest vì backup-db.sh đặt nó sau cùng — có manifest là bộ đã đủ tệp.
+    DS_TEP="$(rsync --list-only -e "$SSH_LENH" "$NGUON/")" || \
+        dung "không đọc được danh sách bản sao lưu ở $NGUON/ — thử: ssh $BAN_SAO_SSH (khoá, WireGuard, mạng)."
+    MOI="$(printf '%s\n' "$DS_TEP" | awk '{print $NF}' | sed -n 's/\.manifest$//p' | moi_nhat || true)"
+    [ -n "$MOI" ] || dung "không thấy bản sao lưu nào ở $NGUON/"
+    rsync -t --chmod=F600 -e "$SSH_LENH" \
+        "$NGUON/$MOI" "$NGUON/$MOI.manifest" "$NGUON/${MOI%.sql.gz}_auth.sql.gz" "$BAN_SAO_DIR/"
+    xong "đã kéo $MOI từ $BAN_SAO_SSH (chưa che — xoá khi script thoát)"
 fi
 BAN="$(find "$BAN_SAO_DIR" -maxdepth 1 -name 'clinicai_production_*.sql.gz' | moi_nhat || true)"
 [ -n "$BAN" ] || dung "không thấy bản sao lưu nào trong $BAN_SAO_DIR"
@@ -113,21 +129,31 @@ MOC_GIT=""
 # thì bước 5 áp lại một migration đã có (hỏng) hoặc bỏ sót một cái chưa có.
 buoc "2/6  Sổ migration của prod"
 SO_MIGRATION="${SO_MIGRATION:-}"
+SO_BAN_SAO="$(sed -n 's/^migrations=//p' "$MANIFEST" | tr ',' '\n')"
 if [ -z "$SO_MIGRATION" ]; then
-    if docker inspect "$PROD_DB_CONTAINER" >/dev/null 2>&1; then SO_MIGRATION=prod-db; else SO_MIGRATION=theo-git; fi
+    if [ -n "$SO_BAN_SAO" ]; then SO_MIGRATION=theo-ban-sao
+    elif docker inspect "$PROD_DB_CONTAINER" >/dev/null 2>&1; then SO_MIGRATION=prod-db
+    else SO_MIGRATION=theo-git; fi
 fi
 DS_MIGRATION=""
 case "$SO_MIGRATION" in
+    theo-ban-sao)
+        # Đúng nhất: backup-db.sh đọc sổ ngay trước khi dump, cùng một bản sao.
+        DS_MIGRATION="$SO_BAN_SAO"
+        [ "$(printf '%s\n' "$DS_MIGRATION" | grep -c .)" = "$(sed -n 's/^migration_count=//p' "$MANIFEST")" ] || \
+            dung "sổ migration trong $(basename "$MANIFEST") không đủ số dòng đã ghi."
+        ;;
     prod-db)
-        # CHỈ ĐỌC. Giới hạn đã biết: migration áp lên prod SAU giờ sao lưu
-        # (02:15 → 03:30) có trong sổ nhưng chưa có trong bản dump → staging
-        # thiếu đúng migration đó tới đêm sau. Hiếm (áp migration làm ban ngày).
+        # Bản sao chưa kèm sổ (backup-db.sh cũ). CHỈ ĐỌC. Giới hạn đã biết:
+        # migration áp lên prod SAU giờ sao lưu (02:15 → 03:30) có trong sổ nhưng
+        # chưa có trong bản dump → staging thiếu đúng migration đó tới đêm sau.
         DS_MIGRATION="$(docker exec "$PROD_DB_CONTAINER" psql -U postgres -d postgres -tAc \
             "SELECT version FROM supabase_migrations.schema_migrations ORDER BY 1" | tr -d ' \r')"
         ;;
     theo-git)
         # Migration có trên origin/main lúc sao lưu — gần đúng (prod có thể chậm
-        # hơn main). Dùng cho VPS riêng, nơi không đọc được database prod.
+        # hơn main, hoặc đi trước main). Chỉ khi bản sao không kèm sổ VÀ máy này
+        # không có database prod.
         git -C "$STAGING_DIR" fetch -q origin main 2>/dev/null || canh "không fetch được origin/main"
         MOC_COMMIT="$(git -C "$STAGING_DIR" rev-list -1 --before="${MOC_GIT:-now}" origin/main 2>/dev/null || true)"
         [ -n "$MOC_COMMIT" ] || dung "không tìm được commit main lúc $MOC_GIT"

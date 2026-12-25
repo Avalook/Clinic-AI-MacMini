@@ -220,9 +220,10 @@ test_backup_kem_tep_chua_day_cfs() {
   printf 'CHUA-DAY-2-DAI-HON' > "$vps_root/test/clinic-1/ket-qua/bn-1/b.pdf"
   printf 'DA-DAY' > "$vps_root/test/clinic-1/ket-qua/bn-1/c.jpg"
   printf 'DANG-NHAN' > "$vps_root/test/.tam/x.part"
-  # psql giả: database nói a.jpg + b.pdf chưa đẩy (c.jpg đã đẩy).
+  # psql giả: database nói a.jpg + b.pdf chưa đẩy (c.jpg đã đẩy); sổ migration 2 dòng.
   cat > "$FAKE_BIN/psql" <<'PSQL'
 #!/bin/bash
+case "$*" in *schema_migrations*) printf '20260101000000\n20261225100000\n'; exit 0 ;; esac
 printf 'clinic-1/ket-qua/bn-1/a.jpg\t10\n'
 printf 'clinic-1/ket-qua/bn-1/b.pdf\t18\n'
 PSQL
@@ -243,6 +244,9 @@ PSQL
   fi
   grep -qx 'tep_chua_day_count=2' "${archive}.manifest" || fail "manifest does not count pending files"
   grep -qx 'tep_chua_day_source=database' "${archive}.manifest" || fail "manifest does not say the list came from the database"
+  # Sổ migration đi cùng bản sao: staging máy riêng nạp theo đúng sổ này.
+  grep -qx 'migrations=20260101000000,20261225100000' "${archive}.manifest" || fail "manifest does not carry the migration ledger"
+  grep -qx 'migration_count=2' "${archive}.manifest" || fail "manifest does not count the migrations"
 
   # Trần: 12 byte → chỉ a.jpg (cũ trước), b.pdf bị bỏ sót + WARNING.
   rm -rf "$TEST_HOME/backups/clinicai"
@@ -326,6 +330,9 @@ test_backup_creates_verified_archive() {
     fail "auth companion does not contain auth.users"
   grep -qx 'restore_order=auth-then-public' "${archive}.manifest" || \
     fail "manifest does not record the restore order"
+  # Không hỏi được sổ migration thì chỉ thiếu sổ, bản sao vẫn phải ra.
+  grep -qx 'migration_count=0' "${archive}.manifest" || \
+    fail "manifest should say the migration ledger was unreadable"
   status_file="$TEST_HOME/.clinicai/ops/test/backup-status.json"
   [ -f "$status_file" ] || fail "backup did not publish sanitized Ops metadata"
   grep -q '"verified": true' "$status_file" || fail "Ops backup metadata is not verified"

@@ -1,7 +1,10 @@
 [Unit]
 Description=ClinicAI STAGING — nạp bản sao lưu prod mới nhất + che dữ liệu khách
 Documentation=file://@STAGING_DIR@/docs/STAGING.md
-After=docker.service
+# Lỡ giờ thì timer chạy bù ngay lúc bật máy (Persistent): máy văn phòng phải chờ có
+# mạng mới kéo được bản sao lưu.
+After=docker.service network-online.target
+Wants=network-online.target
 Requires=docker.service
 
 # MẪU — scripts/staging-dung-lan-dau.sh thay @STAGING_DIR@ / @USER@ /
