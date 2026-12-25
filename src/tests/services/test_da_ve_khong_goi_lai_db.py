@@ -2,19 +2,17 @@
 
     scripts/test-nhanh.sh src/tests/services/test_da_ve_khong_goi_lai_db.py
 
-Ba chỗ hở của khu "Dịch vụ đã về còn chờ":
+Hai chỗ hở của khu "Dịch vụ đã về còn chờ" (chỗ thứ ba, dấu "đã có kết quả", ở
+``test_da_ve_dau_ket_qua_db.py``):
 
 1. Bỏ món cuối làm vòng đọc đủ điều kiện → khách đang ở nhà nằm "Kết quả cần đọc".
    Lượt đã check-out thì không gọi ai; MỞ LẠI lượt thì lúc ấy mới gọi, đúng một chỗ.
 2. Nút "Đã làm (quên bấm)" dẫn tới màn phòng không có khách → nút cụt.
-3. Món đã có kết quả trông y hệt món chưa ai đụng vào.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
-import uuid
 from typing import Any
 
 import asyncpg
@@ -31,6 +29,7 @@ from tests.services.test_check_in_lai_sau_hoan_tac_db import CLINIC, pool  # noq
 from tests.services.test_mo_phong_dong_tien_db import _lam_xong, _thu
 from tests.services.test_tai_chinh_kb_dich_vu_db import _ca, _luot
 from tests.services.test_thu_tien_xep_phong_mang_sang_db import Ca, _khoa
+from tests.tai_chinh_kb import BEN_NHAN, so_du
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
@@ -112,6 +111,8 @@ async def test_hoan_tac_sau_check_out_cung_khong_goi(pool: asyncpg.Pool) -> None
     ca, v, o = await _sa_xong_xn_chua(pool)
     await _check_out(pool, ca, v)
     kq = await _khong_lam(pool, ca, o["xn"])
+    # Kiểm NGAY sau lần bỏ: hoàn tác tự kéo vòng về "đang thu", che mất lần gọi sai.
+    assert (await _vong(pool, v), await _cho_doc(pool, v)) == (["collecting"], 0)
     await SoSuaChiDinhService(pool).hoan_tac(
         so_id=kq["so_sua_id"], identity=ca.thu_ngan, ly_do="Bấm nhầm"
     )
@@ -135,7 +136,8 @@ async def test_mo_lai_luot_thi_luc_ay_moi_goi_dung_mot_cho(
 async def test_dang_cho_doc_ma_check_out_roi_mo_lai_van_mot_cho(
     pool: asyncpg.Pool,  # noqa: F811
 ) -> None:
-    """Khách đã nằm "Kết quả cần đọc" lúc check-out: mở lại không nhân đôi chỗ."""
+    """Khách đã nằm "Kết quả cần đọc" lúc check-out: mở lại tự trả chỗ cũ, bên nghe
+    ``visit.reopened`` chạy thêm lần nữa không nhân đôi chỗ."""
     ca, v, o = await _sa_xong_xn_chua(pool)
     await _khong_lam(pool, ca, o["xn"])
     assert await _cho_doc(pool, v) == 1
@@ -150,6 +152,18 @@ async def test_chua_check_out_thi_van_goi_nhu_cu(pool: asyncpg.Pool) -> None:  #
     ca, v, o = await _sa_xong_xn_chua(pool)
     await _khong_lam(pool, ca, o["xn"])
     assert (await _vong(pool, v), await _cho_doc(pool, v)) == (["ready"], 1)
+
+
+async def test_luot_ve_giua_chung_cung_khong_goi(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """Lịch bị huỷ sau khi đã check-in: lượt INCOMPLETE mà không có giờ đóng."""
+    ca, v, o = await _sa_xong_xn_chua(pool)
+    await pool.execute(
+        "UPDATE visit SET status = 'INCOMPLETE', incomplete_at = now(),"
+        " incomplete_reason = 'Lịch hẹn bị huỷ' WHERE visit_id = $1::uuid",
+        v,
+    )
+    await _khong_lam(pool, ca, o["xn"])
+    assert (await _vong(pool, v), await _cho_doc(pool, v)) == (["collecting"], 0)
 
 
 async def test_bo_mon_duy_nhat_sau_check_out_thi_vong_dong(
@@ -194,7 +208,7 @@ async def _phong_thay(
     kq = await LuotKhamService(pool).hang_cho(
         identity=ca.dd, room_id=phong or ca.phong, ngay=ngay
     )
-    return order in json.dumps(kq, default=str)
+    return order in {str(q["ref_id"]) for q in kq["hang_cho"]}
 
 
 async def _lui_mot_ngay(pool: asyncpg.Pool, visit: str) -> str:  # noqa: F811
@@ -253,64 +267,18 @@ async def test_chua_phong_nao_nhan_thi_khong_co_nut(
     assert "Chưa phòng nào nhận" in d["ly_do_khong_bam"]
 
 
-# ── Hở 3: thấy được món nào đã có kết quả ──────────────────────────────────
-
-
-async def test_dau_da_co_ket_qua(pool: asyncpg.Pool) -> None:  # noqa: F811
-    ca, v, o = await _sa_xong_xn_chua(pool)
-    await _check_out(pool, ca, v)
-    xn = o["xn"]
-    assert (await _dong(pool, ca, xn))["dau_ket_qua"] is None
-
-    # Đối tác mới nhận mẫu: KHÔNG phải đã có kết quả.
-    await pool.execute(
-        "UPDATE service_order SET doi_tac_cho_tai_lieu_luc = now() WHERE id = $1::uuid",
-        xn,
-    )
-    assert (await _dong(pool, ca, xn))["dau_ket_qua"] == "đối tác đã nhận mẫu"
-
-    await pool.execute(
-        "UPDATE service_order SET ket_qua_luc = now() WHERE id = $1::uuid", xn
-    )
-    assert (await _dong(pool, ca, xn))["dau_ket_qua"] == "đã có kết quả"
-
-
-async def test_lam_ben_ngoai_tep_cho_xac_nhan_chua_phai_ket_qua(
+async def test_cho_o_phong_da_huy_thi_khong_xui_cho_sang_mai(
     pool: asyncpg.Pool,  # noqa: F811
 ) -> None:
+    """Chỗ chờ đã huỷ hẳn: mở lại lượt hay đợi sang mai đều không ra thẻ."""
     ca, v, o = await _sa_xong_xn_chua(pool)
     await _check_out(pool, ca, v)
-    xn = o["xn"]
     await pool.execute(
-        "UPDATE service_order SET ket_qua_luc = now(), node_code = ("
-        "  SELECT code FROM node_definition WHERE clinic_id = $2::uuid"
-        "   AND lam_ben_ngoai ORDER BY code LIMIT 1)"
-        " WHERE id = $1::uuid",
-        xn,
-        CLINIC,
+        "UPDATE queue_entry SET status = 'cancelled' WHERE ref_id = $1::uuid", o["xn"]
     )
-    tep = str(uuid.uuid4())
-    await pool.execute(
-        "INSERT INTO tep_ket_qua (id, clinic_id, clinic_patient_id, service_order_id,"
-        " khoa, loai_tep, mime, so_byte, sha256, tai_len_boi_staff_id,"
-        " xac_nhan_trang_thai)"
-        " SELECT $1::uuid, o.clinic_id, v.clinic_patient_id, o.id, $3, 'PDF',"
-        "        'application/pdf', 10, repeat('a', 64), $4::uuid, 'CHO_XAC_NHAN'"
-        "   FROM service_order o JOIN visit v ON v.visit_id = o.visit_id"
-        "  WHERE o.id = $2::uuid",
-        tep,
-        xn,
-        f"thu/{tep}.pdf",
-        ca.dd.staff_id,
-    )
-    assert (await _dong(pool, ca, xn))["dau_ket_qua"] is None
-    await pool.execute(
-        "UPDATE tep_ket_qua SET xac_nhan_trang_thai = 'HOP_LE',"
-        " xac_nhan_luc = now(), xac_nhan_boi_staff_id = $2::uuid WHERE id = $1::uuid",
-        tep,
-        ca.bac_si.staff_id,
-    )
-    assert (await _dong(pool, ca, xn))["dau_ket_qua"] == "đã có kết quả"
+    d = await _dong(pool, ca, o["xn"])
+    assert d["phong_href"] is None
+    assert d["ly_do_khong_bam"].startswith("Phòng không còn thấy khách này")
 
 
 # ── Hai người bấm cùng lúc ─────────────────────────────────────────────────
@@ -338,3 +306,15 @@ async def test_hai_nguoi_cung_bam_khach_khong_lam(pool: asyncpg.Pool) -> None:  
         )
         == 1
     )
+    await chay_ben_nhan(pool, *BEN_NHAN)
+    async with pool.acquire() as conn:
+        du = await so_du(
+            conn,
+            clinic_id=CLINIC,
+            clinic_patient_id=await conn.fetchval(
+                "SELECT clinic_patient_id::text FROM visit WHERE visit_id = $1::uuid",
+                v,
+            ),
+            luc=await conn.fetchval("SELECT now()"),
+        )
+    assert du.vi == 300_000  # đúng giá xét nghiệm, một lần

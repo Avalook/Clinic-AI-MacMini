@@ -129,6 +129,14 @@ DA_CO_KET_QUA_SQL = """CASE
          ELSE o.ket_qua_luc IS NOT NULL
        END"""
 
+#: "PHIẾU KẾT QUẢ CỦA CHỈ ĐỊNH ĐÃ HOÀN TẤT CHƯA". Hoàn tất phiếu KHÔNG ghi
+#: `ket_qua_luc`, nên hỏi riêng. Bản nháp không tính. Đòi alias `o` (service_order).
+PHIEU_KET_QUA_XONG_SQL = """EXISTS (
+         SELECT 1 FROM public.form_instance f_kq
+          WHERE f_kq.clinic_id = o.clinic_id
+            AND f_kq.service_order_id = o.id
+            AND f_kq.trang_thai = 'READY')"""
+
 #: "YÊU CẦU CỦA VÒNG ĐỌC ĐÃ CÓ KẾT QUẢ CHƯA" — một chỗ cho mọi câu đọc vòng
 #: (chạy lại vòng, "chờ bác sĩ quyết"). Cùng alias với `DA_CO_KET_QUA_SQL`.
 #:

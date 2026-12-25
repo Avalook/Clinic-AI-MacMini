@@ -44,22 +44,33 @@ HOM_NAY_NGAY_SQL = _NGAY_VN.format(cot="now()")
 HOM_NAY_SQL = trong_ngay_sql(HOM_NAY_NGAY_SQL)
 
 
-def phong_con_the_sql(ngay: str) -> str:
-    """Mở màn phòng của chỉ định ``o`` (lượt ``v``) ở ngày ``ngay`` thì có thẻ của nó
-    không — đúng hai điều kiện mà màn phòng dùng."""
-    return f"""EXISTS (
-        SELECT 1 FROM public.queue_entry q
-         WHERE q.clinic_id = o.clinic_id AND q.visit_id = o.visit_id
-           AND q.reason = 'SERVICE' AND q.ref_id = o.id
-           AND q.lane = 'ROOM' AND q.room_id = o.room_id
-           AND {trong_ngay_sql(ngay)}
-           AND {con_hien_sql(f"({ngay} = {HOM_NAY_NGAY_SQL})")})"""
+def the_o_phong_sql(ngay: str) -> str:
+    """Câu đọc ``($1 phòng khám, $2 các chỉ định)``: mở màn phòng của từng chỉ định ở
+    ngày ``ngay`` (biểu thức trên lượt ``v``) thì có thẻ không — đúng hai điều kiện
+    màn phòng dùng. ``con_the`` = ngay bây giờ; ``mai_con_the`` = khi ngày ấy đã qua
+    (thẻ của khách vừa về chỉ hiện lại từ hôm sau). Chỉ định không có dòng = phòng
+    chưa từng có thẻ.
+
+    Đọc cả loạt trong MỘT câu nối, không EXISTS từng dòng: `queue_entry` không có chỉ
+    mục theo chỉ định, hỏi từng dòng là quét cả bảng mỗi lần."""
+    return f"""
+SELECT o.id::text AS order_id,
+       bool_or({con_hien_sql(f"({ngay} = {HOM_NAY_NGAY_SQL})")}) AS con_the,
+       bool_or({con_hien_sql("false")}) AS mai_con_the
+  FROM public.service_order o
+  JOIN public.visit v ON v.clinic_id = o.clinic_id AND v.visit_id = o.visit_id
+  JOIN public.queue_entry q
+    ON q.clinic_id = o.clinic_id AND q.visit_id = o.visit_id
+   AND q.reason = 'SERVICE' AND q.ref_id = o.id
+   AND q.lane = 'ROOM' AND q.room_id = o.room_id
+ WHERE o.clinic_id = $1::uuid AND o.id = ANY($2::uuid[])
+   AND {trong_ngay_sql(ngay)}
+ GROUP BY o.id"""
 
 
 __all__ = [
-    "HOM_NAY_NGAY_SQL",
     "HOM_NAY_SQL",
     "con_hien_sql",
-    "phong_con_the_sql",
+    "the_o_phong_sql",
     "trong_ngay_sql",
 ]

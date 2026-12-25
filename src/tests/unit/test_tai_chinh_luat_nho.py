@@ -96,8 +96,8 @@ def _r(room_id: str | None) -> dict[str, Any]:
         "hen_id": None,
         "hen_luc": None,
         "hen_ghi_chu": None,
-        "luot_hom_nay": False,
         "phong_con_the": room_id is not None,
+        "mai_con_the": room_id is not None,
         "da_co_ket_qua": False,
         "doi_tac_nhan_mau": False,
     }
@@ -112,8 +112,8 @@ def test_link_sang_phong_dung_ngay_dung_dich_vu() -> None:
 def test_phong_khong_con_the_thi_khong_co_nut_ma_co_cau_vi_sao() -> None:
     """25/12/2026: nút dẫn tới màn phòng không có khách là nút cụt."""
     chua_phong = _r(None)
-    ve_hom_nay = {**_r("p1"), "luot_hom_nay": True, "phong_con_the": False}
-    mat_the = {**_r("p1"), "phong_con_the": False}
+    ve_hom_nay = {**_r("p1"), "phong_con_the": False}
+    mat_the = {**ve_hom_nay, "mai_con_the": False}
     cau = []
     for r in (chua_phong, ve_hom_nay, mat_the):
         d = _dong_cho_man(r, True)

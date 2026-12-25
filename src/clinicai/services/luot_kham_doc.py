@@ -43,6 +43,7 @@ from clinicai.services.lan_bac_si import (
 )
 from clinicai.services.lenh_kham_core import ma_uuid as _uuid
 from clinicai.services.luot_kham_chung import (
+    PHIEU_KET_QUA_XONG_SQL,
     _cung_ngay_vn,
     _num,
     _theo_luat_xep_hang,
@@ -216,10 +217,7 @@ class BangLuotKham:
                            lam.phong AS lam_phong,
                            -- Có phiếu kết quả đã hoàn tất để bác sĩ mở đọc
                            -- (nhóm 3 nợ, 24/09) + đã có ai chuyên môn xem chưa.
-                           EXISTS (SELECT 1 FROM form_instance f
-                                    WHERE f.clinic_id = o.clinic_id
-                                      AND f.service_order_id = o.id
-                                      AND f.trang_thai = 'READY') AS co_phieu,
+                           {PHIEU_KET_QUA_XONG_SQL} AS co_phieu,
                            o.da_xem_ket_qua_luc,
                            -- Khách trả TRỰC TIẾP cho đối tác (27/09/2026): đối
                            -- tác đã ghi nhận thu chưa — sổ của khối Đối tác.

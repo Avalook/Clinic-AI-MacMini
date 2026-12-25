@@ -27,9 +27,9 @@ from clinicai.core.clock import iso
 from clinicai.permissions.can import can
 from clinicai.services.co_so_bao_cao import sql_loc_ton
 from clinicai.services.hoan_tac_service import tien_da_thu_cua_chi_dinh
-from clinicai.services.khach_trong_phong import HOM_NAY_NGAY_SQL, phong_con_the_sql
+from clinicai.services.khach_trong_phong import the_o_phong_sql
 from clinicai.services.lenh_kham_core import ma_uuid
-from clinicai.services.luot_kham_chung import DA_CO_KET_QUA_SQL
+from clinicai.services.luot_kham_chung import DA_CO_KET_QUA_SQL, PHIEU_KET_QUA_XONG_SQL
 from clinicai.services.tai_chinh.doc.nghia_vu import sql_luot_da_ve
 from clinicai.services.tai_chinh.ghi.khach_khong_lam import (
     QUYEN_CHI_DINH,
@@ -51,15 +51,9 @@ SELECT o.id::text AS order_id, o.visit_id::text AS visit_id, o.service_name AS t
        coalesce(v.closed_at, o.updated_at) AS luc, v.closed_at AS luot_dong_luc,
        p.clinic_patient_id::text AS patient_id, p.full_name AS ten,
        {_NGAY_LUOT} AS ngay_luot,
-       {_NGAY_LUOT} = {HOM_NAY_NGAY_SQL} AS luot_hom_nay,
-       {phong_con_the_sql(_NGAY_LUOT)} AS phong_con_the,
-       {DA_CO_KET_QUA_SQL} AS da_co_ket_qua,
-       o.doi_tac_cho_tai_lieu_luc IS NOT NULL AS doi_tac_nhan_mau,
        p.patient_code AS ma_bn, h.id::text AS hen_id, h.luc AS hen_luc,
        h.ghi_chu AS hen_ghi_chu
   FROM public.service_order o
-  LEFT JOIN public.node_definition nd
-    ON nd.clinic_id = o.clinic_id AND nd.code = o.node_code
   JOIN public.visit v ON v.clinic_id = o.clinic_id AND v.visit_id = o.visit_id
   LEFT JOIN public.appointment a
     ON a.id = v.appointment_id AND a.clinic_id = v.clinic_id
@@ -79,6 +73,16 @@ SELECT o.id::text AS order_id, o.visit_id::text AS visit_id, o.service_name AS t
    AND ($4::text[] IS NULL OR o.visit_id::text = ANY($4::text[]))
  ORDER BY luc, o.id
 """
+_SQL_KET_QUA = f"""
+SELECT o.id::text AS order_id,
+       ({DA_CO_KET_QUA_SQL} OR {PHIEU_KET_QUA_XONG_SQL}) AS da_co_ket_qua,
+       o.doi_tac_cho_tai_lieu_luc IS NOT NULL AS doi_tac_nhan_mau
+  FROM public.service_order o
+  LEFT JOIN public.node_definition nd
+    ON nd.clinic_id = o.clinic_id AND nd.code = o.node_code
+ WHERE o.clinic_id = $1::uuid AND o.id = ANY($2::uuid[])
+"""
+_SQL_THE_O_PHONG = the_o_phong_sql(_NGAY_LUOT)
 
 
 async def dich_vu_da_ve_con_cho(
@@ -109,6 +113,29 @@ async def dich_vu_da_ve_con_cho(
     return out
 
 
+async def _kem_co_cho_man(
+    conn: asyncpg.Connection, clinic_id: str, rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Thêm cờ mà riêng Việc tồn cần (phòng còn thẻ không, đã có kết quả chưa). Tách
+    khỏi ``_SQL`` để bảng hoá đơn, vốn dùng chung danh sách, không phải tính."""
+    if not rows:
+        return []
+    ids = [r["order_id"] for r in rows]
+    the = {r["order_id"]: r for r in await conn.fetch(_SQL_THE_O_PHONG, clinic_id, ids)}
+    ket_qua = {
+        r["order_id"]: dict(r) for r in await conn.fetch(_SQL_KET_QUA, clinic_id, ids)
+    }
+    out = []
+    for r in rows:
+        t = the.get(r["order_id"])
+        co = {
+            "phong_con_the": bool(t and t["con_the"]),
+            "mai_con_the": bool(t and t["mai_con_the"]),
+        }
+        out.append({**r, **ket_qua[r["order_id"]], **co})
+    return out
+
+
 async def co_quyen_xu_ly(conn: asyncpg.Connection, identity: StaffIdentity) -> bool:
     """Ai được bấm ba nút: người thu tiền dịch vụ hoặc người chỉ định (Q1)."""
     return await can(conn, identity, QUYEN_THU_DV) or await can(
@@ -125,7 +152,7 @@ def _cho_bam_bu(r: dict[str, Any]) -> tuple[str | None, str | None]:
         # Đúng ngày của lượt và đúng dịch vụ.
         ngay = r["ngay_luot"].isoformat()
         return f"/phong/{r['room_id']}?ngay={ngay}&chi_dinh={r['order_id']}", None
-    if r["luot_hom_nay"]:
+    if r["mai_con_the"]:
         return None, (
             "Khách về hôm nay nên phòng không còn thấy khách. Mở lại lượt khám ở"
             " Tiếp đón khách rồi phòng bấm, hoặc chờ sang ngày mai."
@@ -188,11 +215,9 @@ async def da_ve_con_cho(
             or identity.co_vai([ClinicRole.MANAGEMENT])
             or await can(conn, identity, QUYEN_XEM_TAI_CHINH)
         )
-        rows = (
-            await dich_vu_da_ve_con_cho(conn, identity.clinic_id, co_so=cs)
-            if xem
-            else []
-        )
+        cid = identity.clinic_id
+        rows = await dich_vu_da_ve_con_cho(conn, cid, co_so=cs) if xem else []
+        rows = await _kem_co_cho_man(conn, cid, rows)
     cho = [_dong_cho_man(r, co_quyen) for r in rows if r["hen_id"] is None]
     return {
         "duoc_xem": bool(xem),
