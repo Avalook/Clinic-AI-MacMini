@@ -82,6 +82,16 @@ async def _goi(pool: asyncpg.Pool) -> tuple[int, dict[str, Any]]:
 async def test_tin_toi_han_nam_lau_thi_503_tin_moi_thi_khong(
     pool: asyncpg.Pool,
 ) -> None:
+    # DB của worker CI còn tin do tệp khác bỏ lại. Tin nào chạm mốc trễ đúng giữa hai
+    # lần đo thì số tự tăng (CI đỏ 25/12: 1922 so với 1919) → cho chúng trễ hẳn từ đầu.
+    await pool.execute(
+        "UPDATE event_delivery SET created_at = created_at - interval '1 hour',"
+        " next_attempt_at = next_attempt_at - CASE WHEN next_attempt_at <= now()"
+        "   THEN interval '1 hour' ELSE interval '0' END,"
+        " lease_expires_at = lease_expires_at - CASE WHEN lease_expires_at <= now()"
+        "   THEN interval '1 hour' ELSE interval '0' END"
+        " WHERE status IN ('PENDING', 'RETRY', 'IN_PROGRESS')"
+    )
     truoc_ma, truoc = await _goi(pool)
     assert set(truoc["so"]) == set(KHOE)
 
