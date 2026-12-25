@@ -51,6 +51,7 @@ from clinicai.services.hoan_tac_service import tien_thua_cua_luot
 from clinicai.services.hoan_tien_service import hoan_cua_cac_lan_thu
 from clinicai.services.moc_kham_xong import kham_xong_sql
 from clinicai.services.phan_thu import doc_phan_db, so_tien_chuyen_khoan
+from clinicai.services.quay_gon import bo_luot_khong_hien
 from clinicai.services.so_sua_chi_dinh_service import da_bo_cua_cac_luot
 
 if TYPE_CHECKING:
@@ -938,7 +939,6 @@ class CashierBoardService:
                     scope_actor,
                 ),
             }
-        if want_svc:
             khac = [p for p in out["paid"] if p["kind"] != "dich_vu"]
             out["paid"] = khac + [
                 {"visit_id": i["visit_id"], "kind": "dich_vu"}
@@ -946,7 +946,7 @@ class CashierBoardService:
                 if i["visit_id"] not in con_no_dv
                 and (i["visit_id"], "dich_vu") not in cho
             ]
-        return out
+        return out if want_rx else bo_luot_khong_hien(out)
 
 
 def _no_theo_chi_dinh(hd: HoaDon) -> dict[str, int | None]:
