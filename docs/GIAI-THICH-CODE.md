@@ -7747,7 +7747,7 @@ khám đang chạy thật.
 
 | Khối | Giải thích |
 |---|---|
-| `{ admin off }` | Tắt API quản trị của Caddy |
+| `{ admin unix//run/caddy-admin.sock }` | API quản trị của Caddy chỉ mở qua tệp socket TRONG container (không cổng mạng) — deploy `xanh-lam` dùng để chuyển khách |
 | `{$SITE_ADDRESS}` | `:80` → TLS do tunnel lo (mặc định); một tên miền → Caddy tự xin Let's Encrypt |
 | `header { ... }` | HSTS 1 năm, `nosniff`, `X-Frame-Options DENY`, `Referrer-Policy`, `Permissions-Policy` khoá camera/mic/GPS, `-Server` (không lộ stack) |
 | `handle /health` | `respond "ok" 200` — cho healthcheck compose, chạy được cả ở chế độ `:80` |

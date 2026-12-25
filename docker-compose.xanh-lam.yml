@@ -1,0 +1,39 @@
+# BẢN SONG SONG TẠM cho deploy không gián đoạn (DEPLOY_KIEU=xanh-lam).
+#
+# Chỉ scripts/deploy-backend.sh gắn tệp này. Hai service dưới đây chỉ sống vài
+# phút trong một lần deploy rồi bị xoá (scripts/lib/xanh-lam.sh): khách được chuyển
+# sang chúng trong lúc `api` / `dashboard` chính được thay bằng bản mới.
+#
+# Vì sao bản tạm mà không phải hai màu luân phiên: tên container chính không bao
+# giờ đổi, nên Kuma, màn Ops, bot và các script dọn dữ liệu (dừng ĐÚNG TÊN
+# `clinicai_prod-api-1`) chạy y như cũ.
+#
+# `profiles`: `up -d` thường không bao giờ dựng chúng; phải gọi đích danh.
+
+services:
+  api-moi:
+    extends:
+      file: docker-compose.yml
+      service: api
+    profiles: ["xanh-lam"]
+    build: !reset null
+    environment:
+      # Vài phút có HAI api cùng giữ kết nối Postgres (trần chung 100): bản tạm 12,
+      # không lấy đủ 20 như bản chính.
+      POOL_MAX_SIZE: ${XL_POOL_MAX_SIZE:-12}
+    # Bản tạm sống vài phút nên không cần trần dung lượng; driver theo máy chủ để
+    # log của nó vẫn vào journald, tra được sau khi container đã xoá.
+    logging: !override
+      driver: ${XL_LOG_DRIVER:-json-file}
+
+  dashboard-moi:
+    extends:
+      file: docker-compose.yml
+      service: dashboard
+    profiles: ["xanh-lam"]
+    build: !reset null
+    environment:
+      # Giao diện mới chỉ nói chuyện với API mới — không lẫn sang bản đang chạy.
+      CLINIC_API_URL: http://api-moi:8000
+    logging: !override
+      driver: ${XL_LOG_DRIVER:-json-file}

@@ -6,7 +6,10 @@
 #   dr4women.example.com   → Caddy provisions Let's Encrypt certs itself
 #                            (direct-domain mode; open CADDY_HTTPS_PORT=443).
 {
-	admin off
+	# Cổng đổi cấu hình: tệp socket TRONG container, không cổng mạng nào — chỉ người
+	# `docker exec` được vào Caddy mới dùng được. Cần cho deploy không gián đoạn:
+	# `caddy reload` đổi đích mà không ngắt ai (scripts/lib/xanh-lam.sh).
+	admin unix//run/caddy-admin.sock
 	# Log LỖI của Caddy (dial dashboard hỏng, upstream timeout…) cũng in
 	# nguyên `request>uri` — đi qua bộ ghi mặc định này, không qua khối `log`
 	# của site bên dưới. Cắt `?…` y như access log (xem giải thích ở đó).
@@ -77,7 +80,7 @@ http://localhost, http://127.0.0.1 {
 (tai_nguyen_tinh) {
 	@tinh path /manifest.webmanifest /favicon.ico /icon.png /apple-icon.png /pwa/* /logo.png /clinicai-logo.svg
 	handle @tinh {
-		reverse_proxy dashboard:3000 {
+		reverse_proxy {$DASHBOARD_DICH:dashboard}:3000 {
 			@ok status 2xx
 			handle_response @ok {
 				header >Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
@@ -219,8 +222,10 @@ http://localhost, http://127.0.0.1 {
 
 	# Everything else → Next.js dashboard. The dashboard (UI) calls the FastAPI
 	# backend internally at http://api:8000; the API is never exposed publicly.
+	# DASHBOARD_DICH chỉ được truyền trong vài phút của một lần deploy xanh-lam;
+	# bình thường, và sau mỗi lần Caddy khởi động lại, đích là `dashboard`.
 	handle {
-		reverse_proxy dashboard:3000
+		reverse_proxy {$DASHBOARD_DICH:dashboard}:3000
 	}
 }
 
@@ -268,7 +273,7 @@ http://localhost, http://127.0.0.1 {
 	import tai_nguyen_tinh
 
 	handle {
-		reverse_proxy dashboard:3000
+		reverse_proxy {$DASHBOARD_DICH:dashboard}:3000
 	}
 }
 

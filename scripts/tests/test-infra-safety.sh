@@ -615,7 +615,7 @@ test_deploy_rolls_back_when_initial_up_fails() {
 
   mkdir -p "$deploy_repo/scripts/lib" "$previous_repo" "$deploy_secrets" "$deploy_tmp"
   cp "$ROOT/scripts/deploy-backend.sh" "$deploy_repo/scripts/deploy-backend.sh"
-  cp "$ROOT/scripts/lib/gio-kham.sh" "$ROOT/scripts/lib/prod-chan-de.sh" "$deploy_repo/scripts/lib/"
+  cp "$ROOT"/scripts/lib/{gio-kham,prod-chan-de,xanh-lam}.sh "$deploy_repo/scripts/lib/"
   chmod +x "$deploy_repo/scripts/deploy-backend.sh"
   printf '%s\n' 'services: {}' > "$deploy_repo/docker-compose.yml"
   printf '%s\n' 'services: {}' > "$previous_repo/docker-compose.yml"
@@ -649,6 +649,10 @@ if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then
   exit 0
 fi
 if [ "${1:-}" = "tag" ]; then
+  exit 0
+fi
+# `docker ps -aq` (khác `docker compose … ps`): tìm bản tạm sót — không có.
+if [ "${1:-}" = "ps" ]; then
   exit 0
 fi
 if [ "${1:-}" = "inspect" ]; then
@@ -717,7 +721,7 @@ test_deploy_exact_sha_smoke() {
   local deploy_tmp="$TMP_ROOT/deploy-tmp"
   mkdir -p "$deploy_repo/scripts/lib" "$deploy_secrets" "$deploy_tmp"
   cp "$ROOT/scripts/deploy-backend.sh" "$deploy_repo/scripts/deploy-backend.sh"
-  cp "$ROOT/scripts/lib/gio-kham.sh" "$ROOT/scripts/lib/prod-chan-de.sh" "$deploy_repo/scripts/lib/"
+  cp "$ROOT"/scripts/lib/{gio-kham,prod-chan-de,xanh-lam}.sh "$deploy_repo/scripts/lib/"
   chmod +x "$deploy_repo/scripts/deploy-backend.sh"
   cat > "$deploy_secrets/.env.prod" <<'ENV'
 APP_ENV=production
@@ -736,6 +740,7 @@ set -eu
 if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then
   exit 1
 fi
+if [ "${1:-}" = "ps" ]; then exit 0; fi
 if [ "${1:-}" = "inspect" ]; then
   echo healthy
   exit 0
@@ -940,7 +945,7 @@ test_deploy_khong_de_mat_prod() {
   local out="$TMP_ROOT/chan-de.out" status rc a b c
   mkdir -p "$repo/scripts/lib" "$sec" "$tmp"
   cp "$ROOT/scripts/deploy-backend.sh" "$repo/scripts/deploy-backend.sh"
-  cp "$ROOT/scripts/lib/gio-kham.sh" "$ROOT/scripts/lib/prod-chan-de.sh" "$repo/scripts/lib/"
+  cp "$ROOT"/scripts/lib/{gio-kham,prod-chan-de,xanh-lam}.sh "$repo/scripts/lib/"
   cp "$ROOT/.gitignore" "$repo/.gitignore"
   chmod +x "$repo/scripts/deploy-backend.sh"
   printf '%s\n' APP_ENV=production COMPOSE_PROJECT_NAME=clinicai_prod IMAGE_TAG=prod SITE_ADDRESS=:80 \
@@ -949,6 +954,7 @@ test_deploy_khong_de_mat_prod() {
   cat > "$FAKE_BIN/docker" <<'DOCKER'
 #!/bin/bash
 if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then exit 1; fi
+if [ "${1:-}" = "ps" ]; then exit 0; fi
 if [ "${1:-}" = "inspect" ]; then echo healthy; exit 0; fi
 for arg in "$@"; do [ "$arg" = "ps" ] && { echo fake-id; exit 0; }; done
 exit 0

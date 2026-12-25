@@ -14,6 +14,9 @@
 # DEPLOY_CHO_DE_LY_DO="<lý do>" — xem scripts/lib/prod-chan-de.sh.
 #
 # Flow: verify exact source → build → up → health → rollback.
+# DEPLOY_KIEU=xanh-lam (trong .env.prod, hoặc đứng đầu lệnh): dựng bản mới song song
+# rồi mới chuyển khách sang, nhân viên không thấy 502 — docs/DEPLOY-XANH-LAM.md.
+# Mặc định `thuong`: tạo lại container tại chỗ như trước nay.
 # CLINIC_ENV_DIR may point at a separate secrets directory (used by CI checkouts).
 # DB migrations are NOT run here — sao lưu trước, rồi áp riêng bằng
 # scripts/apply-pending-migrations.sh (có người xem). Decoupling schema from code
@@ -171,16 +174,35 @@ file_log() {
   LOG_FILES=()
   if [ -d /var/log/journal ] && [ -f docker-compose.journald.yml ]; then
     LOG_FILES=(-f docker-compose.yml -f docker-compose.journald.yml)
+    export XL_LOG_DRIVER=journald
+  fi
+  # Lớp thêm bản song song tạm. Thư mục bản cũ (đường rollback) có thể chưa có tệp này.
+  if [ "$KIEU" = "xanh-lam" ] && [ -f docker-compose.xanh-lam.yml ]; then
+    [ ${#LOG_FILES[@]} -gt 0 ] || LOG_FILES=(-f docker-compose.yml)
+    LOG_FILES+=(-f docker-compose.xanh-lam.yml)
   fi
 }
-file_log
-COMPOSE=(docker compose --env-file "$ENV_FILE" -p "$PROJECT" ${LOG_FILES[@]+"${LOG_FILES[@]}"})
-echo "==> log container: $([ ${#LOG_FILES[@]} -gt 0 ] && echo journald || echo json-file)"
 
 env_value() {
   local key="$1"
   grep -E "^${key}=" "$ENV_FILE" | head -1 | cut -d= -f2- || true
 }
+
+KIEU="${DEPLOY_KIEU:-$(env_value DEPLOY_KIEU)}"
+KIEU="${KIEU:-thuong}"
+case "$KIEU" in
+  thuong|xanh-lam) ;;
+  *) echo "!! DEPLOY_KIEU phải là thuong hoặc xanh-lam (đang: $KIEU)" >&2; exit 2 ;;
+esac
+# Nạp ở cả kiểu thường: lần xanh-lam trước có thể dừng dở, khách còn ở bản tạm.
+# Kiểm tệp trước: bash 3.2 (Mac) `source` tệp thiếu là thoát MÃ 0 khi có trap EXIT.
+[ -f "$REPO/scripts/lib/xanh-lam.sh" ] || { echo "!! thiếu scripts/lib/xanh-lam.sh" >&2; exit 2; }
+# shellcheck source=lib/xanh-lam.sh
+. "$REPO/scripts/lib/xanh-lam.sh"
+
+file_log
+COMPOSE=(docker compose --env-file "$ENV_FILE" -p "$PROJECT" ${LOG_FILES[@]+"${LOG_FILES[@]}"})
+echo "==> log container: ${XL_LOG_DRIVER:-json-file} · kiểu deploy: $KIEU"
 
 [ "$(env_value APP_ENV)" = "$EXPECTED_APP_ENV" ] || {
   echo "!! APP_ENV in $ENV_FILE must be $EXPECTED_APP_ENV" >&2
@@ -321,8 +343,23 @@ if [ -n "${CLINIC_DB_CONTAINER:-}" ]; then
 fi
 
 echo "==> [2/6] snapshot current images for rollback"
-OLD_API="$(docker image inspect -f '{{.Id}}' "clinicai-api:${TAG}"       2>/dev/null || true)"
-OLD_DASH="$(docker image inspect -f '{{.Id}}' "clinicai-dashboard:${TAG}" 2>/dev/null || true)"
+# Ảnh của container ĐANG CHẠY, không phải ảnh mang thẻ: lần deploy trước bị giết sau
+# bước dựng ảnh thì thẻ đã trỏ sang bản chưa ai chạy. Không có container mới hỏi thẻ.
+# (Bị giết SAU `up` mà chưa kịp kiểm khoẻ thì đây vẫn là bản chưa xác minh.)
+anh_dang_chay() {
+  local cid anh=""
+  cid="$("${COMPOSE[@]}" ps -q "$1" 2>/dev/null | head -1 || true)"
+  [ -z "$cid" ] || anh="$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || true)"
+  { [ -n "$anh" ] && docker image inspect -f '{{.Id}}' "$anh" 2>/dev/null; } || \
+    docker image inspect -f '{{.Id}}' "clinicai-$1:${TAG}" 2>/dev/null || true
+}
+OLD_API="$(anh_dang_chay api)"
+OLD_DASH="$(anh_dang_chay dashboard)"
+# GIỮ ảnh cũ bằng một thẻ riêng (25/12/2026). Kho ảnh containerd (VPS đang dùng) xoá
+# ảnh ngay khi mất thẻ cuối, mà bước dựng ảnh dời thẻ :prod sang bản mới — nên lúc
+# rollback `docker tag <id cũ>` báo "No such image" và không quay về được.
+[ -z "$OLD_API" ]  || docker tag "$OLD_API"  "clinicai-api:${TAG}-truoc"
+[ -z "$OLD_DASH" ] || docker tag "$OLD_DASH" "clinicai-dashboard:${TAG}-truoc"
 ACTIVE_STATE_FILE="${ENV_DIR}/.active-state-${ENVN}"
 PREVIOUS_RELEASE=""
 PREVIOUS_ENV_FILE=""
@@ -342,6 +379,11 @@ if [ -n "$PREVIOUS_ENV_FILE" ]; then
   fi
 fi
 
+if ! xl_don_lan_truoc || { [ "$KIEU" = "xanh-lam" ] && ! xl_kiem_truoc; }; then
+  echo "!! CHƯA LÀM GÌ. Deploy kiểu cũ (nhân viên thấy 502 khoảng một phút): thêm DEPLOY_KIEU=thuong đứng đầu lệnh." >&2
+  exit 5
+fi
+
 echo "==> [3/6] build"
 "${COMPOSE[@]}" build
 
@@ -358,6 +400,16 @@ remove_disabled_services() {
 }
 remove_disabled_services
 
+# Khách sang bản tạm TRƯỚC khi đụng bản chính. Hỏng thì bản cũ vẫn phục vụ nguyên vẹn.
+KHACH_O_TAM=0
+if [ "$KIEU" = "xanh-lam" ]; then
+  xl_giu_dong_ra "${ENV_DIR}/.deploy-xanh-lam.log"
+  xl_len_ban_tam || exit 1
+  KHACH_O_TAM=1
+elif [ -n "$(xl_cid_tam)" ]; then
+  KHACH_O_TAM=1  # lần trước dừng dở và bản chính đang hỏng: lần này sửa nó
+fi
+
 echo "==> [4/6] up -d"
 # `set -e` would abort the whole script here, which skips the rollback below and
 # leaves production DOWN — the one outcome the rollback exists to prevent. A new
@@ -371,12 +423,12 @@ fi
 
 # CADDYFILE MỚI PHẢI THẬT SỰ ĐƯỢC NẠP (27/09/2026). Caddyfile gắn vào container
 # dạng MỘT FILE: git thay file = inode mới, container vẫn đọc inode CŨ; `up -d`
-# không tạo lại Caddy vì cấu hình compose không đổi; `admin off` nên không
-# `caddy reload` được. Nghĩa là sửa Caddyfile rồi deploy "xong" mà Caddy vẫn chạy
-# bản cũ tới lần khởi động lại tình cờ nào đó. So nội dung Caddy ĐANG THẤY với
+# không tạo lại Caddy vì cấu hình compose không đổi. Nghĩa là sửa Caddyfile rồi
+# deploy "xong" mà Caddy vẫn chạy bản cũ tới lần khởi động lại tình cờ nào đó. So nội dung Caddy ĐANG THẤY với
 # file trong repo; khác thì kiểm bản mới bằng chính env của container rồi mới
 # restart (chập chờn ~1 giây). Bản mới hỏng thì GIỮ bản cũ đang chạy.
-if [ "$UP_OK" = "1" ]; then
+# Khách đang ở bản tạm thì không qua đây: Caddyfile mới được nạp lúc đưa khách về.
+if [ "$UP_OK" = "1" ] && [ "$KHACH_O_TAM" = "0" ]; then
   caddy_cid="$("${COMPOSE[@]}" ps -q caddy 2>/dev/null || true)"
   caddy_file="$(env_value CADDY_FILE)"
   caddy_file="${caddy_file:-./caddy/Caddyfile}"
@@ -478,19 +530,29 @@ if [ "${DEPLOY_OK:-0}" != "1" ]; then
     # see no explanation at all. Say what happened — this is the worst case and
     # the one where a clear message matters most.
     ROLLBACK_UP_OK=1
-    "${COMPOSE[@]}" up -d || ROLLBACK_UP_OK=0
+    if [ "$KHACH_O_TAM" = "1" ]; then
+      xl_up_lui || ROLLBACK_UP_OK=0
+    else
+      "${COMPOSE[@]}" up -d || ROLLBACK_UP_OK=0
+    fi
     if [ "$ROLLBACK_UP_OK" != "1" ]; then
       echo "!! rollback compose up failed — the stack is DOWN, intervene manually" >&2
     elif wait_for_health; then
       echo "   rollback health verified. Investigate the failed release logs."
+      if [ "$KHACH_O_TAM" = "1" ] && xl_ve_ban_chinh "$PREVIOUS_RELEASE"; then KHACH_O_TAM=0; fi
     else
       echo "!! rollback was attempted but health verification FAILED" >&2
     fi
+    [ "$KHACH_O_TAM" = "0" ] || xl_loi "bản tạm (dashboard-moi, api-moi) CÒN CHẠY và có thể đang phục vụ khách — đừng xoá; sửa rồi deploy lại."
   else
     echo "   no complete previous release (source + images) to roll back to. Stack left up for inspection."
   fi
   exit 1
 fi
+
+# Bản chính đã là bản mới và khoẻ — đưa khách về, xoá bản tạm. Không về được thì vẫn
+# ghi mốc bên dưới (prod ĐÃ là bản mới, thiếu mốc là lần sau lùi nhầm bản) rồi mới báo lỗi.
+if [ "$KHACH_O_TAM" = "1" ] && xl_ve_ban_chinh "$REPO"; then KHACH_O_TAM=0; fi
 
 printf 'source=%s\nenv=%s\n' "$RELEASE_SOURCE" "$ENV_FILE" > "${ACTIVE_STATE_FILE}.tmp"
 mv "${ACTIVE_STATE_FILE}.tmp" "$ACTIVE_STATE_FILE"
@@ -572,4 +634,8 @@ if [ -d "$OPS_DIR_DA_GIAI" ]; then
   echo "==> mốc deploy ghi vào ${OPS_DIR_DA_GIAI}/deploy-status.json"
 fi
 
+if [ "$KHACH_O_TAM" = "1" ]; then
+  xl_loi "bản mới ĐÃ chạy và đã ghi mốc, nhưng khách còn ở bản tạm. Đừng xoá dashboard-moi / api-moi; kiểm Caddy rồi deploy lại."
+  exit 6
+fi
 echo "==> deploy ($ENVN) complete."

@@ -65,8 +65,8 @@ async def q(pool: asyncpg.Pool) -> Quay:
 
 
 async def tao_quay(pool: asyncpg.Pool) -> Quay:
-    """Một lượt đã khám xong, kèm thu ngân / dược sĩ / bác sĩ riêng."""
-    duoi = uuid.uuid4().hex[:8]
+    """Lượt đã khám xong, đủ người. Mã TOÀN CHỮ: ô tìm so phần số của mã với SĐT."""
+    duoi = uuid.uuid4().hex[:8].translate(str.maketrans("0123456789", "ghijklmnpq"))
     async with pool.acquire() as conn:
         loc = await conn.fetchval(
             "SELECT id::text FROM clinic_location WHERE clinic_id = $1::uuid"

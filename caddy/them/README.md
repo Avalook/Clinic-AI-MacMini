@@ -9,7 +9,7 @@ viết ra, ví dụ `staging.caddy` do `scripts/staging-dung-lan-dau.sh` viết 
 `deploy-backend.sh` không từ chối deploy.
 
 Sửa tay một tệp ở đây xong phải: kiểm (`caddy validate`) rồi khởi động lại Caddy
-prod — `admin off` nên không `caddy reload` được. Script staging làm đủ hai bước.
+prod. Script staging làm đủ hai bước.
 
 Lưu ý: deploy prod mà phải ROLLBACK thì compose chạy từ thư mục bản cũ (bản sao
 `git archive`, không có tệp ở đây) → site phụ mất tới lần deploy prod sau, hoặc

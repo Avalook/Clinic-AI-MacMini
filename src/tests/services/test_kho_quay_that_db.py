@@ -629,7 +629,7 @@ async def test_hoan_tac_ngay_sau_khong_sua_so_ca_cu(co: Co) -> None:
     pid = await _mo(co)
     await _dem(co, pid, drug, 7)
     goc = await _chot(co, pid)
-    moc = datetime.now(CLINIC_TZ)
+    moc = (await co.q.pool.fetchval("SELECT clock_timestamp()")).astimezone(CLINIC_TZ)
     dau_ngay = moc - timedelta(days=1)
 
     async def xnt() -> list[dict[str, Any]]:
@@ -639,7 +639,7 @@ async def test_hoan_tac_ngay_sau_khong_sua_so_ca_cu(co: Co) -> None:
             )
 
     truoc = await xnt()
-    await asyncio.sleep(0.01)
+    await asyncio.sleep(0.01)  # mốc theo giờ DB: máy ảo Docker lệch Mac tới 100 ms
     await _hoan_tac(co.q, lan)
     # Thuốc về quầy HÔM NAY: khoảng đã qua và phiếu đã chốt không đổi.
     sau = await xnt()

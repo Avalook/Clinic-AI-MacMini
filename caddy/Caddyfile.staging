@@ -43,7 +43,7 @@ http://localhost, http://127.0.0.1 {
 (tai_nguyen_tinh) {
 	@tinh path /manifest.webmanifest /favicon.ico /icon.png /apple-icon.png /pwa/* /logo.png /clinicai-logo.svg
 	handle @tinh {
-		reverse_proxy dashboard:3000 {
+		reverse_proxy {$DASHBOARD_DICH:dashboard}:3000 {
 			@ok status 2xx
 			handle_response @ok {
 				header >Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
@@ -109,6 +109,6 @@ Disallow: /
 	import tai_nguyen_tinh
 
 	handle {
-		reverse_proxy dashboard:3000
+		reverse_proxy {$DASHBOARD_DICH:dashboard}:3000
 	}
 }

@@ -62,6 +62,8 @@ SHA đã thử trên staging. Staging chỉ chạy một bản — deploy PR l�
    `DEPLOY_CHO_DE_LY_DO="<lý do ≥ 10 ký tự>"` đầu lệnh — ghi vào mốc deploy.
    Lần deploy ĐẦU TIÊN mang chốt này chưa được nó bảo vệ (chốt nằm trong chính
    bản mới): người soạn tự kiểm `git merge-base --is-ancestor <sha mốc> <sha mới>`.
+   **Không gián đoạn:** `DEPLOY_KIEU=xanh-lam` (mặc định tắt; chỉ dùng khi staging đã
+   rời VPS và migration của đợt chạy được với cả bản cũ lẫn bản mới) — `docs/DEPLOY-XANH-LAM.md`.
 6. Kiểm: dòng `deployment verified at <sha>` **đúng SHA đã soát**; container api
    được tạo lại, log api 0 lỗi, `/health/su-kien` ok, 0 sự kiện kẹt.
 

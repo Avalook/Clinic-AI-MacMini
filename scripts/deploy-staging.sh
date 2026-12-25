@@ -123,6 +123,10 @@ if [ "$STAGING_KIEU" = "chung" ] && [ -r /proc/meminfo ]; then
 fi
 OLD_API="$(docker image inspect -f '{{.Id}}' clinicai-api:staging 2>/dev/null || true)"
 OLD_DASH="$(docker image inspect -f '{{.Id}}' clinicai-dashboard:staging 2>/dev/null || true)"
+# Giữ ảnh cũ bằng thẻ riêng: kho ảnh containerd xoá ảnh ngay khi thẻ :staging dời đi,
+# và đường quay về bên dưới sẽ báo "No such image" (cùng lỗi ở deploy-backend.sh).
+[ -z "$OLD_API" ]  || docker tag "$OLD_API"  clinicai-api:staging-truoc
+[ -z "$OLD_DASH" ] || docker tag "$OLD_DASH" clinicai-dashboard:staging-truoc
 compose_app config --quiet
 BAT_DAU=$(date +%s)
 # Dựng TỪNG ảnh một (không song song): hai bước nặng — `next build` và cài gói
