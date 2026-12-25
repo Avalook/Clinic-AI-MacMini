@@ -225,6 +225,8 @@ export default function QuayThuNgan({
   const [daThu, setDaThu] = useState<DaThu[]>([]);
   const [cho, setCho] = useState<ChoXacMinh[]>([]);
   const [ngayKhac, setNgayKhac] = useState<NgayKhac[]>([]);
+  // Lượt đã thu xong mà máy chủ không gửi xuống (màn chỉ đếm, không vẽ).
+  const [luotAn, setLuotAn] = useState(0);
   const [loi, setLoi] = useState<string | null>(null);
   const [xong, setXong] = useState<string | null>(null);
   const [dangThu, setDangThu] = useState<string | null>(null);
@@ -276,6 +278,7 @@ export default function QuayThuNgan({
             paid?: DaThu[];
             cho_xac_minh?: ChoXacMinh[];
             ngay_khac_con_cho?: NgayKhac[];
+            dem?: { luot_an?: number };
             error?: string;
           }
         | null;
@@ -285,6 +288,7 @@ export default function QuayThuNgan({
         paid: d?.paid ?? [],
         cho: d?.cho_xac_minh ?? [],
         ngayKhac: d?.ngay_khac_con_cho ?? [],
+        luotAn: d?.dem?.luot_an ?? 0,
       };
     } catch {
       return { loi: "Mất kết nối tới máy chủ." };
@@ -292,26 +296,13 @@ export default function QuayThuNgan({
   }, [quay, ngay, ca, coSo]);
 
   const nhan = useCallback(
-    (kq: {
-      items?: Luot[];
-      paid?: DaThu[];
-      cho?: ChoXacMinh[];
-      ngayKhac?: NgayKhac[];
-      loi?: string;
-    }) => {
-      if (kq.loi) {
-        setLoi(kq.loi);
-        setDs(null);
-        setDaThu([]);
-        setCho([]);
-        setNgayKhac([]);
-        return;
-      }
-      setLoi(null);
-      setDs(kq.items ?? []);
+    (kq: Awaited<ReturnType<typeof doc>>) => {
+      setLoi(kq.loi ?? null);
+      setDs(kq.loi ? null : (kq.items ?? []));
       setDaThu(kq.paid ?? []);
       setCho(kq.cho ?? []);
       setNgayKhac(kq.ngayKhac ?? []);
+      setLuotAn(kq.luotAn ?? 0);
     },
     [],
   );
@@ -631,7 +622,7 @@ export default function QuayThuNgan({
   const lienQuan = (l: Luot) =>
     (quay !== "thuoc" && (l.services.length > 0 || choQuyet(l))) ||
     (quay !== "dich_vu" && l.drugs.length > 0);
-  const daXong = ds.filter((l) => lienQuan(l) && !conCho.includes(l)).length;
+  const daXong = luotAn + ds.filter((l) => lienQuan(l) && !conCho.includes(l)).length;
 
   // Chốt một chiều: đã thấy lượt của liên kết một lần thì sau đó nó rời hàng chờ
   // (thu xong) là chuyện thường — mẫu "lưu thông tin từ lần render trước" của React.

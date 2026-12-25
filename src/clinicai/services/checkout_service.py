@@ -54,6 +54,7 @@ from clinicai.services.hanh_trinh_khach_service import doc_hanh_trinh_khach
 from clinicai.services.luot_kham_chung import CHI_DINH_CON_VIEC_GIU_LUOT_SQL
 from clinicai.services.luot_kham_rules import hien_so_do_buoi, nhan_nguon_sinh_hieu
 from clinicai.services.luot_treo import dieu_kien_luot_treo
+from clinicai.services.no_khi_ve_lo import gan_trang_thai_tien
 from clinicai.services.sinh_hieu_buoi import sinh_hieu_cua_buoi
 from clinicai.services.xem_luot_service import doc_su_kien_luot
 
@@ -361,7 +362,7 @@ class CheckoutService:
             identity.clinic_id,
             visit_id,
         )
-        [row] = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, [raw])
+        [row] = await gan_trang_thai_tien(conn, identity.clinic_id, [raw])
         return {
             "already_closed": False,
             "blockers": build_blockers(row),
@@ -378,7 +379,7 @@ class CheckoutService:
             )
             if raw is None:
                 raise ValidationError("Không tìm thấy lượt khám ở phòng khám này.")
-            [row] = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, [raw])
+            [row] = await gan_trang_thai_tien(conn, identity.clinic_id, [raw])
 
         blockers = build_blockers(row)
         return {
@@ -427,7 +428,7 @@ class CheckoutService:
                 _vn_day_start(),
                 identity.location_id or None,
             )
-            rows = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, rows)
+            rows = await gan_trang_thai_tien(conn, identity.clinic_id, rows)
 
         canh_bao_neu_day("thu_ngan.cho_dong_luot", len(rows), 300)
         out: list[dict[str, Any]] = []
@@ -478,7 +479,7 @@ class CheckoutService:
             )
             if chung_raw is None:
                 return {"ok": False, "visit_id": visit_id}
-            [chung] = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, [chung_raw])
+            [chung] = await gan_trang_thai_tien(conn, identity.clinic_id, [chung_raw])
 
             # LUỒNG MỚI (lượt có phiên khám) đọc bước từ chính dữ liệu luồng mới:
             # check-in → đo sinh hiệu → các phiên khám → từng chỉ định. Bản cũ
@@ -709,7 +710,7 @@ class CheckoutService:
                 CLOSE_NODE,
                 identity.location_id or None,
             )
-            rows = await _gan_doi_tac_tu_thu(conn, identity.clinic_id, rows)
+            rows = await gan_trang_thai_tien(conn, identity.clinic_id, rows)
 
         return [
             {
@@ -1053,54 +1054,6 @@ def _vn_day_start() -> datetime:
 
 
 # ── Luật thuần ─────────────────────────────────────────────────────────────
-
-
-async def _gan_doi_tac_tu_thu(
-    conn: asyncpg.Connection, clinic_id: str, rows: Sequence[Any]
-) -> list[dict[str, Any]]:
-    """Gắn trạng thái còn nợ từ hoá đơn máy chủ cho từng lượt.
-
-    Không suy từ việc đã từng có phiếu thu: một lượt 0đ có thể không có phiếu,
-    còn lượt đã thu có thể vừa phát sinh dịch vụ mới.
-    """
-    from clinicai.services.bill_service import hoa_don_con_no, tinh_hoa_don
-    from clinicai.services.cong_no_service import no_khi_ve
-    from clinicai.services.tien_thua_service import tien_thua_khi_ve
-
-    out: list[dict[str, Any]] = []
-    for r in rows:
-        d = dict(r)
-        d["doi_tac_tu_thu"] = False
-        d["con_no_dich_vu"] = False
-        d["con_no_thuoc"] = False
-        if d.get("visit_id") is not None:
-            visit_id = str(d["visit_id"])
-            dich_vu = await hoa_don_con_no(conn, clinic_id=clinic_id, visit_id=visit_id)
-            d["doi_tac_tu_thu"] = dich_vu.chi_doi_tac_thu
-            d["con_no_dich_vu"] = bool(dich_vu.van_de or dich_vu.tong > 0)
-            # NỢ KHI VỀ (01/10/2026) — khoản đã làm/đã mua mà chưa thu: CHẶN
-            # check-out (không vượt bằng lý do) trừ khi đã ghi nợ phủ đủ.
-            d["no_khi_ve"] = (
-                await no_khi_ve(
-                    conn, clinic_id=clinic_id, visit_id=visit_id, hd_dich_vu=dich_vu
-                )
-            ).cho_api()
-            # TIỀN THỪA (Tuyền chốt 06/10/2026, E2a): còn tiền thừa chưa hoàn /
-            # chưa "giữ lại" (kèm lý do) → chặn check-out, nhưng hai lối qua
-            # ngay trong hộp. `chan` của no_khi_ve gộp cả hai để mọi nút
-            # Check-out khoá đúng; `chan_no` giữ nghĩa cũ (chỉ nợ).
-            tt = await tien_thua_khi_ve(conn, clinic_id, visit_id)
-            nkv = d["no_khi_ve"]
-            nkv["chan_no"] = bool(nkv.get("chan"))
-            nkv["tien_thua"] = tt
-            nkv["chan"] = bool(nkv.get("chan")) or bool(tt["chan"])
-            if d.get("has_drug") and not d.get("paid_drug"):
-                thuoc = await tinh_hoa_don(
-                    conn, clinic_id=clinic_id, visit_id=visit_id, kind="thuoc"
-                )
-                d["con_no_thuoc"] = bool(thuoc.van_de or thuoc.tong > 0)
-        out.append(d)
-    return out
 
 
 def build_blockers(row: dict[str, Any]) -> list[dict[str, Any]]:

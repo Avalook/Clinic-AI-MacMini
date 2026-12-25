@@ -31,6 +31,7 @@ import structlog
 
 from clinicai.api.exceptions import NotFoundError, ValidationError
 from clinicai.api.identity import ClinicRole, StaffIdentity
+from clinicai.services.chuong_sql import CHUONG_50_DAU_SQL
 
 logger = structlog.get_logger()
 
@@ -312,48 +313,18 @@ class ThongBaoService:
         NHANH (03/11/2026, đo trên prod): ~30k thông báo "kết quả về" mở mãi,
         câu cũ xếp cả 28k hàng theo chuỗi gộp dài + join hai bảng TRƯỚC khi gộp
         → xếp tràn ra đĩa (work_mem 4MB), ~400ms × 85k lượt, câu tốn nhất prod.
-        Giờ: lọc + gộp trên cột của chính `thong_bao`, khoá gộp là md5 (32 ký
-        tự), chỉ join cho 50 hàng cuối. Kết quả đã so khớp từng byte với câu cũ."""
+        Giờ: lọc + gộp trên cột của chính `thong_bao`, chỉ join cho 50 hàng cuối.
+
+        NHANH HƠN (25/12/2026): câu ấy vẫn đọc MỌI thông báo còn mở của vai (CSKH
+        9.300 hàng, quét cả bảng 145k) để lấy 50 — mà chuông kêu là mọi tab hỏi
+        cùng lúc. Nay mỗi vai đi dọc chỉ mục từ mới tới cũ và DỪNG ở 50; hàng bị
+        gộp nhận ra bằng một lần tra "có hàng cùng sự việc, tới trước, tôi cũng
+        thấy" thay cho xếp cả tập. Kết quả so khớp từng byte với câu cũ
+        (`test_chuong_nhanh_db`)."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                """
-                WITH cua_toi AS (
-                SELECT t.id, t.clinic_id, t.muc_do, t.tieu_de, t.noi_dung,
-                       t.duong_dan, t.tao_luc, t.da_doc_luc, t.nguon, t.nguon_id,
-                       t.nguoi_goi_staff_id,
-                       -- Cùng sự việc (nguồn + mã nguồn + chữ) ghi cho nhiều vai
-                       -- của tôi → chỉ giữ MỘT hàng. Không có mã nguồn thì không
-                       -- gộp (mỗi hàng là một việc riêng; md5 không bao giờ
-                       -- trùng dạng uuid có gạch nên hai nhánh không lẫn nhau).
-                       row_number() OVER (
-                           PARTITION BY CASE WHEN t.nguon_id IS NOT NULL
-                                THEN md5(concat_ws('|', t.nguon, t.nguon_id,
-                                                   t.tieu_de, coalesce(t.noi_dung, '')))
-                                ELSE t.id::text END
-                           ORDER BY t.tao_luc, t.id) AS rn
-                  FROM public.thong_bao t
-                 WHERE t.clinic_id = $1::uuid
-                   AND t.da_xu_ly_luc IS NULL
-                   AND (t.vai_nhan = ANY($2::text[])
-                        OR t.nguoi_nhan_staff_id = $3::uuid)
-                   AND NOT EXISTS (
-                       SELECT 1 FROM public.thong_bao_an_cua_toi a
-                        WHERE a.clinic_id = t.clinic_id
-                          AND a.staff_id = $3::uuid
-                          AND a.thong_bao_id = t.id
-                   )
-                   -- "Chỉ định bị bỏ" không có nút Xong: hết ngày thì thôi hiện
-                   -- (việc của buổi khám ấy) — sổ vẫn giữ ở Lịch sử sửa.
-                   AND NOT (t.nguon = 'bo_chi_dinh'
-                            AND t.tao_luc < (date_trunc(
-                                    'day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh')
-                                AT TIME ZONE 'Asia/Ho_Chi_Minh'))
-                ), dau AS (
-                SELECT * FROM cua_toi
-                 WHERE rn = 1
-                 ORDER BY (muc_do = 'KHAN') DESC, tao_luc DESC
-                 LIMIT 50
-                )
+                f"""
+                WITH dau AS ({CHUONG_50_DAU_SQL})
                 SELECT d.id::text,
                        d.muc_do,
                        d.tieu_de,

@@ -40,82 +40,12 @@ from clinicai.api.identity import StaffIdentity
 from clinicai.core.tran import canh_bao_neu_day
 from clinicai.events.catalogue import CongNoDaGhi, CongNoDaHuy
 from clinicai.events.emit import emit_event, nguoi
-from clinicai.services.bill_service import (
-    CLINIC,
-    HoaDon,
-    hoa_don_con_no,
-    tinh_hoa_don,
-)
-from clinicai.services.moc_kham_xong import kham_xong_sql
+from clinicai.services.bill_service import CLINIC, HoaDon
 
 DICH_VU = "dich_vu"
 #: Trần danh sách truy thu trên báo cáo (tổng không bị cắt).
 _TRAN_DS = 500
 THUOC = "thuoc"
-
-#: Chỉ định đã/đang làm — khách đã nhận dịch vụ (không tính đã huỷ / không làm).
-_DA_LAM_SQL = """
-SELECT o.id::text AS id, o.selection_status
-  FROM public.service_order o
- WHERE o.clinic_id = $1::uuid AND o.visit_id = $2::uuid
-   AND o.exec_status IN ('in_progress', 'performed')
-   AND coalesce(o.execution_status, 'PENDING')
-       IN ('PENDING', 'IN_PROGRESS', 'COMPLETED')
-   AND o.selection_status IN ('SELECTED', 'PENDING')
-"""
-
-#: Dòng thuốc quầy đã ghi khách mua / đã cấp mà chưa có lần thu nào giữ phủ.
-_THUOC_CHUA_THU_SQL = """
-SELECT r.id::text AS id
-  FROM public.prescription r
- WHERE r.clinic_id = $1::uuid AND r.visit_id = $2::uuid
-   AND r.removed_at IS NULL
-   AND r.refusal_reason IS NULL
-   AND (coalesce(r.purchased_qty, 0) > 0 OR coalesce(r.dispensed_qty, 0) > 0)
-   AND NOT EXISTS (
-       SELECT 1 FROM public.payment_bill_line bl
-         JOIN public.payment_cycle c
-           ON c.clinic_id = bl.clinic_id AND c.payment_cycle_id = bl.payment_cycle_id
-        WHERE bl.clinic_id = r.clinic_id
-          AND bl.source_type = 'prescription' AND bl.source_id = r.id::text
-          AND c.status IN ('PENDING_VERIFICATION', 'PAID'))
-   -- Lần thu thuốc ĐỜI CŨ không có dòng hoá đơn: không truy được dòng nào đã
-   -- trả — không đoán thành nợ (đối soát tài chính lo).
-   AND NOT EXISTS (
-       SELECT 1 FROM public.payment_cycle c
-        WHERE c.clinic_id = r.clinic_id AND c.visit_id = r.visit_id
-          AND c.kind = 'thuoc' AND c.status IN ('PENDING_VERIFICATION', 'PAID')
-          AND NOT EXISTS (
-              SELECT 1 FROM public.payment_bill_line bl
-               WHERE bl.clinic_id = c.clinic_id
-                 AND bl.payment_cycle_id = c.payment_cycle_id))
-"""
-
-#: Quầy thu DỊCH VỤ nhận lượt này chưa — cùng điều kiện danh sách quầy
-#: (`cashier_board_service`) và lệnh thu (`_kiem_luot_thu`): đã khám xong, hoặc
-#: đã có chỉ định. Chưa → nút "Thu ngay" không dẫn vào ngõ cụt; chỉ còn Ghi nợ.
-_QUAY_NHAN_DV_SQL = (
-    """
-SELECT ("""
-    + kham_xong_sql("v")
-    + """
-        OR EXISTS (SELECT 1 FROM public.service_order o
-                    WHERE o.clinic_id = v.clinic_id AND o.visit_id = v.visit_id
-                      AND o.selection_status IS NOT NULL
-                      AND o.exec_status NOT IN ('draft', 'cancelled')))
-  FROM public.visit v
- WHERE v.clinic_id = $1::uuid AND v.visit_id = $2::uuid
-"""
-)
-
-_GHI_NO_MO_SQL = """
-SELECT n.id::text AS id, n.so_tien, n.ly_do, n.ghi_luc, n.dong,
-       s.full_name AS nguoi_ghi
-  FROM public.cong_no n
-  LEFT JOIN public.staff s ON s.id = n.ghi_boi
- WHERE n.clinic_id = $1::uuid AND n.visit_id = $2::uuid
-   AND n.trang_thai = 'CHUA_THU'
-"""
 
 
 def tien_vn(so: int | float | None) -> str:
@@ -287,39 +217,14 @@ async def no_khi_ve(
     ``hd_dich_vu``: hoá đơn còn nợ nơi gọi đã dựng (không ``coi_nhu_chon``) —
     dùng lại khi lượt không có chỉ định đã làm mà khách chưa chốt.
     """
-    da_lam = await conn.fetch(_DA_LAM_SQL, clinic_id, visit_id)
-    chua_chot = [r["id"] for r in da_lam if r["selection_status"] == "PENDING"]
-    if hd_dich_vu is None or chua_chot:
-        hd_dich_vu = await hoa_don_con_no(
-            conn, clinic_id=clinic_id, visit_id=visit_id, coi_nhu_chon=chua_chot
-        )
-    no = NoKhiVe(
-        visit_id=visit_id,
-        dong=loc_no_dich_vu(hd_dich_vu, [r["id"] for r in da_lam]),
-    )
-    thuoc_ids = [
-        r["id"] for r in await conn.fetch(_THUOC_CHUA_THU_SQL, clinic_id, visit_id)
-    ]
-    if thuoc_ids:
-        hd_thuoc = await tinh_hoa_don(
-            conn, clinic_id=clinic_id, visit_id=visit_id, kind=THUOC
-        )
-        no.dong.extend(loc_no_thuoc(hd_thuoc, thuoc_ids))
-    loai = no.loai_co_no()
-    if DICH_VU in loai:
-        no.thu_ngay[DICH_VU] = bool(
-            await conn.fetchval(_QUAY_NHAN_DV_SQL, clinic_id, visit_id)
-        )
-    if THUOC in loai:
-        # Dòng thuốc nợ là dòng của đơn còn hiệu lực → quầy thuốc nhận.
-        no.thu_ngay[THUOC] = True
-    ghi = await conn.fetchrow(_GHI_NO_MO_SQL, clinic_id, visit_id)
-    if ghi is not None:
-        g = dict(ghi)
-        if isinstance(g.get("dong"), str):
-            g["dong"] = json.loads(g["dong"])
-        no.ghi_no = g
-    return no
+    # Nhập trễ: no_khi_ve_lo dùng lại NoKhiVe và hai bộ lọc ở đây (vòng nhập).
+    from clinicai.services.no_khi_ve_lo import no_khi_ve_lo
+
+    v = str(visit_id)
+    co_san = None if hd_dich_vu is None else {v: hd_dich_vu}
+    return (
+        await no_khi_ve_lo(conn, clinic_id=clinic_id, visit_ids=[v], hd_dich_vu=co_san)
+    )[v]
 
 
 async def doc_no_dang_mo(

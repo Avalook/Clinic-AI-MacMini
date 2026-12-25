@@ -9,7 +9,7 @@
     "src/clinicai/services/booking_service.py::_build_patch": 17,
     "src/clinicai/services/booking_service.py::_hanh_dong_trong_gd": 22,
     "src/clinicai/services/booking_service.py::create": 22,
-    "src/clinicai/services/cashier_board_service.py::board": 21,
+    "src/clinicai/services/cashier_board_service.py::board": 20,
     "src/clinicai/services/clinical_record_service.py::save": 17,
     "src/clinicai/services/clinical_sign_service.py::amend": 17,
     "src/clinicai/services/config_service.py::update": 19,
