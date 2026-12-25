@@ -53,7 +53,7 @@
     "src/clinicai/services/don_du_lieu_thu_service.py": 508,
     "src/clinicai/services/don_vi_thuoc.py": 644,
     "src/clinicai/services/finance_gate.py": 454,
-    "src/clinicai/services/form_engine_service.py": 1540,
+    "src/clinicai/services/form_engine_service.py": 1537,
     "src/clinicai/services/ghi_chu_khach_service.py": 449,
     "src/clinicai/services/hanh_trinh_khach_service.py": 1296,
     "src/clinicai/services/hen_tai_kham_service.py": 570,

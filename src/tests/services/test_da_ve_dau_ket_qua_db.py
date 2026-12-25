@@ -67,6 +67,30 @@ async def test_phieu_da_hoan_tat_la_da_co_ket_qua(pool: asyncpg.Pool) -> None:  
     assert (await _dong(pool, ca, o["xn"]))["dau_ket_qua"] == "đã có kết quả"
 
 
+async def test_phieu_lay_mau_gui_di_chua_phai_ket_qua(pool: asyncpg.Pool) -> None:  # noqa: F811
+    """Dịch vụ khai "kết quả về sau" (LATER): Hoàn tất phiếu mới là lấy mẫu xong."""
+    ca, v, o = await _sa_xong_xn_chua(pool)
+    await pool.execute(
+        "INSERT INTO dich_vu_mau_ket_qua"
+        " (clinic_id, service_code, mau, result_mode, gan_boi)"
+        " SELECT clinic_id, service_code, $2, 'LATER', $3::uuid"
+        "   FROM service_order WHERE id = $1::uuid",
+        o["xn"],
+        MAU_CHUNG,
+        ca.bac_si.staff_id,
+    )
+    await _dien_phieu(pool, ca, o["xn"], hoan_tat=True)
+    await HoanTacService(pool).hoan_tac_xong_dich_vu(
+        order_id=o["xn"], identity=ca.dd, ly_do="Bấm nhầm", xac_nhan=True
+    )
+    await pool.execute(
+        "UPDATE service_order SET doi_tac_cho_tai_lieu_luc = now() WHERE id = $1::uuid",
+        o["xn"],
+    )
+    await _check_out(pool, ca, v)
+    assert (await _dong(pool, ca, o["xn"]))["dau_ket_qua"] == "đối tác đã nhận mẫu"
+
+
 async def test_phieu_con_nhap_chua_phai_ket_qua(pool: asyncpg.Pool) -> None:  # noqa: F811
     ca, v, o = await _sa_xong_xn_chua(pool)
     await _dien_phieu(pool, ca, o["xn"], hoan_tat=False)

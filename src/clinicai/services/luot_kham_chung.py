@@ -137,6 +137,16 @@ PHIEU_KET_QUA_XONG_SQL = """EXISTS (
             AND f_kq.service_order_id = o.id
             AND f_kq.trang_thai = 'READY')"""
 
+#: "PHIẾU CỦA DỊCH VỤ NÀY CÓ PHẢI LÀ KẾT QUẢ KHÔNG": `INLINE` = phải; `LATER` (lấy
+#: mẫu gửi đi) / `NONE` = Hoàn tất phiếu chưa phải có kết quả. Chưa cấu hình →
+#: `INLINE`. Đòi alias `o` (service_order).
+CHE_DO_KET_QUA_SQL = """coalesce((
+         SELECT d_kq.result_mode FROM public.dich_vu_mau_ket_qua d_kq
+          WHERE d_kq.clinic_id = o.clinic_id
+            AND d_kq.service_code = o.service_code
+          ORDER BY CASE d_kq.result_mode WHEN 'INLINE' THEN 0 ELSE 1 END
+          LIMIT 1), 'INLINE')"""
+
 #: "YÊU CẦU CỦA VÒNG ĐỌC ĐÃ CÓ KẾT QUẢ CHƯA" — một chỗ cho mọi câu đọc vòng
 #: (chạy lại vòng, "chờ bác sĩ quyết"). Cùng alias với `DA_CO_KET_QUA_SQL`.
 #:

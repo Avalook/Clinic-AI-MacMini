@@ -61,6 +61,7 @@ from clinicai.phieu_kham.mau_dieu_tri import MAU_KHONG_HOAN_TAT
 from clinicai.services.bac_si_ky import bac_si_chi_dinh_hien_thi, bac_si_ky_in
 from clinicai.services.bac_si_phu_trach import bac_si_thuc_hien_mac_dinh
 from clinicai.services.dia_chi_khach import dia_chi_khach
+from clinicai.services.luot_kham_chung import CHE_DO_KET_QUA_SQL
 
 QUYEN_DIEN = "result.form.fill"
 MIME_DICOM = "application/dicom"
@@ -1185,12 +1186,8 @@ class FormEngineService:
         thì quản lý cấu hình rõ `NONE` / `LATER` khi gắn mẫu.
         """
         mode = await conn.fetchval(
-            "SELECT d.result_mode FROM dich_vu_mau_ket_qua d"
-            "  JOIN service_order o"
-            "    ON o.clinic_id = d.clinic_id AND o.service_code = d.service_code"
-            " WHERE d.clinic_id = $1::uuid AND o.id = $2::uuid"
-            " ORDER BY CASE d.result_mode WHEN 'INLINE' THEN 0 ELSE 1 END"
-            " LIMIT 1",
+            f"SELECT {CHE_DO_KET_QUA_SQL} FROM service_order o"
+            " WHERE o.clinic_id = $1::uuid AND o.id = $2::uuid",
             clinic_id,
             service_order_id,
         )

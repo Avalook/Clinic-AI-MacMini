@@ -29,7 +29,11 @@ from clinicai.services.co_so_bao_cao import sql_loc_ton
 from clinicai.services.hoan_tac_service import tien_da_thu_cua_chi_dinh
 from clinicai.services.khach_trong_phong import the_o_phong_sql
 from clinicai.services.lenh_kham_core import ma_uuid
-from clinicai.services.luot_kham_chung import DA_CO_KET_QUA_SQL, PHIEU_KET_QUA_XONG_SQL
+from clinicai.services.luot_kham_chung import (
+    CHE_DO_KET_QUA_SQL,
+    DA_CO_KET_QUA_SQL,
+    PHIEU_KET_QUA_XONG_SQL,
+)
 from clinicai.services.tai_chinh.doc.nghia_vu import sql_luot_da_ve
 from clinicai.services.tai_chinh.ghi.khach_khong_lam import (
     QUYEN_CHI_DINH,
@@ -73,9 +77,14 @@ SELECT o.id::text AS order_id, o.visit_id::text AS visit_id, o.service_name AS t
    AND ($4::text[] IS NULL OR o.visit_id::text = ANY($4::text[]))
  ORDER BY luc, o.id
 """
+#: Phiếu đã Hoàn tất chỉ là kết quả khi dịch vụ ra kết quả ngay tại phòng. Phiếu lấy
+#: mẫu gửi đi, hay việc làm bên ngoài (cần tệp đã xác nhận), thì chưa.
 _SQL_KET_QUA = f"""
 SELECT o.id::text AS order_id,
-       ({DA_CO_KET_QUA_SQL} OR {PHIEU_KET_QUA_XONG_SQL}) AS da_co_ket_qua,
+       ({DA_CO_KET_QUA_SQL}
+        OR (NOT coalesce(nd.lam_ben_ngoai, false)
+            AND {PHIEU_KET_QUA_XONG_SQL}
+            AND {CHE_DO_KET_QUA_SQL} = 'INLINE')) AS da_co_ket_qua,
        o.doi_tac_cho_tai_lieu_luc IS NOT NULL AS doi_tac_nhan_mau
   FROM public.service_order o
   LEFT JOIN public.node_definition nd
